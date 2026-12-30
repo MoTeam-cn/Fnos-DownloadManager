@@ -8,24 +8,32 @@ MoDL 的 fnOS 应用包按架构分成两个独立 FPK 源目录：`fnos/`（x86
 | --- | --- | --- |
 | 源目录 | `packaging/fnos/` | `packaging/fnos-arm/` |
 | `manifest.platform` | `x86` | `arm` |
-| `app/server/modl-server` | 9,344,408 B · `105999972f80bc6cc7e9bed152a8e501b1ddce7b3d5ec6d9500b20fc7d9c3da4` | 8,642,136 B · `9e3eab62d3ff63fab081bcb8e7ad64fd9738fff33329cf4ec696110a6306f75d` |
+| `app/server/modl-server` | 9,345,400 B · `5b2dc190d068ffcb332de1882ac247327c3eeaaed1f44293341cd545776b244a` | 8,654,656 B · `b71b41e983abbbbf482957110b3877924d039267f6ac9d1dba1bf6af0c332b40` |
 | ELF `e_machine` | 62 (`0x3e`, x86_64) | 183 (`0xb7`, aarch64) |
 | `app/aria2/aria2-next` | 19,252,656 B · `51a053d0b4d63a33425ed757a4acbc2a5d479bbd811b82d9a68c7d7f7fe9020c` | 18,317,056 B · `c72d3bc670aa3ede1ba1964109397c388b3b6bd85ca5d269370b87652e9694ad` |
-| 未签名 FPK 产物 | `fnos/modl.fpk`：12,597,240 B · `c69b34c63624863382f0f8572f6d00ccccf014ee518c16a6c6e03a487bd7b22a` | `fnos-arm/modl.fpk`：12,677,059 B · `8810aacc31ff860923bf5f4431d8d3446b02c712f5feafa6892544dd14f32df2` |
-| 状态 | S3b → 本轮刷新（最终 web + 许可文本） | S3c（新增；最终 web + 许可文本） |
+| 未签名 FPK 产物 | `fnos/modl.fpk`：12,599,529 B · `e7e4f9d0c9a6fda7e55b68f6bcc19b89b2ba7661e43a412bdf9065dc2566539b` | `fnos-arm/modl.fpk`：12,681,601 B · `367fb166747ce4dad20850d9b56c9ab9e065812b8e48fedac46d841a292818ef` |
+| 状态 | S3b → Round 11 刷新（build sha 554d2d7） | S3c → Round 11 刷新（build sha 554d2d7） |
 
 - 两个 `modl.fpk` 均在各自目录下并被 `.gitignore` 忽略（不入库）；每次 fnpack 构建的 tar 时间戳不同，重打后 SHA-256 会变（上表为当前磁盘产物）。
 - 两包均为 `fnpack 1.3.4 build --nosign` 的**未签名**本地调试包，不能上架；**均未在 Linux/fnOS 真机上运行验证**（只做了打包/静态/内嵌校验）。
-- 两包除 `manifest.platform`、`app/server/*`、`app/aria2/*` 与各自 README 外完全一致：同一份 `app/web/`（21 文件 / 943,034 B；`index.html` sha `46136c4f…`，`js/app.a86d0b33.js` 124,611 B sha `ee9db793…`）、`cmd/`、`config/`、`app/LICENSE`、`app/aria2/COPYING`、`wizard/install`、图标。两包本轮都已同步最终 `web/dist` 与许可文本并重打。
+- 两包除 `manifest.platform`、`app/server/*`、`app/aria2/*` 与各自 README 外完全一致：同一份 `app/web/`（21 文件 / 950,724 B；`index.html` sha `ce1e2309…`，`js/app.426dcc54.js` 125,071 B sha `27c5e19b…`）、`cmd/`、`config/`、`app/LICENSE`、`app/aria2/COPYING`、`wizard/install`、图标。Round 11 两包都已同步最终 `web/dist` 与许可文本并重打。
 - 选择：fnOS 机器为 x86_64 → `packaging/fnos/modl.fpk`；ARM64 设备 → `packaging/fnos-arm/modl.fpk`。两者不可混用。
+- Round 11 的 fnpack 原始输出（未归一化，每次构建时间戳会变）：x86 `13,068,531 B` · `3c6ce00d86f81bcaca8e29e1705cb559325b968802fc4746f300ef6acac495b7`；arm `13,280,583 B` · `d96f9dd2b46f22740d0a6c72eda4cc26bb65244d84b836be2bb706527dd53bf1`。
+
+## Round 11 变化摘要（commit 554d2d7）
+
+- **HTTP 503 重试**（对齐 Motrix）：aria2 配置新增 `max-tries=0`、`retry-wait=10`、`max-file-not-found=10`——503 每 10s 重试不再被默认 `max-tries=5` 快速打为 error 29；404 等缺文件最多重试 10 次。
+- **并发下载上限**：`max_concurrent` 默认 2、范围 1–5；旧库存储值 >5 在加载时 clamp 到 5；`PATCH /api/settings` 与 RPC `changeGlobalOption` 的校验同步收紧。
+- **任务列表**：Motrix 风格 10 列密网格（选择、任务、大小、进度、状态、速度、剩余时间、连接数、添加/完成时间、操作）；表头可排序、骨架对齐、响应式隐藏列；保留选择/详情抽屉/暂停恢复/菜单/重试。
+- **验证**：server `cargo fmt` / `clippy` / `cargo test`（104 passed）通过；web typecheck + build 通过；真实 Windows aria2 e2e 64/64 通过；两个 server 内嵌 `build.sha=554d2d7`，两包 `verify_fpk.py --build-sha 554d2d7` 均 OK。
 
 ## 目录
 
 ```text
 packaging/
 ├── README.md                       # 本文件
-├── fnos/                           # x86_64 源目录 + modl.fpk（S3b，本轮刷新）
-├── fnos-arm/                       # aarch64 源目录 + modl.fpk（S3c）
+├── fnos/                           # x86_64 源目录 + modl.fpk（Round 11 刷新）
+├── fnos-arm/                       # aarch64 源目录 + modl.fpk（Round 11 刷新）
 └── tools/normalize_fpk_modes.py    # Windows fnpack 输出后处理（mode + manifest.checksum）
 ```
 
@@ -49,15 +57,15 @@ packaging/
    python packaging/tools/normalize_fpk_modes.py modl.fpk packaging/fnos-arm/modl.fpk
    ```
 
-5. 校验：`tar -tvzf` 外层 `cmd/*` 为 `-rwxr-xr-x`；解 `app.tgz` 后确认两个二进制 mode `0755`、ELF `e_machine` 正确（x86_64=62、aarch64=183）、sha256 与上表一致，`app/LICENSE` 与 `app/aria2/COPYING` 都在，web 只有 `js/app.a86d0b33.js`（无旧 `app.5973b82f.js`）且 `index.html` 为最终 hash。
+5. 校验：`tar -tvzf` 外层 `cmd/*` 为 `-rwxr-xr-x`；解 `app.tgz` 后确认两个二进制 mode `0755`、ELF `e_machine` 正确（x86_64=62、aarch64=183）、sha256 与上表一致，`app/LICENSE` 与 `app/aria2/COPYING` 都在，web 只有 `js/app.426dcc54.js`（旧 hash 文件已清除）且 `index.html` 为最终 hash。
 
 ## 静态校验工具
 
 `packaging/tools/verify_fpk.py` 可在不装 fnOS 的情况下校验 `.fpk`：`manifest.checksum == md5(app.tgz)`、platform x86/arm、service_port 16800、外层/内层必需文件与 mode（cmd/* 与两个二进制 0755、其它 0644）、ELF e_machine、web index 的 app chunk 引用、以及 `cmd/install_init` 不得含非注释 `mkdir`（防止再次在 fnOS 创建应用目录前预创建数据目录导致安装失败）。
 
 ```text
-python packaging/tools/verify_fpk.py packaging/fnos/modl.fpk --build-sha df7238c
-python packaging/tools/verify_fpk.py packaging/fnos-arm/modl.fpk --build-sha df7238c
+python packaging/tools/verify_fpk.py packaging/fnos/modl.fpk --build-sha 554d2d7
+python packaging/tools/verify_fpk.py packaging/fnos-arm/modl.fpk --build-sha 554d2d7
 ```
 
 两包当前均输出 `OK ... members=19/40 fpk_sha256=<hash>`。`--build-sha` 可省略（省略时不检查内嵌构建 SHA）。

@@ -1,10 +1,17 @@
-# fnOS FPK 打包（S3c：arm64 未签名包，已嵌入真实 Linux modl-server）
+# fnOS FPK 打包（S3c：arm64 未签名包，Round 11 已刷新）
 
-状态（2026-12-30）：**S3c**。`packaging/fnos-arm` 已包含真实的 Linux aarch64 `modl-server`（不再占位）与 Aria2 Next v2.8.6 aarch64；前端快照已刷新为 `web/dist` 的生产构建（`js/app.a86d0b33.js`）。`fnpack 1.3.4 build --nosign` 通过，产出 `packaging/fnos-arm/modl.fpk`。
+状态（2026-12-30）：**S3c → Round 11 刷新**。`packaging/fnos-arm` 已包含真实的 Linux aarch64 `modl-server`（不再占位）与 Aria2 Next v2.8.6 aarch64；前端快照已刷新为 `web/dist` 的生产构建（`js/app.426dcc54.js`）。`fnpack 1.3.4 build --nosign` 通过，产出 `packaging/fnos-arm/modl.fpk`（server 内嵌 `build.sha=554d2d7`）。
 
 **未完成 / 不可宣称**：该包**尚未在 Linux 或 fnOS 真机上运行过**（server 二进制只做了大小/SHA-256/ELF/内嵌校验，从未启动；端口监听（默认 16800 / 设置后的 listen_port）、SQLite 迁移、aria2 sidecar、SPA/CSP、授权目录、安装/升级/卸载流程均未实测）。也未签名、仅 arm64。
 
 字段与生命周期依据：`docs/design-v0.3.md` §3.3 / §8 / §11，以及官方 developer.fnnas.com 文档（Manifest、应用框架、环境变量、应用入口、应用权限、应用资源、用户向导、图标、fnpack）。模板 `E:\Workbench\.local\fnpack-scaffold\modlprobe` 只作结构参考，未复制其代码或文案。
+
+## Round 11 变化摘要（commit 554d2d7）
+
+- HTTP 503 重试对齐 Motrix：`max-tries=0`、`retry-wait=10`、`max-file-not-found=10`（503 每 10s 重试，404 最多 10 次；避免 aria2-next 默认 `max-tries=5` 让 PikPak 直链的 503 快速失败为 error 29）。
+- `max_concurrent` 默认 2、范围 1–5；旧库存储值 >5 在加载时 clamp 到 5；设置/RPC 校验同步收紧，`max-concurrent-downloads` 仍写入 aria2 并热更新。
+- 任务列表改为 Motrix 风格 10 列密网格：选择、任务、大小、进度、状态、速度、剩余时间、连接数、添加/完成时间、操作；表头可排序、骨架对齐、响应式隐藏列；保留选择/详情抽屉/暂停恢复/菜单/重试。
+- 验证：`cargo test` 104 passed；真实 Windows aria2 e2e 64/64；本轮 server 内嵌 `build.sha=554d2d7`，重打两包并通过 `verify_fpk.py --build-sha 554d2d7`。
 
 ## 目录
 
@@ -17,11 +24,11 @@ packaging/fnos-arm/
 │   ├── aria2/README.md       # 版本 / 来源 / sha256 / 许可证说明
 │   ├── aria2/COPYING         # Aria2 Next GPL-2.0 许可证文本
 │   ├── LICENSE               # MoDL GPL-2.0-only 许可证文本（同仓库根 LICENSE）
-│   ├── server/modl-server    # S3c：真实 Linux aarch64 release 后端（8,642,136 B，sha256 9e3eab62…）
+│   ├── server/modl-server    # Round 11：真实 Linux aarch64 release 后端（8,654,656 B，sha256 b71b41e9…）
 │   ├── server/README.md      # 后端构建信息 / 验证边界
 │   ├── ui/config             # modl.main iframe 入口
 │   ├── ui/images/icon_{64,256}.png
-│   └── web/                  # 从 web/dist 刷新的生产构建（21 文件，943,034 字节；app.a86d0b33.js）
+│   └── web/                  # 从 web/dist 刷新的生产构建（21 文件，950,724 字节；app.426dcc54.js）
 ├── cmd/                      # main + install/upgrade/uninstall/config 生命周期脚本
 ├── config/privilege          # run-as: package
 ├── config/resource           # {}（不声明 data-share / api-scope）
@@ -83,7 +90,7 @@ packaging/fnos-arm/
 3. S3c `fnpack build --nosign` 通过（本 session 直接 `cd packaging/fnos-arm` 仍会在压包阶段被环境拒绝 `open .modl.fpk-*: Access is denied`，故用可写 cwd + `-d`）：
 
    ```text
-   mkdir -p E:\Workbench\.local\fnpack-out9 && cd /d E:\Workbench\.local\fnpack-out9
+   mkdir -p E:\Workbench\.local\fnpack-out11 && cd /d E:\Workbench\.local\fnpack-out11
    set TEMP=E:\Workbench\.local\fnpack-tmp&& set TMP=E:\Workbench\.local\fnpack-tmp
    E:\Workbench\.local\fnpack\fnpack.exe build --nosign -d E:\Code\MoTeam-cn\MoDL\packaging\fnos-arm
    # Verifying files... / Packing in progress... / Packing successfully. The output file modl.fpk can be found in the working directory.
@@ -91,11 +98,11 @@ packaging/fnos-arm/
    copy /Y modl-fixed.fpk E:\Code\MoTeam-cn\MoDL\packaging\fnos-arm\modl.fpk
    ```
 
-   fnpack 原始输出（未归一化）：13,272,388 字节，SHA-256 `3a409dc090e4f94f1f208c331a7bef5095dfa110fabdec25863a35bca217d681`（每次打包时间戳不同，hash 会变）。归一化后的最终产物见下一条。
-4. 最终 `packaging/fnos-arm/modl.fpk`：**12,677,059 字节**，SHA-256 `8810aacc31ff860923bf5f4431d8d3446b02c712f5feafa6892544dd14f32df2`。解包核对：外层 19 项（16 文件 + 3 目录，含 9 个 cmd 均为 755）；`app.tgz` 40 项（32 文件 + 8 目录，含 `server/modl-server` 与 `aria2/aria2-next` 均 755、`web/` 21 文件、`ui/`、`config`、`server/README.md`、`LICENSE`、`aria2/COPYING`）；`manifest.checksum == md5(app.tgz)`；`app.tgz` 内所有文件与源文件逐字节一致（sha256 比对 0 差异）。
-5. **`server/modl-server`**：8,642,136 字节，SHA-256 `9e3eab62d3ff63fab081bcb8e7ad64fd9738fff33329cf4ec696110a6306f75d`；ELF64 little-endian aarch64（e_machine=183，`7f 45 4c 46 02 01 01 03 … b7 00`）；外层 `app.tgz` 内 `server/modl-server` 的 size/sha 与源二进制及任务给定值一致。构建信息见 `app/server/README.md`（cargo-zigbuild 0.25.1 + Zig 0.15.2，rustc 1.94.1，`aarch64-unknown-linux-gnu`，含静态 SPA/CSP）。
+   fnpack 原始输出（未归一化）：13,280,583 字节，SHA-256 `d96f9dd2b46f22740d0a6c72eda4cc26bb65244d84b836be2bb706527dd53bf1`（每次打包时间戳不同，hash 会变）。归一化后的最终产物见下一条。
+4. 最终 `packaging/fnos-arm/modl.fpk`：**12,681,601 字节**，SHA-256 `367fb166747ce4dad20850d9b56c9ab9e065812b8e48fedac46d841a292818ef`。解包核对：外层 19 项（16 文件 + 3 目录，含 9 个 cmd 均为 755）；`app.tgz` 40 项（32 文件 + 8 目录，含 `server/modl-server` 与 `aria2/aria2-next` 均 755、`web/` 21 文件、`ui/`、`config`、`server/README.md`、`LICENSE`、`aria2/COPYING`）；`manifest.checksum == md5(app.tgz)`；`app.tgz` 内所有文件与源文件逐字节一致（sha256 比对 0 差异）。
+5. **`server/modl-server`**：8,654,656 字节，SHA-256 `b71b41e983abbbbf482957110b3877924d039267f6ac9d1dba1bf6af0c332b40`；ELF64 little-endian aarch64（e_machine=183，`7f 45 4c 46 02 01 01 03 … b7 00`）；外层 `app.tgz` 内 `server/modl-server` 的 size/sha 与源二进制及任务给定值一致。构建信息见 `app/server/README.md`（cargo-zigbuild 0.25.1 + Zig 0.15.2，rustc 1.94.1，`aarch64-unknown-linux-gnu`，含静态 SPA/CSP）。
 6. **`aria2-next`**：官方 v2.8.6 `aria2-next-2.8.6-linux-aarch64`，18,317,056 字节，SHA-256 `c72d3bc670aa3ede1ba1964109397c388b3b6bd85ca5d269370b87652e9694ad`；与官方 `aria2-next-2.8.6-checksums.sha256` 对应行及 GitHub release asset digest 一致；ELF aarch64。
-7. **刷新后的前端（最终 web/dist）**：`app/web/` 21 文件、943,034 字节；`js/app.a86d0b33.js` 124,611 字节，SHA-256 `ee9db7932219fb13f21bee00e5e4ebaf999840cf35088e796b5bb1998e5c4cea`；`web/index.html` 870 字节，SHA-256 `46136c4f4ef6241cd61dc05ae7a75cd2b7923a7fa957111d8a3209384497814e`；本轮变更的 hash 文件为 `js/app.a86d0b33.js`、`js/runtime.8f9bae35.js`、`js/540.7f51e557.chunk.js`、`css/app.a6891673.css`、`css/540.a758788c.css`；旧 hash 已清除。生产 bundle 默认走 http API。
+7. **刷新后的前端（最终 web/dist）**：`app/web/` 21 文件、950,724 字节；`js/app.426dcc54.js` 125,071 字节，SHA-256 `27c5e19b503128891dbd8d82078484ba72df48166bd185a9637487eff847e3be`；`web/index.html` 870 字节，SHA-256 `ce1e2309752f3c3e57868a90786e0da32e195cb48a150d2a702516f9dc539053`；本轮变更的 hash 文件为 `js/app.426dcc54.js`、`js/runtime.d9544c8f.js`、`js/vendor.966512c6.js`（+`.LICENSE.txt`）、`js/540.cd97fc84.chunk.js`、`js/188.e0194e8d.chunk.js`、`css/app.bfd01250.css`、`css/540.213de9d1.css`、`css/188.70fd86ef.css`、`index.html`；旧 hash 已清除。生产 bundle 默认走 http API。
 8. 图标：`ICON.PNG`/`icon_64.png` = 3756 字节，SHA-256 `c02ca3c59d81d9ec07d0e593801e2ffbb0df024d4d311c9598425b83c5ab9565`；`ICON_256.PNG`/`icon_256.png` = 11822 字节，SHA-256 `6c6a2b3bab112cc50c1fa0b34511e423936d4ac720ff09b7c712b809f165a9b7`。
 
 ## 许可
