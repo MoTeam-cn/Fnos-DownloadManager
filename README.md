@@ -2,7 +2,7 @@
 
 MoDL（Mo Downloader）是面向飞牛 fnOS 的独立下载管理器：Vue 3 + Vuetify 3 前端、Rust/Axum 后端、Aria2 Next sidecar。对外只有一个端口（默认 16800）。
 
-**当前状态：施工中（S0 脚手架 / S0.5 前端 mock 原型 / JWT 鉴权基础）。** 设计以 [docs/design-v0.3.md](docs/design-v0.3.md) 为准。
+**当前状态：S0 脚手架、S0.5 前端 mock 原型、Rust JWT 管理端鉴权基础已落地。下一步是 S1：接 Aria2 sidecar、任务 API、SSE 与 RPC 权限。** 设计以 [docs/design-v0.3.md](docs/design-v0.3.md) 为准。
 
 ## 关键边界
 
@@ -38,7 +38,13 @@ cd server && cargo run
 cargo test
 ```
 
-> 当前前端是 S0.5 的 mock 数据原型，不会请求后端；接入真实 API 是下一步。
+> 当前前端是 S0.5 的 mock 数据原型，默认不会请求后端；接入真实任务 API 是下一步。
+
+## 已验证（2026-12-30）
+
+- `web`: `npm run typecheck` 通过，`npm run build` 通过（仅 1 条 CSS order warning）；dev server `/downloads` 可访问。
+- `server`: `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 通过（22 unit + 19 integration）；实测 setup → login → me → refresh rotation → reuse revoke → logout/password 变更。
+- 没有 `/healthz` 等未鉴权探活路由；响应无 `Set-Cookie`；`/api/*` 只认 Bearer JWT。
 
 ## 安全
 
