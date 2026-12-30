@@ -5,13 +5,13 @@
 | 项 | 值 |
 | --- | --- |
 | 文件 | `server/modl-server`（FPK 内 `app/server/modl-server`） |
-| 大小 | 9,196,712 字节 |
-| SHA-256 | `a56322a3514890496d06bc180edb5cabdc360a25608d73bdc26cc4ce8c8f12b0` |
+| 大小 | 9,327,560 字节 |
+| SHA-256 | `4e0fd9d4bae60f302dfffa3f9dc0dabe4a0522b9ffa42312789099f897d53e51` |
 | 格式 | ELF64 little-endian，x86_64（`7f 45 4c 46 02 01 01 03 … 3e 00`） |
 | 版本 | MoDL 0.1.0 |
 | 构建目标 | `x86_64-unknown-linux-gnu` |
 | 构建方式 | `cargo zigbuild --release --locked --target x86_64-unknown-linux-gnu`（cargo-zigbuild 0.25.1 + Zig 0.15.2；rustc 1.94.1；在 Windows 上交叉编译） |
-| 嵌入构建元数据（`/api/system.build`） | `sha=6734da1` · `date=2026-12-30T21:05:02+08:00` · `target=` `x86_64-unknown-linux-gnu` |
+| 嵌入构建元数据（`/api/system.build`） | `sha=a016a51` · `date=2026-12-30T21:20:11+08:00` · `target=` `x86_64-unknown-linux-gnu` |
 | 编译产物原路径 | `E:\Workbench\.local\modl-linux-target\x86_64-unknown-linux-gnu\release\modl-server` |
 | 来源 | Lead 于 2026-12-30 提供（含静态 SPA/CSP 的服务器端构建） |
 
