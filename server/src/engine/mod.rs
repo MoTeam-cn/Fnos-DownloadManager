@@ -363,7 +363,21 @@ impl Aria2Manager {
                 }
                 continue;
             }
-            let conf = build_conf(&settings, &self.inner.session_path, port, &secret);
+            let state_dir = aria2_state_dir(&self.inner.session_path);
+            if let Err(error) = ensure_state_dir(&state_dir) {
+                self.mark_failure(format!("无法创建 aria2 状态目录：{error}"));
+                if self.sleep_backoff(&mut backoff_ms).await {
+                    break;
+                }
+                continue;
+            }
+            let conf = build_conf(
+                &settings,
+                &self.inner.session_path,
+                &state_dir,
+                port,
+                &secret,
+            );
             if let Err(error) = write_conf_file(&self.inner.conf_path, &conf) {
                 self.mark_failure(format!("无法写入 aria2 运行时配置：{error}"));
                 if self.sleep_backoff(&mut backoff_ms).await {
@@ -564,14 +578,41 @@ fn ensure_session_file(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Aria2 Next 2.8.x keeps resume and stream-recovery state under `state-dir`, not in
+/// `.aria2` files next to the payload. Keep it inside MODL_DATA_DIR so the fnOS app
+/// user always owns a writable directory (the service's HOME may be unset/read-only).
+fn aria2_state_dir(session_path: &Path) -> PathBuf {
+    session_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("aria2-state")
+}
+
+fn ensure_state_dir(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 /// Convert a path for use inside an aria2 conf value (forward slashes work on Windows too).
 fn aria2_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
 /// Runtime aria2 config: only the conf file carries the RPC secret and loopback port.
-fn build_conf(settings: &AppSettings, session_path: &Path, port: u16, secret: &str) -> String {
+fn build_conf(
+    settings: &AppSettings,
+    session_path: &Path,
+    state_dir: &Path,
+    port: u16,
+    secret: &str,
+) -> String {
     let session = aria2_path(session_path);
+    let state = aria2_path(state_dir);
     let mut lines = vec![
         "enable-rpc=true".to_string(),
         "rpc-listen-all=false".to_string(),
@@ -581,6 +622,7 @@ fn build_conf(settings: &AppSettings, session_path: &Path, port: u16, secret: &s
         "save-session-interval=30".to_string(),
         format!("save-session={session}"),
         format!("input-file={session}"),
+        format!("state-dir={state}"),
         format!("max-concurrent-downloads={}", settings.max_concurrent),
         format!(
             "max-overall-download-limit={}",
@@ -645,6 +687,7 @@ mod tests {
         let conf = build_conf(
             &settings,
             Path::new("/data/aria2.session"),
+            Path::new("/data/aria2-state"),
             45678,
             "SECRET123",
         );
@@ -654,6 +697,7 @@ mod tests {
             "rpc-listen-port=45678",
             "rpc-secret=SECRET123",
             "continue=true",
+            "state-dir=/data/aria2-state",
             "save-session-interval=30",
             "save-session=/data/aria2.session",
             "input-file=/data/aria2.session",
@@ -681,6 +725,22 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600);
+        }
+    }
+
+    #[test]
+    fn state_dir_is_created_under_data_dir_with_private_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = dir.path().join("aria2.session");
+        let state = aria2_state_dir(&session);
+        assert_eq!(state, dir.path().join("aria2-state"));
+        ensure_state_dir(&state).unwrap();
+        assert!(state.is_dir());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&state).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700);
         }
     }
 

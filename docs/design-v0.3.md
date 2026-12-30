@@ -111,7 +111,7 @@ Motrix FNOS 的毛病已经被验证清楚了：
 
 ### 3.2 数据与文件
 
-- 应用私有数据（fnOS 应用数据目录，最终以 FPK 环境变量为准）：`modl.sqlite`、`aria2.session`、`logs/`、`aria2.conf`（运行时生成，权限 0600）。
+- 应用私有数据（fnOS 应用数据目录，最终以 FPK 环境变量为准）：`modl.sqlite`、`aria2.session`、`aria2-state/`（aria2-next 恢复/流恢复状态，0700）、`logs/`、`aria2.conf`（运行时生成，权限 0600）。
 - 应用以专用包用户运行（`config/privilege` 的 `run-as=package`），不会天然拥有用户存储空间的写权限。
 - 可写下载目录**只来自 fnOS 的授权目录**：用户在飞牛应用设置里添加，应用进程内读 `TRIM_DATA_ACCESSIBLE_PATHS`（冒号分隔）。我们自己的设置里不提供任意路径输入。
 - 内部数据用 `TRIM_PKGVAR` / `TRIM_PKGETC` 等官方环境变量；下载写入只发生在已授权目录（或其子目录）里。
@@ -181,7 +181,7 @@ Motrix FNOS 的毛病已经被验证清楚了：
 ### 4.3 引擎：Aria2 Next 2.8.6
 
 - 直接用上游 Aria2 Next 2.8.6 的 Linux x86_64 / aarch64 二进制，随 FPK 分发；校验 sha256。它是 GPL-2.0：关于页和发布包附 `COPYING` 与源码链接，发布时保留 GPL 合规。
-- 启动参数（内部）：`--enable-rpc=true`、`--rpc-listen-all=false`、`--rpc-listen-port=<随机空闲端口>`、`--rpc-secret=<每次启动随机>`、`--save-session=<data>/aria2.session`、`--input-file=<data>/aria2.session`、`--save-session-interval=30`、`--continue=true`、`--max-concurrent-downloads=<设置>`、`--max-download-result=1000`。
+- 启动参数（内部）：`--enable-rpc=true`、`--rpc-listen-all=false`、`--rpc-listen-port=<随机空闲端口>`、`--rpc-secret=<每次启动随机>`、`--save-session=<data>/aria2.session`、`--input-file=<data>/aria2.session`、`--save-session-interval=30`、`--state-dir=<data>/aria2-state`（必须位于 MODL_DATA_DIR 且目录 0700，避免 aria2-next 2.8.x 默认落到不可写的 HOME 导致 error 17）、`--continue=true`、`--max-concurrent-downloads=<设置>`、`--max-download-result=1000`。
 - secret 不放进命令行（`ps` 可见）——写进私有 data 目录、权限 0600 的运行时配置文件。
 - 生命周期：start → 轮询 `getVersion` 就绪 → ready；stop 时先 `aria2.saveSession` 再 `aria2.shutdown`，超时后 kill；崩溃时指数退避重启，UI 顶部提示“引擎异常，正在重启（第 N 次）”。
 - 引擎的完整 RPC 只给 modl-server 用；UI 和 PikPakWeb 永远只对 16800 说话。

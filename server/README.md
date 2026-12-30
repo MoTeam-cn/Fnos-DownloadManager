@@ -431,10 +431,10 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Final combined run after the pre-migration backup merge + task-scale test + RPC-settings persistence + listen_port fix (lead, 2026-12-30): **52 unit**
+Final combined run after the pre-migration backup merge + task-scale test + RPC-settings persistence + listen_port fix (lead, 2026-12-30): **53 unit**
 (incl. 5 SPA unit tests, 2 backup unit tests, 1 RPC-settings mapping unit test and 1 listen_port marker unit
 test) + **19 auth_flow** + **10 auto_migrate** + **3 db_backup** + **1 listen_port** +
-**2 rpc_settings_persist** + **7 s1_flow** + **6 static_spa** + **1 task_scale** = **101 passed, 0 failed**;
+**2 rpc_settings_persist** + **7 s1_flow** + **6 static_spa** + **1 task_scale** = **102 passed, 0 failed**;
 `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` are clean. A 64-check real-aria2 e2e
 (including 12 single-port SPA checks) also passed; see the final section below for details.
 Tests use an injected `ManualClock` (expiry boundaries are exact; fake aria2 serves S1 integration tests
@@ -482,14 +482,19 @@ dir: setup → login → me → system → refresh → replay revoke → passwor
 | `TRIM_DATA_ACCESSIBLE_PATHS` | fnOS authorized roots. Colon-separated; Windows drive colons are preserved; `;` is accepted on Windows. Only these roots may be written. |
 | `MODL_WEB_DIR` | Static SPA build dir (`index.html` + assets). Defaults to `../web/dist` or `web/dist` when present. Unset or no `index.html` → API-only behaviour. |
 | `MODL_FRAME_ANCESTORS` | Optional override for the CSP `frame-ancestors` source list on static responses (default: `'self'` + `http(s)://<request Host hostname>:*`, any port, for fnOS iframe embedding). |
-| `MODL_DATA_DIR` | Also holds `aria2.conf` (runtime, 0600 on Unix) and `aria2.session`. |
+| `MODL_DATA_DIR` | Also holds `aria2.conf` (runtime, 0600 on Unix), `aria2.session`, and `aria2-state/` (0700; aria2-next resume/stream-recovery state). |
 
 ### Engine sidecar (`src/engine/`)
 
 - Supervisor writes `MODL_DATA_DIR/aria2.conf` with `enable-rpc=true`, `rpc-listen-all=false`, a random
   loopback `rpc-listen-port`, a random `rpc-secret`, `save-session`/`input-file` = `aria2.session`,
-  `continue=true`, `save-session-interval=30`, and settings-derived `max-concurrent-downloads`,
+  `continue=true`, `save-session-interval=30`, `state-dir=MODL_DATA_DIR/aria2-state` (created 0700
+  before spawn), and settings-derived `max-concurrent-downloads`,
   `max-overall-download-limit`, `split`, `max-connection-per-server`, `dir`.
+  Aria2 Next 2.8.x keeps resume and stream-recovery state under `state-dir`, not `.aria2` files
+  next to the payload; without it the default falls under `$HOME` (often unset/read-only for the
+  fnOS app user), causing file I/O error 17 `Unable to remove stream recovery state`. Keeping
+  `aria2-state/` inside `MODL_DATA_DIR` makes it app-user owned and persistent across restarts.
 - It spawns `aria2c --conf-path <file>` only (secret/port never in argv or logs), probes
   `aria2.getVersion` for up to 20s, and then supervises the child.
 - Crash → `status: restarting`, `available: false`, `restarting: true`, `restartCount++`,
@@ -680,10 +685,10 @@ removed. Handlers use parameterized DML only, never DDL.
   aborts before any migration; same-ms backup names bump to the next free timestamp.
 
 Final run after the auto-migration + static SPA + backup merge + task-scale test + RPC-settings persistence
-(rustc 1.94.1, Windows): **52 unit tests** (paths/settings/tokens/tasks/engine/config/auth/clock/router/state
+(rustc 1.94.1, Windows): **53 unit tests** (paths/settings/tokens/tasks/engine/config/auth/clock/router/state
 incl. 5 SPA unit tests, 2 backup unit tests, 1 RPC-settings mapping unit test and 1 listen_port marker unit
 test), **19 auth_flow**, **10 auto_migrate**, **3 db_backup**, **1 listen_port**, **2 rpc_settings_persist**,
-**7 s1_flow**, **6 static_spa**, **1 task_scale** — **101 passed, 0 failed**.
+**7 s1_flow**, **6 static_spa**, **1 task_scale** — **102 passed, 0 failed**.
 `cargo fmt --all -- --check` clean; `cargo clippy --all-targets -- -D warnings` clean. Lead also ran a
 49-check real-aria2 e2e against the S1 build (engine 1.37.0, settings live, tokens, RPC scope/dir,
 add/pause/unpause/remove, snapshot, SSE, CORS) — all passed.
