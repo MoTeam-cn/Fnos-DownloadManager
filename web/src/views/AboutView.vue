@@ -280,10 +280,16 @@ onMounted(() => {
       <!-- 许可证与链接 -->
       <section class="info-card panel">
         <h2 class="card-title"><AppIcon :path="mdiShieldCheckOutline" :size="17" /> 开源许可</h2>
-        <p class="license-text">MoDL 以 <strong>GNU General Public License v2.0</strong> 许可证开源。你可以在许可证条款下使用、修改与分发本软件；本软件不提供任何担保。</p>
+        <p class="license-text">MoDL 以 <strong>GPL-2.0-only</strong>（GNU General Public License v2.0）许可证开源。你可以在许可证条款下使用、修改与分发本软件；本软件不提供任何担保。</p>
         <div class="link-row">
           <a class="ext-link" href="https://github.com/MoTeam-cn/MoDL" target="_blank" rel="noopener noreferrer"><AppIcon :path="mdiGithub" :size="17" /> github.com/MoTeam-cn/MoDL</a>
           <a class="ext-link" href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noopener noreferrer">GPL-2.0 许可证全文 ↗</a>
+        </div>
+        <div class="license-third">
+          <p class="license-text"><strong>随附组件：Aria2 Next 2.8.6</strong> — MoDL 内置的下载引擎（sidecar），以 <strong>GPL-2.0</strong> 许可发布，版权归 Aria2 Next 作者所有。对应版本的源码：</p>
+          <div class="link-row">
+            <a class="ext-link" href="https://github.com/AnInsomniacy/aria2-next/tree/v2.8.6" target="_blank" rel="noopener noreferrer">AnInsomniacy/aria2-next · v2.8.6 源码 ↗</a>
+          </div>
         </div>
       </section>
 
@@ -395,6 +401,8 @@ onMounted(() => {
 .kv-danger { color: var(--danger); }
 .license-text { margin: 0 0 9px; font-size: 12.5px; line-height: 1.7; color: var(--text-2); }
 .license-text strong { font-weight: 600; color: var(--text-1); }
+.license-third { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+.license-third .license-text { margin-bottom: 7px; }
 .link-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .ext-link { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 550; color: var(--primary-strong); text-decoration: none; border-radius: 4px; }
 .ext-link:hover { text-decoration: underline; text-underline-offset: 2px; }

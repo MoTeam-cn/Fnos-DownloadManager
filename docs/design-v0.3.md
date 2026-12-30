@@ -573,7 +573,7 @@ task_meta(gid TEXT PRIMARY KEY, added_at TEXT NOT NULL, source TEXT, options_jso
 - 单端口同源下，RPC 是接口子集；必须持续跑 PikPakWeb 回归，避免 “aria2 兼容” 只在文档上成立。
 - 全量 scope 之外，多 token 并发改设置可能互相影响；`manage` 权限只给信任的客户端。
 - 引擎是 GPL-2.0；若我们分发 FPK，要附 license 和源码获取方式。
-- 仓库无 LICENSE：不复制 motrix-fnos 任何业务源码；只参考平台事实和公开的 aria2 协议。
+- 仓库无 LICENSE（2026-12-30 更新：已补根 `LICENSE` GPL-2.0-only 与 `THIRD_PARTY_NOTICES.md`；发布包附 `app/LICENSE` 与 `app/aria2/COPYING`）：不复制 motrix-fnos 任何业务源码；只参考平台事实和公开的 aria2 协议。
 
 ### 待你确认（确认后我按这个开工）
 1. 工作名 **MoDL** 可以吗？默认端口 **16800** 可以吗？

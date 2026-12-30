@@ -1,0 +1,277 @@
+#!/bin/bash
+# MoDL fnOS lifecycle script: start | stop | status.
+#
+# 状态完全以 TRIM_PKGVAR 下的 PID 文件为准：
+#   status -> 0 运行中 / 3 未运行（只查 PID，绝不请求 HTTP 接口）。
+# start 在返回前确认 PID 存活，并在 Linux 上确认 service_port 进入 LISTEN；
+# 不调用任何健康检查 HTTP 端点。stop 先 TERM 优雅退出，超时后 KILL。
+
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)"
+APP_DIR="${TRIM_APPDEST:-${SCRIPT_DIR}/../target}"
+VAR_DIR="${TRIM_PKGVAR:-${SCRIPT_DIR}/../var}"
+SERVICE_PORT="${TRIM_SERVICE_PORT:-16800}"
+
+PID_FILE="${VAR_DIR}/modl.pid"
+LOG_FILE="${VAR_DIR}/modl.log"
+SERVER_BIN="${APP_DIR}/server/modl-server"
+WEB_DIR="${APP_DIR}/web"
+ARIA2_BIN="${APP_DIR}/aria2/aria2-next"
+
+START_READY_TIMEOUT=30
+STOP_GRACE_TIMEOUT=20
+
+log_msg() {
+    printf '%s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE" 2>/dev/null || true
+}
+
+# 用户可见的简短错误：写入 fnOS 的 TRIM_TEMP_LOGFILE（若有）并记录到应用日志。
+user_error() {
+    log_msg "ERROR: $1"
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        printf 'MoDL: %s\n' "$1" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    fi
+    printf 'MoDL: %s\n' "$1" >&2
+}
+
+ensure_var_dir() {
+    if [ -d "$VAR_DIR" ]; then
+        return 0
+    fi
+    if mkdir -p "$VAR_DIR" 2>/dev/null; then
+        return 0
+    fi
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        printf 'MoDL: 无法创建应用数据目录，请检查存储空间后重试。\n' >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    fi
+    printf 'MoDL: 无法创建应用数据目录。\n' >&2
+    return 1
+}
+
+read_pid() {
+    [ -r "$PID_FILE" ] || return 1
+    local pid
+    pid="$(head -n 1 "$PID_FILE" 2>/dev/null | tr -d '[:space:]')" || return 1
+    case "$pid" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    printf '%s' "$pid"
+}
+
+pid_alive() {
+    local pid="${1:-}"
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    # 僵尸进程仍会通过 kill -0，但不算运行中。
+    local stat_line=""
+    if [ -r "/proc/${pid}/stat" ]; then
+        IFS= read -r stat_line < "/proc/${pid}/stat" 2>/dev/null || true
+        case "${stat_line##*) }" in
+            Z*) return 1 ;;
+        esac
+    fi
+    return 0
+}
+
+status_app() {
+    local pid
+    if ! pid="$(read_pid)"; then
+        rm -f "$PID_FILE" 2>/dev/null || true
+        return 1
+    fi
+    if pid_alive "$pid"; then
+        return 0
+    fi
+    # PID 文件过期：进程已不存在。
+    rm -f "$PID_FILE" 2>/dev/null || true
+    return 1
+}
+
+# 仅用于 start 的就绪确认：读 Linux /proc/net/tcp 判断端口是否 LISTEN。
+# 不是 HTTP 请求，不访问任何应用接口。返回 2 表示当前环境没有 procfs。
+port_listening() {
+    local table="/proc/net/tcp"
+    [ -r "$table" ] || table="/proc/net/tcp6"
+    [ -r "$table" ] || return 2
+    local hex
+    hex="$(printf '%04X' "$SERVICE_PORT" 2>/dev/null)" || return 2
+    # 列：sl local_address rem_address st ...；LISTEN 状态为 0A。
+    if grep -Eq "^[[:space:]]*[0-9]+:[[:space:]]+[0-9A-Fa-f]+:${hex}[[:space:]]+[0-9A-Fa-f]+:[0-9A-Fa-f]+[[:space:]]+0A[[:space:]]" "$table" 2>/dev/null; then
+        return 0
+    fi
+    return 1
+}
+
+start_app() {
+    ensure_var_dir || return 1
+
+    if status_app; then
+        log_msg "already running (pid=$(read_pid))"
+        return 0
+    fi
+
+    case "$SERVICE_PORT" in
+        ''|*[!0-9]*)
+            user_error "启动失败：服务端口配置无效（TRIM_SERVICE_PORT=${SERVICE_PORT}）。"
+            return 1
+            ;;
+    esac
+    if [ "$SERVICE_PORT" -lt 1 ] || [ "$SERVICE_PORT" -gt 65535 ]; then
+        user_error "启动失败：服务端口配置无效（TRIM_SERVICE_PORT=${SERVICE_PORT}）。"
+        return 1
+    fi
+
+    # Windows 上生成的 FPK 可能丢失可执行位（tar 中为 0666）；在启动前尽力补上。
+    local exe
+    for exe in "$SERVER_BIN" "$ARIA2_BIN"; do
+        if [ -f "$exe" ] && [ ! -x "$exe" ]; then
+            chmod 0755 "$exe" 2>/dev/null || true
+        fi
+    done
+
+    if [ ! -x "$SERVER_BIN" ]; then
+        user_error "启动失败：缺少可执行的后端程序 server/modl-server，请重新安装 MoDL。"
+        log_msg "missing or non-executable server binary: ${SERVER_BIN}"
+        return 1
+    fi
+    if [ ! -f "$WEB_DIR/index.html" ]; then
+        user_error "启动失败：缺少前端静态文件 web/index.html，请重新安装 MoDL。"
+        log_msg "missing web entry: ${WEB_DIR}/index.html"
+        return 1
+    fi
+    if [ ! -x "$ARIA2_BIN" ]; then
+        user_error "启动失败：缺少可执行的 Aria2 引擎 aria2/aria2-next，请重新安装 MoDL。"
+        log_msg "missing or non-executable aria2 binary: ${ARIA2_BIN}"
+        return 1
+    fi
+    if [ ! -w "$VAR_DIR" ]; then
+        user_error "启动失败：应用数据目录不可写，请检查存储空间权限后重试。"
+        log_msg "data dir not writable: ${VAR_DIR}"
+        return 1
+    fi
+
+    log_msg "starting MoDL (port=${SERVICE_PORT})"
+    cd "$APP_DIR" || {
+        user_error "启动失败：无法进入应用目录，请重新安装 MoDL。"
+        return 1
+    }
+
+    # 只向 server 暴露它需要的路径；所有可写状态都在 TRIM_PKGVAR。
+    MODL_LISTEN="0.0.0.0:${SERVICE_PORT}" \
+    MODL_DATA_DIR="$VAR_DIR" \
+    MODL_WEB_DIR="$WEB_DIR" \
+    MODL_ARIA2_BIN="$ARIA2_BIN" \
+    RUST_LOG="${RUST_LOG:-modl_server=info}" \
+    "$SERVER_BIN" >> "$LOG_FILE" 2>&1 < /dev/null &
+    local pid=$!
+    printf '%s\n' "$pid" > "$PID_FILE" || {
+        kill -TERM "$pid" 2>/dev/null || true
+        user_error "启动失败：无法写入 PID 文件，请检查应用数据目录权限。"
+        return 1
+    }
+    log_msg "spawned modl-server (pid=${pid})"
+
+    # 确认进程没有立刻退出，并等待服务端口进入 LISTEN。
+    local waited=0
+    local probe=0
+    while [ "$waited" -lt "$START_READY_TIMEOUT" ]; do
+        if ! pid_alive "$pid"; then
+            rm -f "$PID_FILE" 2>/dev/null || true
+            user_error "启动失败：后端进程已退出。常见原因是端口 ${SERVICE_PORT} 被占用、数据目录不可写或依赖缺失，请查看应用日志。"
+            log_msg "server exited before becoming ready; see log above"
+            return 1
+        fi
+        port_listening
+        probe=$?
+        if [ "$probe" -eq 0 ]; then
+            log_msg "MoDL ready (pid=${pid}, port=${SERVICE_PORT})"
+            return 0
+        fi
+        if [ "$probe" -eq 2 ]; then
+            # 无 procfs（仅本地 Windows/Git Bash 干跑）：退化为存活确认。
+            sleep 1
+            if pid_alive "$pid"; then
+                log_msg "MoDL started (pid=${pid}); listener probe unavailable on this platform"
+                return 0
+            fi
+            continue
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+
+    # 超时未就绪：终止本次拉起的进程，避免留下半启动状态。
+    log_msg "readiness timeout after ${START_READY_TIMEOUT}s; stopping pid ${pid}"
+    kill -TERM "$pid" 2>/dev/null || true
+    local left=0
+    while pid_alive "$pid" && [ "$left" -lt 5 ]; do
+        sleep 1
+        left=$((left + 1))
+    done
+    if pid_alive "$pid"; then
+        kill -KILL "$pid" 2>/dev/null || true
+    fi
+    rm -f "$PID_FILE" 2>/dev/null || true
+    user_error "启动超时：服务未在 ${START_READY_TIMEOUT} 秒内就绪，请检查端口 ${SERVICE_PORT} 是否被占用，或查看应用日志。"
+    return 1
+}
+
+stop_app() {
+    ensure_var_dir || return 1
+
+    local pid
+    if ! status_app; then
+        log_msg "stop: not running"
+        return 0
+    fi
+    pid="$(read_pid)" || return 0
+
+    log_msg "stopping MoDL (pid=${pid})"
+    kill -TERM "$pid" 2>/dev/null || true
+
+    local waited=0
+    while pid_alive "$pid" && [ "$waited" -lt "$STOP_GRACE_TIMEOUT" ]; do
+        sleep 1
+        waited=$((waited + 1))
+    done
+
+    if pid_alive "$pid"; then
+        log_msg "graceful stop timed out after ${STOP_GRACE_TIMEOUT}s; sending SIGKILL to pid=${pid}"
+        kill -KILL "$pid" 2>/dev/null || true
+        local after=0
+        while pid_alive "$pid" && [ "$after" -lt 5 ]; do
+            sleep 1
+            after=$((after + 1))
+        done
+    fi
+
+    if pid_alive "$pid"; then
+        user_error "停止失败：无法结束 MoDL 进程（PID ${pid}），请稍后重试。"
+        return 1
+    fi
+    rm -f "$PID_FILE" 2>/dev/null || true
+    log_msg "MoDL stopped"
+    return 0
+}
+
+case "${1:-}" in
+    start)
+        start_app
+        exit $?
+        ;;
+    stop)
+        stop_app
+        exit $?
+        ;;
+    status)
+        if status_app; then
+            exit 0
+        fi
+        exit 3
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|status}" >&2
+        exit 1
+        ;;
+esac

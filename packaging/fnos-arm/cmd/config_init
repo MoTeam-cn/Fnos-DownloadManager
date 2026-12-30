@@ -1,0 +1,3 @@
+#!/bin/bash
+# MoDL config_init — 当前没有可在应用设置中修改的自定义配置项；无需迁移文件。
+exit 0

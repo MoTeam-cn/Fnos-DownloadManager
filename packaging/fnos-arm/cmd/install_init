@@ -1,0 +1,15 @@
+#!/bin/bash
+# MoDL install_init — 安装前只准备内部数据目录；可重复执行，不触碰用户文件。
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)"
+VAR_DIR="${TRIM_PKGVAR:-${SCRIPT_DIR}/../var}"
+
+if mkdir -p "$VAR_DIR" 2>/dev/null; then
+    exit 0
+fi
+
+if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+    printf 'MoDL: 无法创建应用数据目录，请检查存储空间后重试。\n' >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+fi
+exit 1

@@ -1,6 +1,6 @@
-# fnOS FPK 打包（S3b：x86 未签名包，已嵌入真实 Linux modl-server）
+# fnOS FPK 打包（x86 未签名包；S3b 起，本轮同步最终 web 与许可文本）
 
-状态（2026-12-30）：**S3b**。`packaging/fnos` 已包含真实的 Linux x86_64 `modl-server`（不再占位）与 Aria2 Next v2.8.6 x86_64；前端快照已刷新为 `web/dist` 的生产构建（`js/app.b899fbee.js`）。`fnpack 1.3.4 build --nosign` 通过，产出 `packaging/fnos/modl.fpk`。
+状态（2026-12-30）：**S3b（本轮刷新）**。`packaging/fnos` 已包含真实的 Linux x86_64 `modl-server`（不再占位）与 Aria2 Next v2.8.6 x86_64；前端快照已同步最终 `web/dist` 的生产构建（`js/app.b899fbee.js`），并放入 `app/LICENSE` 与 `app/aria2/COPYING`。`fnpack 1.3.4 build --nosign` 通过，产出 `packaging/fnos/modl.fpk`。arm64（aarch64）包见 `packaging/fnos-arm/`。
 
 **未完成 / 不可宣称**：该包**尚未在 Linux 或 fnOS 真机上运行过**（server 二进制只做了大小/SHA-256/ELF/内嵌校验，从未启动；16800 监听、SQLite 迁移、aria2 sidecar、SPA/CSP、授权目录、安装/升级/卸载流程均未实测）。也未签名、仅 x86。
 
@@ -15,11 +15,13 @@ packaging/fnos/
 ├── app/
 │   ├── aria2/aria2-next      # Aria2 Next v2.8.6 官方 linux-x86_64 二进制（sha256 51a053d0…）
 │   ├── aria2/README.md       # 版本 / 来源 / sha256 / 许可证说明
+│   ├── aria2/COPYING         # Aria2 Next GPL-2.0 许可证文本
+│   ├── LICENSE               # MoDL GPL-2.0-only 许可证文本（同仓库根 LICENSE）
 │   ├── server/modl-server    # S3b：真实 Linux x86_64 release 后端（9,200,232 B，sha256 148a7ffe…）
 │   ├── server/README.md      # 后端构建信息 / 验证边界
 │   ├── ui/config             # modl.main iframe 入口
 │   ├── ui/images/icon_{64,256}.png
-│   └── web/                  # 从 web/dist 刷新的生产构建（21 文件，939,117 字节；app.b899fbee.js）
+│   └── web/                  # 从 web/dist 刷新的生产构建（21 文件，939,830 字节；app.b899fbee.js）
 ├── cmd/                      # main + install/upgrade/uninstall/config 生命周期脚本
 ├── config/privilege          # run-as: package
 ├── config/resource           # {}（不声明 data-share / api-scope）
@@ -74,10 +76,10 @@ packaging/fnos/
 
 1. `bash -n cmd/*` 全部通过（9 个脚本）。`app/ui/config`、`config/privilege`、`config/resource`、`wizard/install` 均通过 JSON 解析；manifest 关键字段解析核对通过。
 2. S3a 时用假 server 干跑 `cmd/main`（`cmd/*` 自 S3a 未改）：`status` 3 → `start` 0（Windows 无 procfs 走存活兜底）→ `status` 0 → 重复 `start` 0 → `stop` 0（假 server 收到 TERM）→ `status` 3；子进程收到的 5 个 env、PID/日志均核对。另测过期 PID、缺 server、server 立即退出、忽略 TERM 20s 后 KILL、未知命令。**这些不是 Linux/fnOS 真机验证**。
-3. S3b `fnpack build --nosign` 通过（本 session 直接 `cd packaging/fnos` 仍会在压包阶段被环境拒绝 `open .modl.fpk-*: Access is denied`，故用可写 cwd + `-d`）：
+3. 本轮刷新 `fnpack build --nosign` 通过（本 session 直接 `cd packaging/fnos` 仍会在压包阶段被环境拒绝 `open .modl.fpk-*: Access is denied`，故用可写 cwd + `-d`）：
 
    ```text
-   mkdir -p E:\Workbench\.local\fnpack-out6 && cd /d E:\Workbench\.local\fnpack-out6
+   mkdir -p E:\Workbench\.local\fnpack-out8 && cd /d E:\Workbench\.local\fnpack-out8
    set TEMP=E:\Workbench\.local\fnpack-tmp&& set TMP=E:\Workbench\.local\fnpack-tmp
    E:\Workbench\.local\fnpack\fnpack.exe build --nosign -d E:\Code\MoTeam-cn\MoDL\packaging\fnos
    # Verifying files... / Packing in progress... / Packing successfully. The output file modl.fpk can be found in the working directory.
@@ -85,20 +87,26 @@ packaging/fnos/
    copy /Y modl-fixed.fpk E:\Code\MoTeam-cn\MoDL\packaging\fnos\modl.fpk
    ```
 
-   fnpack 原始输出（未归一化）：13,003,287 字节，SHA-256 `2585a2fcce88cbde144c2c5db6a2a91e3c3d24cec9f09ec65c2ae11311ffea62`（每次打包时间戳不同，hash 会变）。归一化后的最终产物见下一条。
-4. 最终 `packaging/fnos/modl.fpk`：**12,535,259 字节**，SHA-256 `aca585004589b0e87c8591794f2c005a73808147f02fe78d0a7c99041f86dbce`。解包核对：外层 19 项（16 文件 + 3 目录，含 9 个 cmd 均为 755）；`app.tgz` 38 项（30 文件 + 8 目录，含 `server/modl-server` 与 `aria2/aria2-next` 均 755、`web/` 21 文件、`ui/`、`config`、`server/README.md`）；`manifest.checksum == md5(app.tgz)`；`app.tgz` 内所有文件与源文件逐字节一致（sha256 比对 0 差异）。
+   fnpack 原始输出（未归一化）：13,007,785 字节，SHA-256 `7396f7ea5f843a69e2321954062902954b134fe4c1290de7e97281404e59980a`（每次打包时间戳不同，hash 会变）。归一化后的最终产物见下一条。
+4. 最终 `packaging/fnos/modl.fpk`：**12,541,769 字节**，SHA-256 `edd5b6ce486230ed3c0929d620c18ee64b1efc230f33f251b0f55942c15e2ff6`。解包核对：外层 19 项（16 文件 + 3 目录，含 9 个 cmd 均为 755）；`app.tgz` 40 项（32 文件 + 8 目录，含 `server/modl-server` 与 `aria2/aria2-next` 均 755、`web/` 21 文件、`ui/`、`config`、`server/README.md`、`LICENSE`、`aria2/COPYING`）；`manifest.checksum == md5(app.tgz)`；`app.tgz` 内所有文件与源文件逐字节一致（sha256 比对 0 差异）。
 5. **`server/modl-server`**：9,200,232 字节，SHA-256 `148a7ffeb6b63ac37b4e954e45e0ecefa4401dadcad35edb69ce3f04b9e955ab`；ELF64 little-endian x86_64（`7f 45 4c 46 02 01 01 03 … 3e 00`）；外层 `app.tgz` 内 `server/modl-server` 的 size/sha 与源二进制及任务给定值一致。构建信息见 `app/server/README.md`（cargo-zigbuild 0.25.1 + Zig 0.15.2，rustc 1.94.1，`x86_64-unknown-linux-gnu`，含静态 SPA/CSP）。
 6. **`aria2-next`**：官方 v2.8.6 `aria2-next-2.8.6-linux-x86_64`，19,252,656 字节，SHA-256 `51a053d0b4d63a33425ed757a4acbc2a5d479bbd811b82d9a68c7d7f7fe9020c`；与官方 `aria2-next-2.8.6-checksums.sha256` 对应行及 GitHub release asset digest 一致；ELF x86-64。
-7. **刷新后的前端**：`app/web/` 21 文件、939,117 字节（来自 `web/dist`，已移除旧 `app.5973b82f.js`，新 `js/app.b899fbee.js` 121,705 字节，SHA-256 `156cfce03fcdadf9fa0b2cd830696ac8471ffdeecb48b9bb46c12a1afbb3271d`；`web/index.html` 870 字节，SHA-256 `72c143dd221e58bc5bbcff0e71cea633fc81a81e13d656a310c0b265f652566c`）。线索：生产 bundle 默认走 http API，不再默认 mock。
+7. **刷新后的前端（最终 web/dist）**：`app/web/` 21 文件、939,830 字节；`js/app.b899fbee.js` 121,705 字节，SHA-256 `156cfce03fcdadf9fa0b2cd830696ac8471ffdeecb48b9bb46c12a1afbb3271d`（未变）；`web/index.html` 870 字节，SHA-256 `5a3ad9267a709d097c9b81d6a320f41528bbc89e95fac8851da1062cac32cb5f`；本轮新 hash 文件为 `js/runtime.faa9c3b1.js`、`js/759.a96f132c.chunk.js`、`css/759.9c8cee65.css`，旧 hash 文件已清除。生产 bundle 默认走 http API。
 8. 图标：`ICON.PNG`/`icon_64.png` = 3756 字节，SHA-256 `c02ca3c59d81d9ec07d0e593801e2ffbb0df024d4d311c9598425b83c5ab9565`；`ICON_256.PNG`/`icon_256.png` = 11822 字节，SHA-256 `6c6a2b3bab112cc50c1fa0b34511e423936d4ac720ff09b7c712b809f165a9b7`。
+
+## 许可
+
+- `app/LICENSE`：MoDL 自身的 GPL-2.0-only 许可证文本副本（与仓库根 `LICENSE` 相同）。
+- `app/aria2/COPYING`：Aria2 Next 的 GPL-2.0 许可证文本（与仓库根 `LICENSE` 相同；Aria2 Next 上游为 GPL-2.0）。
+- 仓库根 `THIRD_PARTY_NOTICES.md` 记录 Aria2 Next v2.8.6 的来源、源码地址与两架构校验值。
 
 ## 缺口 / 待办
 
 - **没有在 Linux / fnOS 上运行验证**（最重要）：`server/modl-server` 从未启动过；`cmd/main` 的 LISTEN 就绪分支、真实 server + aria2 sidecar 的启动/停止、SQLite 迁移、SPA/CSP 与 16800 访问、授权目录、卸载数据保留、升级流程、glibc 兼容性均未实测。本 README 的所有「通过」只指 Windows 上的静态/打包/假 server 校验。
 - **Windows 构建丢可执行位**：fnpack Windows 输出 tar 一律 0666，本次用 `packaging/tools/normalize_fpk_modes.py` 后处理修成 0755/0644 并重算 manifest checksum（详见上节）。git index 中 `cmd/*`、`app/aria2/aria2-next`、`app/server/modl-server` 应为 100755（本次已 `git add --chmod=+x`）。在 Windows 重新打包后需重跑归一化；Linux/CI 构建更稳。
 - **未签名**：`--nosign` 产物只供本地调试，不能上架；签名需要开发者证书。
-- **仅 x86**：没有 arm/aarch64 包（Aria2 Next 有 linux-aarch64；server 需 ARM 构建）；`platform=x86`。
-- **许可证/关于信息不完整**：仓库根目前没有 LICENSE 文件；Aria2 Next 是 GPL-2.0，发布前需在包内附许可证文本与源码获取方式（目前只有 `app/aria2/README.md` 的来源说明）。
+- **仅 x86**：本包只含 x86_64 二进制（`platform=x86`）；arm64/aarch64 包见 `packaging/fnos-arm/`（`platform=arm`），两个架构包不可混用。
+- **许可**：已随包附 GPL 文本——`app/LICENSE` 是 MoDL 的 GPL-2.0-only 许可证副本，`app/aria2/COPYING` 是 Aria2 Next 的 GPL-2.0 文本（均与仓库根 `LICENSE` 同文）；仓库根 `THIRD_PARTY_NOTICES.md` 记录 Aria2 Next 来源与校验值。发布前仍需核对与最终分发方式相符。
 - **没有 i18n**（未找到 fnOS 官方 i18n 文件规范；`display_name=MoDL` 语言中性，desc/wizard 为中文）。
 - **没有卸载向导**：不会询问「保留/删除数据」；当前所有卸载脚本都不删除数据。fnOS 卸载自身如何处理应用数据目录未真机核实。
 - 未设置 `os_min_version` / `os_max_version`；需要真机确认后按实测值补。

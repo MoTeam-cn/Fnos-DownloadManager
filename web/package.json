@@ -2,6 +2,7 @@
   "name": "modl-web",
   "private": true,
   "version": "0.3.0-prototype",
+  "license": "GPL-2.0-only",
   "description": "MoDL — fnOS 下载管理器前端原型",
   "type": "module",
   "scripts": {

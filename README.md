@@ -2,7 +2,7 @@
 
 MoDL（Mo Downloader）是面向飞牛 fnOS 的独立下载管理器：Vue 3 + Vuetify 3 前端、Rust/Axum 后端、Aria2 Next sidecar。对外只有一个端口（默认 16800）。
 
-**当前状态：S1 后端（Aria2 sidecar、任务 API、SSE、设置、RPC token/JSON-RPC 网关）、单端口静态 SPA 托管、GORM AutoMigrate 风格的声明式数据库自动迁移、S3b FPK（含 Linux x86_64 `modl-server` 与 Aria2 Next）已落地；生产前端构建默认走真实同源 API。尚未在 fnOS 真机安装验证。下一步：真机安装/授权目录验证、前端浏览器级联调、arm64/CI 发布。** 设计以 [docs/design-v0.3.md](docs/design-v0.3.md) 为准（数据库迁移已按用户 2026-12-30 新要求改为 [docs/auto-migration.md](docs/auto-migration.md)）。
+**当前状态：S1 后端（Aria2 sidecar、任务 API、SSE、设置、RPC token/JSON-RPC 网关）、单端口静态 SPA 托管、GORM AutoMigrate 风格的声明式数据库自动迁移、S3c 双架构 FPK（x86_64 + aarch64，各含对应 Linux `modl-server`、Aria2 Next 与 `LICENSE`/`COPYING`）已落地；生产前端构建默认走真实同源 API。尚未在 fnOS 真机安装验证。下一步：真机安装/授权目录验证、前端浏览器级联调、CI 发布。** 设计以 [docs/design-v0.3.md](docs/design-v0.3.md) 为准（数据库迁移已按用户 2026-12-30 新要求改为 [docs/auto-migration.md](docs/auto-migration.md)）。
 
 ## 关键边界
 
@@ -20,7 +20,7 @@ MoDL（Mo Downloader）是面向飞牛 fnOS 的独立下载管理器：Vue 3 + V
 | `docs/auto-migration.md` | 声明式数据库自动迁移：`#[derive(Model)]` 模型即 schema，GORM AutoMigrate 风格（参考 GORM 源码设计） |
 | `web/` | Vue 3 + TypeScript + Vuetify 3 + webpack 5 + Pinia 前端；dev 默认 mock，生产构建默认同源真实 API |
 | `server/` | Rust + Axum + SQLite：JWT、Aria2 sidecar、任务/SSE、设置、RPC token/JSON-RPC；数据库 schema 由 `src/models.rs` 声明、启动自动迁移 |
-| `packaging/fnos/` | S3b FPK 源目录 + `fnpack build --nosign` 未签名包（已内置 Linux x86_64 server + Aria2 Next 2.8.6；未真机验证） |
+| `packaging/` | S3c 双架构 FPK 源目录：`fnos/`（x86_64）与 `fnos-arm/`（aarch64），各含未签名 `modl.fpk`；总览见 [packaging/README.md](packaging/README.md)（未真机验证） |
 
 ## 开发
 
@@ -46,9 +46,17 @@ cargo test
 - `web`: `npm run typecheck` 通过，`npm run build` 通过（仅 1 条 CSS order warning）；dev server `/downloads` 可访问；production bundle 默认 `http`。
 - `server`: `cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 通过（48 unit + 19 auth_flow + 10 auto_migrate + 7 s1_flow + 6 static_spa = **90**）；真实 Windows aria2 1.37 的 **64 项** e2e 全过（含 12 项单端口 SPA/CSP/Cache/fallback 检查；setup/login、engine、settings→getGlobalOption、token 生命周期、RPC scope/dir 越权、addUri、pause/unpause/remove、snapshot、SSE、CORS）。
 - 自动迁移：10 项测试覆盖空库建表/幂等、旧 0001+0002 schema 零变更接管、缺列/索引、NOT NULL 回填、可空/类型/FK 变化 rebuild 保数据；旧 DB 用真实 server 启动复验（0 changes，登录/设置/token 仍在）。`server/migrations/*.sql` 与 `sqlx::migrate!` 已删除。
-- FPK S3b：`fnpack 1.3.4 build --nosign` 成功，已内置 Linux x86_64 `modl-server`（`cargo-zigbuild` + Zig 0.15.2 交叉编译，9,200,232 B，SHA-256 `148a7ffe…955ab`）与 Aria2 Next 2.8.6（x86_64）；**尚未在 Linux/fnOS 上实际运行或真机安装**。
+- FPK S3c（未签名，双架构，`fnpack 1.3.4 build --nosign`）：
+  - x86_64 [packaging/fnos/modl.fpk](packaging/fnos/modl.fpk)：12,541,769 B，SHA-256 `edd5b6ce…5e2ff6`；内含 x86_64 `modl-server`（9,200,232 B，`148a7ffe…955ab`）与 Aria2 Next 2.8.6（`51a053d0…9020c`）。
+  - aarch64 [packaging/fnos-arm/modl.fpk](packaging/fnos-arm/modl.fpk)：12,611,764 B，SHA-256 `4277fabe…e256d073`；内含 aarch64 `modl-server`（8,492,288 B，`af5bee6c…a37d34`）与 Aria2 Next 2.8.6（`c72d3bc6…e9694ad`）。
+  - 两包均含 `app/LICENSE`、`app/aria2/COPYING` 与最终 web 构建；二进制经 ELF 头/sha/内嵌校验，`manifest.checksum == md5(app.tgz)`。**尚未在 Linux/fnOS 上实际运行或真机安装**；未签名。静态检查二进制 glibc 符号上限：server ≥2.30、Aria2 Next ≥2.35。
 - 没有 `/healthz` 等未鉴权探活路由；响应无 `Set-Cookie`；`/api/*` 只认 Bearer JWT。
 
 ## 安全
 
 JWT 签名密钥、管理员密码哈希、refresh token 哈希只存在应用私有数据中。详细威胁与取舍见设计 §5.7 / §10。
+
+## 许可
+
+- MoDL 自研代码：GNU GPL v2.0（SPDX `GPL-2.0-only`），条款见 [LICENSE](LICENSE)。
+- 内置 Aria2 Next 2.8.6（x86_64 / aarch64）：GPL-2.0，发布包附 `app/aria2/COPYING`；源码与校验值见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

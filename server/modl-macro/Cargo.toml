@@ -3,7 +3,7 @@ name = "modl-macro"
 version = "0.1.0"
 edition = "2021"
 description = "Derive macro for MoDL declarative GORM-style database models"
-license = "MIT"
+license = "GPL-2.0-only"
 publish = false
 
 [lib]
