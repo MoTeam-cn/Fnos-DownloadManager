@@ -569,7 +569,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
             throw new ApiError(409, 'port_in_use', '端口 16801 已被占用，请换一个端口。', { listen_port: '端口 16801 已被占用，请换一个端口。' });
           }
         }
-        if ('default_dir' in patch && !authorizedDirs.includes(next.default_dir)) {
+        if ('default_dir' in patch && next.default_dir !== '' && !authorizedDirs.includes(next.default_dir)) {
           fields.default_dir = '只能选择 fnOS 已授权的目录。';
         }
         if ('allowed_origins' in patch) {

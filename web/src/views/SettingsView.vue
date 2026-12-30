@@ -59,8 +59,15 @@ const originsError = ref('');
 
 function clone(s: AppSettings): AppSettings { return JSON.parse(JSON.stringify(s)) as AppSettings; }
 
+/** 基线同样按「无授权目录时 default_dir 为空串」处理，避免一进设置页就出现假的未保存状态。 */
+function baselineOf(s: AppSettings): AppSettings {
+  const b = clone(s);
+  if (!settings.authorizedDirs.length) b.default_dir = '';
+  return b;
+}
+
 function assignDraft(s: AppSettings): void {
-  draft.default_dir = s.default_dir;
+  draft.default_dir = settings.authorizedDirs.length ? s.default_dir : '';
   draft.max_concurrent = s.max_concurrent;
   draft.global_download_limit = s.global_download_limit;
   draft.split = s.split;
@@ -72,7 +79,7 @@ function assignDraft(s: AppSettings): void {
 
 function normalize(form: DraftForm): AppSettings {
   return {
-    default_dir: form.default_dir,
+    default_dir: settings.authorizedDirs.length ? form.default_dir : '',
     max_concurrent: Number(form.max_concurrent) || 0,
     global_download_limit: limitEnabled.value ? Number(form.global_download_limit) || 0 : 0,
     split: Number(form.split) || 0,
@@ -95,9 +102,12 @@ function isInt(v: Num, min: number, max: number): boolean {
 
 const localErrors = computed<Record<string, string>>(() => {
   const e: Record<string, string> = {};
-  if (!draft.default_dir) e.default_dir = '请选择一个保存目录。';
-  else if (!settings.authorizedDirs.includes(draft.default_dir)) e.default_dir = '该目录不在 fnOS 授权目录中，请重新选择。';
-  if (!isInt(draft.max_concurrent, 1, 16)) e.max_concurrent = '请输入 1–16 的整数。';
+  // 全新安装时还没有授权目录：server 允许 default_dir 为空串，此时跳过必填校验，其他设置仍可保存。
+  if (settings.authorizedDirs.length > 0) {
+    if (!draft.default_dir) e.default_dir = '请选择一个保存目录。';
+    else if (!settings.authorizedDirs.includes(draft.default_dir)) e.default_dir = '该目录不在 fnOS 授权目录中，请重新选择。';
+  }
+  if (!isInt(draft.max_concurrent, 1, 20)) e.max_concurrent = '请输入 1–20 的整数。';
   if (limitEnabled.value && !isInt(draft.global_download_limit, 1, 1048576)) e.global_download_limit = '请输入 1–1048576 的整数（KiB/s）；不限速请关闭开关。';
   if (!isInt(draft.split, 1, 16)) e.split = '请输入 1–16 的整数。';
   if (!isInt(draft.max_connection_per_server, 1, 16)) e.max_connection_per_server = '请输入 1–16 的整数。';
@@ -176,7 +186,7 @@ async function save(): Promise<void> {
   }
   const res = await settings.apply(normalize(draft));
   if (res.ok && settings.settings) {
-    baseline.value = clone(settings.settings);
+    baseline.value = baselineOf(settings.settings);
     assignDraft(settings.settings);
     attempted.value = false;
     for (const key of Object.keys(touched)) touched[key] = false;
@@ -192,7 +202,7 @@ async function refreshDirs(): Promise<void> {
   const wasDirty = dirty.value;
   await settings.load(true);
   if (!wasDirty && settings.settings) {
-    baseline.value = clone(settings.settings);
+    baseline.value = baselineOf(settings.settings);
     assignDraft(settings.settings);
   }
   if (settings.hasDirs) ui.pushToast('授权目录已刷新', { tone: 'success' });
@@ -200,7 +210,7 @@ async function refreshDirs(): Promise<void> {
 }
 
 watch(() => settings.settings, (s) => {
-  if (s && !baseline.value) { baseline.value = clone(s); assignDraft(s); }
+  if (s && !baseline.value) { baseline.value = baselineOf(s); assignDraft(s); }
 }, { immediate: true });
 
 onMounted(() => { void settings.load(); });
@@ -277,7 +287,7 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
           <section class="set-card panel">
             <div class="card-head">
               <h2 class="card-title"><AppIcon :path="mdiFolderOutline" :size="17" /> 保存位置</h2>
-              <p class="card-desc">新任务默认保存到该目录；只能选择飞牛已授权的目录。</p>
+              <p class="card-desc">新任务默认保存到该目录；只能选择飞牛已授权的目录。未授权任何目录时可先将默认目录留空，保存其他设置。</p>
             </div>
             <div v-if="settings.authorizedDirs.length" class="field">
               <label for="set-default-dir" class="field-label">默认下载目录</label>
@@ -291,7 +301,7 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
               <AppIcon :path="mdiInformationOutline" :size="18" />
               <div>
                 <strong>还没有可用的授权目录</strong>
-                <p>请到 fnOS「应用设置 → 授权目录」添加至少一个可写目录，然后回来刷新。没有授权目录时无法新建下载任务。</p>
+                <p>请到 fnOS「应用设置 → 授权目录」添加至少一个可写目录，然后回来刷新。没有授权目录时默认下载目录为空，仍可保存并发、限速、端口等其他设置；此时无法新建下载任务。</p>
               </div>
               <button type="button" class="btn btn--sm" :disabled="settings.loading" @click="refreshDirs"><AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> 刷新授权目录</button>
             </div>
@@ -324,7 +334,7 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
                 <label for="set-max-concurrent" class="field-label">最大同时下载数</label>
                 <input id="set-max-concurrent" v-model="draft.max_concurrent" class="input" type="text" inputmode="numeric" :aria-invalid="!!errors.max_concurrent" @input="clearErr('max_concurrent')" @blur="touch('max_concurrent')" />
                 <p v-if="errors.max_concurrent" class="field-error">{{ errors.max_concurrent }}</p>
-                <p v-else class="field-help">1–16。超出的任务进入「等待中」队列。当前生效：{{ effective?.max_concurrent }}</p>
+                <p v-else class="field-help">1–20。超出的任务进入「等待中」队列。当前生效：{{ effective?.max_concurrent }}</p>
               </div>
               <div class="field">
                 <label for="set-split" class="field-label">分片数</label>

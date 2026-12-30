@@ -15,6 +15,7 @@ import { getApi } from '@/services';
 import { errorMessage } from '@/utils/errors';
 import { formatBytes } from '@/utils/format';
 import { truncateMiddle } from '@/utils/task';
+import { planUriBatches, URI_BATCH_MAX_BYTES } from '@/utils/uriChunks';
 import type { AddTaskOptions, AddUriOutcome } from '@/types/api';
 
 const { smAndDown } = useDisplay();
@@ -45,6 +46,7 @@ const advErrors = reactive<Record<string, string>>({ limit: '', split: '', conn:
 const submitting = ref(false);
 const dragActive = ref(false);
 const lastResults = ref<ResultRow[]>([]);
+const submitNote = ref('');
 const failedResults = computed(() => lastResults.value.filter((r) => !r.ok));
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
@@ -119,6 +121,7 @@ function resetForm(): void {
   userAgent.value = '';
   advErrors.limit = ''; advErrors.split = ''; advErrors.conn = ''; advErrors.ua = '';
   submitting.value = false;
+  submitNote.value = '';
   dragActive.value = false;
   dragDepth = 0;
   lastResults.value = [];
@@ -282,46 +285,60 @@ async function submit(): Promise<void> {
   const addedGids: string[] = [];
   let added = 0;
   const saveDir = dir.value;
-  let uriRequestError: string | null = null;
   const validTexts = checks.filter((c) => !c.error).map((c) => c.text);
-  let uriOutcomes: AddUriOutcome[] = [];
+  const uriPlan = planUriBatches(validTexts, saveDir, adv.options);
+  const byInput = new Map<string, AddUriOutcome>();
+  const uriFailureByInput = new Map<string, string>();
+  for (const over of uriPlan.oversized) {
+    uriFailureByInput.set(
+      over.url,
+      '单条链接过长：请求体约 ' + Math.ceil(over.bytes / 1024) + ' KiB，超过单批 ' + Math.round(URI_BATCH_MAX_BYTES / 1024) + ' KiB 的发送上限。请缩短链接后重试。',
+    );
+  }
 
   try {
-    if (validTexts.length) {
+    // 服务端 ApiJson 全局上限 64 KiB：按「≤100 条且 JSON body ≤48 KiB」分批发送，避免数百条 URL 一次 413。
+    const totalBatches = uriPlan.batches.length;
+    for (let i = 0; i < totalBatches; i += 1) {
+      const batch = uriPlan.batches[i] ?? [];
+      submitNote.value = '正在添加链接（第 ' + (i + 1) + '/' + totalBatches + ' 批）…';
       try {
-        uriOutcomes = await getApi().addUris({ urls: validTexts, dir: saveDir, options: adv.options });
+        const batchOutcomes = await getApi().addUris({ urls: batch, dir: saveDir, options: adv.options });
+        for (const o of batchOutcomes) byInput.set(o.input, o);
       } catch (e) {
-        uriRequestError = errorMessage(e, '添加链接失败，请检查网络后重试。');
+        // 只把这一批记失败并保留输入；其他批次已经成功的任务不受影响。
+        const message = errorMessage(e, '添加链接失败，请检查网络后重试。');
+        for (const url of batch) if (!uriFailureByInput.has(url)) uriFailureByInput.set(url, message);
       }
     }
+    submitNote.value = '';
 
-    if (uriRequestError) {
-      // 请求整体失败：内容原样保留，不误报单条失败。
-      formError.value = uriRequestError;
-      lastResults.value = [];
-      return;
-    }
-
-    const byInput = new Map<string, AddUriOutcome>();
-    for (const o of uriOutcomes) byInput.set(o.input, o);
     for (const c of checks) {
       if (c.error) {
-        results.push({ key: `invalid:${c.text}`, label: c.text, ok: false, message: c.error });
+        results.push({ key: 'invalid:' + c.text, label: c.text, ok: false, message: c.error });
         continue;
       }
       const out = byInput.get(c.text);
       if (out?.ok) {
         added += 1;
         if (out.gid) addedGids.push(out.gid);
-        results.push({ key: `uri:${c.text}`, label: c.text, ok: true, message: '已添加' });
+        results.push({ key: 'uri:' + c.text, label: c.text, ok: true, message: '已添加' });
       } else {
-        results.push({ key: `uri:${c.text}`, label: c.text, ok: false, message: out?.error?.message ?? '未收到服务器结果，请重试' });
+        results.push({
+          key: 'uri:' + c.text,
+          label: c.text,
+          ok: false,
+          message: out?.error?.message ?? uriFailureByInput.get(c.text) ?? '未收到服务器结果，请重试',
+        });
       }
     }
 
     // 逐个上传 .torrent（保留每个文件自己的结果）
     const failedTorrents: QueuedTorrent[] = [];
+    let torrentIndex = 0;
     for (const t of pendingTorrents) {
+      torrentIndex += 1;
+      submitNote.value = '正在上传种子文件（' + torrentIndex + '/' + pendingTorrents.length + '）…';
       let ok = false;
       let message = '种子添加失败';
       let gid: string | undefined;
@@ -343,6 +360,7 @@ async function submit(): Promise<void> {
       }
     }
     torrents.value = failedTorrents;
+    submitNote.value = '';
 
     const failedTexts: string[] = [];
     for (const c of checks) {
@@ -369,6 +387,7 @@ async function submit(): Promise<void> {
   } finally {
     submitting.value = false;
     submitLock = false;
+    submitNote.value = '';
   }
 }
 
@@ -541,7 +560,7 @@ void truncateMiddle;
 
       <footer class="dialog-foot newtask-foot">
         <span class="foot-hint">
-          <template v-if="submitting"><AppIcon :path="mdiLoading" :size="14" class="icon-spin" /> 正在逐个添加，请稍候…</template>
+          <template v-if="submitting"><AppIcon :path="mdiLoading" :size="14" class="icon-spin" /> {{ submitNote || '正在逐个添加，请稍候…' }}</template>
           <template v-else><kbd class="kbd">Ctrl</kbd> + <kbd class="kbd">Enter</kbd> 提交</template>
         </span>
         <div class="foot-actions">

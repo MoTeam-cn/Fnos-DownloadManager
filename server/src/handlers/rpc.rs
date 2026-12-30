@@ -464,6 +464,17 @@ fn validate_change_options(
     Ok(())
 }
 
+fn settings_option_error(fields: &[(&'static str, String)]) -> CallError {
+    CallError::invalid_params(format!(
+        "invalid option value: {}",
+        fields
+            .iter()
+            .map(|(key, message)| format!("{key}: {message}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    ))
+}
+
 async fn call_engine(
     state: &AppState,
     method: &str,
@@ -697,12 +708,41 @@ async fn execute_allowed(
                 ));
             }
             validate_change_options(&mut options, authorized, &token_dirs)?;
+            // Validate the settings-mappable subset BEFORE touching the engine, so a value we
+            // cannot persist is never applied. Nothing is written to app_settings until aria2's
+            // changeGlobalOption succeeds; only then are the mapped fields saved.
+            let next_settings = match settings::settings_patch_from_rpc_global_options(&options) {
+                Ok(None) => None,
+                Ok(Some(patch)) => {
+                    let saved =
+                        settings::load_settings(&state.db, authorized, state.config.listen.port())
+                            .await;
+                    match settings::apply_patch(&saved, &patch, authorized) {
+                        Ok(next) => Some(next),
+                        Err(fields) => return Err(settings_option_error(&fields)),
+                    }
+                }
+                Err(fields) => return Err(settings_option_error(&fields)),
+            };
             let result = call_engine(
                 state,
                 "aria2.changeGlobalOption",
                 vec![Value::Object(options)],
             )
             .await?;
+            if let Some(next) = next_settings {
+                if let Err(error) = settings::save_settings(&state.db, &next).await {
+                    // The engine already accepted the change; report the persistence failure
+                    // instead of returning OK with a stale settings row.
+                    tracing::error!(%error, "failed to persist settings after aria2.changeGlobalOption");
+                    return Err(CallError::new(
+                        -32603,
+                        "下载引擎已应用选项，但保存设置失败",
+                        false,
+                        "settings persist failed",
+                    ));
+                }
+            }
             state.hub.notify();
             Ok(result)
         }

@@ -363,6 +363,84 @@ pub fn effective_without_engine(saved: &AppSettings, actual_listen_port: u16) ->
     effective
 }
 
+/// Convert the settings-relevant subset of aria2 `changeGlobalOption` options into a
+/// SettingsPatch (not yet validated against the current settings). Numeric options accept JSON
+/// strings (aria2 convention) or JSON integers. `max-overall-download-limit` is bytes/s in
+/// aria2 and KiB/s in settings, so it is divided by 1024 (0 stays 0). Returns Ok(None) when no
+/// persisted option is present.
+pub fn settings_patch_from_rpc_global_options(
+    options: &serde_json::Map<String, Value>,
+) -> Result<Option<SettingsPatch>, Vec<(&'static str, String)>> {
+    fn as_u64(value: &Value) -> Option<u64> {
+        match value {
+            Value::String(text) => text.trim().parse::<u64>().ok(),
+            Value::Number(number) => number.as_u64(),
+            _ => None,
+        }
+    }
+
+    let mut patch = SettingsPatch::default();
+    let mut fields: Vec<(&'static str, String)> = Vec::new();
+    let mut present = false;
+
+    if let Some(raw) = options.get("max-concurrent-downloads") {
+        present = true;
+        match as_u64(raw).and_then(|value| i64::try_from(value).ok()) {
+            Some(value) => patch.max_concurrent = Some(value),
+            None => fields.push(("max_concurrent", "需为 1–20 的整数。".to_string())),
+        }
+    }
+    if let Some(raw) = options.get("max-overall-download-limit") {
+        present = true;
+        match as_u64(raw) {
+            Some(bytes) => {
+                let kib = bytes / 1024;
+                if let Ok(value) = i64::try_from(kib) {
+                    patch.global_download_limit = Some(value);
+                } else {
+                    fields.push(("global_download_limit", "限速值过大。".to_string()));
+                }
+            }
+            None => fields.push((
+                "global_download_limit",
+                "需为非负整数（bytes/s）。".to_string(),
+            )),
+        }
+    }
+    if let Some(raw) = options.get("split") {
+        present = true;
+        match as_u64(raw).and_then(|value| i64::try_from(value).ok()) {
+            Some(value) => patch.split = Some(value),
+            None => fields.push(("split", "每任务连接数需为 1–16 的整数。".to_string())),
+        }
+    }
+    if let Some(raw) = options.get("max-connection-per-server") {
+        present = true;
+        match as_u64(raw).and_then(|value| i64::try_from(value).ok()) {
+            Some(value) => patch.max_connection_per_server = Some(value),
+            None => fields.push((
+                "max_connection_per_server",
+                "每服务器连接数需为 1–16 的整数。".to_string(),
+            )),
+        }
+    }
+    if let Some(raw) = options.get("dir") {
+        present = true;
+        match raw {
+            Value::String(dir) if !dir.is_empty() => patch.default_dir = Some(dir.clone()),
+            _ => fields.push(("default_dir", "需为字符串。".to_string())),
+        }
+    }
+
+    if !fields.is_empty() {
+        Err(fields)
+    } else if present {
+        Ok(Some(patch))
+    } else {
+        Ok(None)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -491,6 +569,46 @@ mod tests {
         assert_eq!(effective.default_dir, "/vol1/1000/Downloads/actual");
         assert_eq!(effective.listen_port, 16999);
         assert_eq!(effective.allowed_origins, settings.allowed_origins);
+    }
+
+    #[test]
+    fn rpc_global_options_map_to_settings_patch() {
+        let options = serde_json::json!({
+            "max-concurrent-downloads": "9",
+            "max-overall-download-limit": "204800",
+            "max-connection-per-server": 6,
+            "dir": "/vol1/1000/Downloads/rpc",
+            "max-overall-upload-limit": "1024"
+        });
+        let patch = settings_patch_from_rpc_global_options(options.as_object().unwrap())
+            .expect("mapped options")
+            .expect("some settings patch");
+        assert_eq!(patch.max_concurrent, Some(9));
+        assert_eq!(patch.global_download_limit, Some(200));
+        assert_eq!(patch.split, None);
+        assert_eq!(patch.max_connection_per_server, Some(6));
+        assert_eq!(
+            patch.default_dir.as_deref(),
+            Some("/vol1/1000/Downloads/rpc")
+        );
+        assert_eq!(patch.listen_port, None);
+        assert_eq!(patch.allowed_origins, None);
+
+        let zero = serde_json::json!({"max-overall-download-limit": "0"});
+        let patch = settings_patch_from_rpc_global_options(zero.as_object().unwrap())
+            .expect("mapped zero")
+            .expect("some settings patch");
+        assert_eq!(patch.global_download_limit, Some(0));
+
+        let unrelated = serde_json::json!({"max-overall-upload-limit": "1024", "user-agent": "UA"});
+        assert!(
+            settings_patch_from_rpc_global_options(unrelated.as_object().unwrap())
+                .expect("no mapped fields")
+                .is_none()
+        );
+
+        let bad = serde_json::json!({"max-concurrent-downloads": "abc"});
+        assert!(settings_patch_from_rpc_global_options(bad.as_object().unwrap()).is_err());
     }
 
     #[test]

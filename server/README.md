@@ -412,6 +412,8 @@ server/
     auth_flow.rs            19 end-to-end API tests
     auto_migrate.rs         10 declarative schema auto-migration tests
     db_backup.rs            3 pre-migration VACUUM INTO backup tests (snapshot, WAL, retention 5)
+    task_scale.rs           1 fake-aria2 600-task snapshot/SSE first-frame scale test
+    rpc_settings_persist.rs 2 RPC changeGlobalOption persistence tests (readback, reload, scope denial)
 ```
 
 ## Tests
@@ -423,9 +425,10 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Final combined run after the pre-migration backup merge (lead, 2026-12-30): **50 unit** (incl. 5 SPA unit
-tests and 2 backup unit tests) + **19 auth_flow** + **10 auto_migrate** + **3 db_backup** + **7 s1_flow**
-+ **6 static_spa** = **95 passed, 0 failed**;
+Final combined run after the pre-migration backup merge + task-scale test + RPC-settings persistence (lead, 2026-12-30): **51 unit**
+(incl. 5 SPA unit tests, 2 backup unit tests and 1 RPC-settings mapping unit test) + **19 auth_flow** +
+**10 auto_migrate** + **3 db_backup** + **2 rpc_settings_persist** + **7 s1_flow** + **6 static_spa** +
+**1 task_scale** = **99 passed, 0 failed**;
 `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` are clean. A 64-check real-aria2 e2e
 (including 12 single-port SPA checks) also passed; see the final section below for details.
 Tests use an injected `ManualClock` (expiry boundaries are exact; fake aria2 serves S1 integration tests
@@ -560,6 +563,18 @@ options and gives a new GID (the old result is purged); torrent/magnet tasks wit
 - `changeGlobalOption`/`changeOption` reject `rpc-*`, secrets, proxies, session/input-file/log/cert/DHT
   paths etc. with `-32602`; `dir` is validated inside token allowed dirs (`-32004`). `changeGlobalOption`
   `dir` creates a missing authorized subdir after validation.
+- **`changeGlobalOption` persistence (manage scope)**: after aria2 accepts the call, the settings-mappable
+  subset is saved to the `app_settings` row so a restart and `GET /api/settings` agree with the RPC change:
+  `max-concurrent-downloads` → `max_concurrent`, `max-overall-download-limit` (bytes/s) →
+  `global_download_limit` (KiB/s, floor; 0 stays 0), `split` → `split`, `max-connection-per-server` →
+  `max_connection_per_server`, `dir` (already resolved inside token allowed dirs ⊆ authorized dirs) →
+  `default_dir`. Values are validated against the settings ranges before the engine is called: malformed or
+  out-of-range mapped values return `-32602` and a bad dir `-32004`, both without calling aria2 or writing
+  the DB. Unmapped safe options (e.g. `max-overall-upload-limit`, `user-agent`) are forwarded without
+  touching `app_settings`; `listen_port`/`allowed_origins` are never changed through RPC. Nothing is written
+  until the engine call succeeds. If the DB save still fails after aria2 accepted the change, the RPC
+  returns JSON-RPC `-32603` (audit note `settings persist failed`) — the engine may already hold the new
+  value until the next successful settings write/restart.
 - `addUri`: `options.dir` validated (default = token's first allowed dir); `out` must be a single file name
   (no `/`, `\`, `..`) → `-32602`. `addTorrent`/`addMetalink` likewise validate `dir`. `add*` success
   records `task_meta` (addedAt/source/options). Unknown/out-of-dir dirs → `-32004` before aria2 is called.
@@ -630,16 +645,32 @@ removed. Handlers use parameterized DML only, never DDL.
   `/api%2fnope`); traversal/double-encoding/backslash/NUL/symlink escape; API-only fallback when
   web_dir/index.html is absent; real `web/dist` smoke.
 
+- `tests/task_scale.rs` (1 test): 600 mixed-state tasks (300 active, 150 waiting, 100 paused, 30 complete,
+  20 error) injected into the fake aria2; `GET /api/snapshot` returns all 600 twice (unique gids/names/sizes,
+  required camelCase keys, status counts, error/complete consistency) under a loose 5 s bound, printing
+  measured wall time and JSON bytes; SSE first `snapshot` frame also carries 600 tasks and subscriber
+  count returns to 0 after disconnect. Measured 2026-12-30 (two runs, debug build, Windows): snapshot
+  ~56–73 ms then ~59–75 ms, JSON 387,305 B (~646 B/task); SSE first frame ~135–188 ms.
+
+- `tests/rpc_settings_persist.rs` (2 tests): a manage token calling `aria2.changeGlobalOption` with
+  max-concurrent-downloads / max-overall-download-limit / split / max-connection-per-server / dir succeeds,
+  the fake engine receives all options, `GET /api/settings` shows the new saved + effective values and the
+  raw `app_settings` row stores KiB/s (204800 B/s → 200), a fresh SQLite connection + `load_settings`
+  (restart readback) sees them, zero stays zero, and unmapped options leave settings alone; read/add/
+  control/anonymous callers get -32003/-32001, out-of-range mapped values -32602, out-of-root dir -32004 —
+  none reach the engine or change settings.
+
 - `tests/db_backup.rs` (3 tests) + `src/db.rs` unit tests (2): new DB creates no backup; an existing DB
   gets one consistent `VACUUM INTO` snapshot incl. WAL-resident rows (`integrity_check=ok`); retention keeps
   the latest 5 (oldest pruned, newest present with the right data); a legacy DB's pre-migration snapshot
   still has the old schema/data after auto_migrate; a failed backup returns `StartupError::Backup` and
   aborts before any migration; same-ms backup names bump to the next free timestamp.
 
-Final run after the auto-migration + static SPA + backup merge (rustc 1.94.1, Windows): **50 unit tests**
-(paths/settings/tokens/tasks/engine/config/auth/clock/router/state incl. 5 SPA unit tests and 2 backup
-unit tests), **19 auth_flow**, **10 auto_migrate**, **3 db_backup**, **7 s1_flow**, **6 static_spa** —
-**95 passed, 0 failed**.
+Final run after the auto-migration + static SPA + backup merge + task-scale test + RPC-settings persistence
+(rustc 1.94.1, Windows): **51 unit tests** (paths/settings/tokens/tasks/engine/config/auth/clock/router/state
+incl. 5 SPA unit tests, 2 backup unit tests and 1 RPC-settings mapping unit test), **19 auth_flow**,
+**10 auto_migrate**, **3 db_backup**, **2 rpc_settings_persist**, **7 s1_flow**, **6 static_spa**,
+**1 task_scale** — **99 passed, 0 failed**.
 `cargo fmt --all -- --check` clean; `cargo clippy --all-targets -- -D warnings` clean. Lead also ran a
 49-check real-aria2 e2e against the S1 build (engine 1.37.0, settings live, tokens, RPC scope/dir,
 add/pause/unpause/remove, snapshot, SSE, CORS) — all passed.
