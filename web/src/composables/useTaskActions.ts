@@ -1,0 +1,200 @@
+import { nextTick } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { useTasksStore } from '@/stores/tasks';
+import { useUiStore } from '@/stores/ui';
+import { errorMessage } from '@/utils/errors';
+import { copyText } from '@/utils/clipboard';
+import { taskDisplayName } from '@/utils/task';
+import type { BulkAction, BulkOutcome, Task } from '@/types/api';
+
+export interface BatchInputItem { gid: string; name: string; ok: boolean; message?: string; }
+
+export function useTaskActions() {
+  const router = useRouter();
+  const route = useRoute();
+  const tasks = useTasksStore();
+  const ui = useUiStore();
+
+  function openTask(task: Task): void {
+    if (route.query.task === task.gid) return;
+    tasks.setLastFocused(task.gid);
+    ui.setDrawerPushed(true);
+    void router.push({ path: route.path, query: { ...route.query, task: task.gid } });
+  }
+
+  async function togglePause(task: Task): Promise<void> {
+    try {
+      await tasks.pauseOrResume(task);
+    } catch (e) {
+      ui.pushToast(errorMessage(e, '操作失败，任务状态可能已变化。'), { tone: 'error' });
+    }
+  }
+
+  async function retry(task: Task): Promise<void> {
+    try {
+      await tasks.retryTask(task);
+      ui.pushToast('已重新加入队列', { tone: 'success' });
+    } catch (e) {
+      ui.pushToast(errorMessage(e, '重试失败，请稍后再试。'), { tone: 'error' });
+    }
+  }
+
+  async function copyWithToast(text: string | undefined, okMessage: string, emptyMessage: string): Promise<void> {
+    if (!text) { ui.pushToast(emptyMessage, { tone: 'warning' }); return; }
+    const ok = await copyText(text);
+    if (ok) ui.pushToast(okMessage, { tone: 'success' });
+    else ui.pushToast('复制失败，请手动选择文本复制。', { tone: 'error' });
+  }
+
+  function copySource(task: Task): Promise<void> {
+    const uri = task.uris?.[0];
+    return copyWithToast(uri, '已复制源链接', '这个任务没有可复制的源链接');
+  }
+
+  function copyPath(task: Task): Promise<void> {
+    return copyWithToast(task.dir, '已复制路径', '这个任务没有保存路径');
+  }
+
+  function copyGid(task: Task): Promise<void> {
+    return copyWithToast(task.gid, '已复制 GID', '没有 GID');
+  }
+
+  function askDelete(mode: 'remove' | 'delete' | 'clear', gids: string[], origin: 'row' | 'menu' | 'bulk' | 'drawer' | 'shortcut' | 'toolbar' = 'row'): void {
+    if (!gids.length) return;
+    ui.askDelete(mode, gids, origin);
+  }
+
+  function nameFor(gid: string, before: Map<string, Task>): string {
+    const t = before.get(gid);
+    return t ? taskDisplayName(t) : gid.slice(0, 10);
+  }
+
+  function outcomesToItems(outcomes: BulkOutcome[], before: Map<string, Task>): BatchInputItem[] {
+    return outcomes.map((o) => ({ gid: o.gid, name: nameFor(o.gid, before), ok: o.ok, ...(o.message ? { message: o.message } : {}) }));
+  }
+
+  async function executeBulk(action: 'pause' | 'unpause' | 'retry', gids: string[], title: string): Promise<void> {
+    if (!gids.length) return;
+    const before = new Map(tasks.tasks.map((t) => [t.gid, t]));
+    let outcomes: BulkOutcome[];
+    try {
+      outcomes = await tasks.runBulk(action, gids);
+    } catch (e) {
+      ui.pushToast(errorMessage(e, '批量操作失败，请稍后重试。'), { tone: 'error' });
+      return;
+    }
+    const ok = outcomes.filter((o) => o.ok).length;
+    const fail = outcomes.length - ok;
+    const verb = action === 'pause' ? '已暂停' : action === 'unpause' ? '已继续' : '已重试';
+    const summary = `${verb} ${ok} 个任务${fail ? `，${fail} 个失败` : ''}`;
+    const items = outcomesToItems(outcomes, before);
+    ui.setBatchResult({
+      title,
+      summary,
+      tone: fail === 0 ? 'success' : ok === 0 ? 'danger' : 'warning',
+      items,
+    });
+    if (fail > 0) ui.pushToast(`${title}：${ok} 个成功，${fail} 个失败，详情见列表上方`, { tone: 'warning', duration: 5000 });
+  }
+
+  async function bulkPause(): Promise<void> { await executeBulk('pause', [...tasks.selected], '批量暂停'); }
+  async function bulkResume(): Promise<void> { await executeBulk('unpause', [...tasks.selected], '批量继续'); }
+  async function bulkRetry(): Promise<void> { await executeBulk('retry', [...tasks.selected], '批量重试'); }
+
+  function bulkRequestDelete(mode: 'remove' | 'delete'): void {
+    if (!tasks.selected.length) return;
+    ui.askDelete(mode, [...tasks.selected], 'bulk');
+  }
+
+  async function pauseAll(): Promise<void> {
+    const gids = tasks.tasks.filter((t) => t.status === 'active' || t.status === 'waiting').map((t) => t.gid);
+    if (!gids.length) { ui.pushToast('没有可以暂停的任务', { tone: 'default' }); return; }
+    await executeBulk('pause', gids, '全部暂停');
+  }
+
+  async function resumeAll(): Promise<void> {
+    const gids = tasks.tasks.filter((t) => t.status === 'paused').map((t) => t.gid);
+    if (!gids.length) { ui.pushToast('没有已暂停的任务', { tone: 'default' }); return; }
+    await executeBulk('unpause', gids, '全部继续');
+  }
+
+  async function retryAll(): Promise<void> {
+    const gids = tasks.tasks.filter((t) => t.status === 'error').map((t) => t.gid);
+    if (!gids.length) { ui.pushToast('没有失败的任务', { tone: 'default' }); return; }
+    await executeBulk('retry', gids, '全部重试');
+  }
+
+  function requestClearCompleted(): void {
+    const gids = tasks.tasks.filter((t) => t.status === 'complete').map((t) => t.gid);
+    if (!gids.length) { ui.pushToast('没有已完成的任务', { tone: 'default' }); return; }
+    ui.askDelete('clear', gids, 'toolbar');
+  }
+
+  /** 执行两种语义的删除（由 DeleteDialog 确认后调用）。 */
+  async function executeDelete(mode: 'remove' | 'delete' | 'clear', gids: string[]): Promise<void> {
+    if (!gids.length) return;
+    const before = new Map(tasks.tasks.map((t) => [t.gid, t]));
+    const removedTargets = gids.map((gid) => before.get(gid)).filter((t): t is Task => !!t);
+    let outcomes: BulkOutcome[];
+    try {
+      outcomes = await tasks.removeTasks(gids, mode === 'delete');
+    } catch (e) {
+      ui.pushToast(errorMessage(e, '操作失败，请稍后重试。'), { tone: 'error' });
+      return;
+    }
+    const okOutcomes = outcomes.filter((o) => o.ok);
+    const ok = okOutcomes.length;
+    const fail = outcomes.length - ok;
+    const removedSet = new Set(okOutcomes.map((o) => o.gid));
+    // 抽屉正开着被删除的任务 → 关闭抽屉
+    const currentGid = typeof route.query.task === 'string' ? route.query.task : null;
+    if (currentGid && removedSet.has(currentGid)) {
+      if (ui.drawerPushed) { ui.setDrawerPushed(false); router.back(); }
+      else { const q = { ...route.query }; delete q.task; await router.replace({ path: route.path, query: q }); }
+    }
+
+    if (gids.length === 1) {
+      const target = removedTargets[0];
+      if (ok === 1) {
+        if (mode === 'delete') ui.pushToast(`已删除「${target ? taskDisplayName(target) : '任务'}」及其文件`, { tone: 'success', duration: 4200 });
+        else if (mode === 'clear') ui.pushToast('已清除记录，文件保留在原位置', { tone: 'success' });
+        else ui.pushToast(`已移除，文件保留在 ${target?.dir ?? '原位置'}`, { tone: 'success', duration: 4600 });
+      } else {
+        const message = outcomes[0]?.message ?? '操作失败';
+        ui.pushToast(message, { tone: 'error' });
+        ui.setBatchResult({ title: mode === 'delete' ? '删除任务和文件' : '移除任务', summary: `操作失败：${message}`, tone: 'danger', items: outcomesToItems(outcomes, before) });
+      }
+      return;
+    }
+
+    const title = mode === 'delete' ? '批量删除' : mode === 'clear' ? '清空已完成' : '批量移除';
+    let summary: string;
+    if (mode === 'delete') summary = `已删除 ${ok} 个任务及其文件${fail ? `，${fail} 个失败` : ''}`;
+    else if (mode === 'clear') summary = `已清除 ${ok} 条记录，文件保留在原位置${fail ? `，${fail} 个失败` : ''}`;
+    else summary = `已移除 ${ok} 个任务，文件保留在原位置${fail ? `，${fail} 个失败` : ''}`;
+    ui.setBatchResult({ title, summary, tone: fail === 0 ? 'success' : ok === 0 ? 'danger' : 'warning', items: outcomesToItems(outcomes, before) });
+    if (fail > 0) ui.pushToast(`${title}：${ok} 个成功，${fail} 个失败，详情见列表上方`, { tone: 'warning', duration: 5000 });
+  }
+
+  /** 新建任务全部成功后：关闭对话框、切到下载视图并滚动 / 高亮新任务。 */
+  async function notifyTasksAdded(gids: string[]): Promise<void> {
+    ui.closeNewTask();
+    ui.pushToast(`已添加 ${gids.length} 个任务`, { tone: 'success' });
+    if (route.name !== 'downloads') await router.push({ name: 'downloads' });
+    else if (route.query.filter || route.query.q || route.query.task) await router.replace({ name: 'downloads' });
+    await nextTick();
+    tasks.setActiveView('downloads');
+    tasks.setFilter('all');
+    tasks.setSearch('');
+    tasks.requestReveal(gids);
+  }
+
+  return {
+    openTask, togglePause, retry, copySource, copyPath, copyGid, askDelete,
+    bulkPause, bulkResume, bulkRetry, bulkRequestDelete, executeBulk, executeDelete,
+    pauseAll, resumeAll, retryAll, requestClearCompleted, notifyTasksAdded,
+  };
+}
+
+export type { BulkAction };
+

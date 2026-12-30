@@ -1,0 +1,830 @@
+import { ApiError } from '@/services/contract';
+import type { ModlApi } from '@/services/contract';
+import type {
+  AdminInfo, AddTaskOptions, AddTorrentOutcome, AddUriOutcome, ApiToken, AppSettings, AuditEntry, AuthTokens, BulkAction,
+  BulkOutcome, DemoScenario, EngineInfo, HubEvent, MockDevTools, RpcScope, SetupStatus, SettingsPayload, Snapshot,
+  SystemInfo, Task, TaskFile, TokenCreateInput, TokenSecretResult, TokensPayload,
+} from '@/types/api';
+import {
+  AUTHORIZED_DIRS, DEFAULT_SETTINGS, MOCK_DB_VERSION, createSeedActivity, createSeedTasks, createSeedTokens, makeGid,
+} from './data';
+import { tokenStatus } from '@/utils/tokens';
+
+const MB = 1024 * 1024;
+const DAY = 86400000;
+const MIN = 60000;
+const HOUR = 3600000;
+
+const LS_DB = 'modl.mock.db.v1';
+const LS_AUTH = 'modl.mock.auth.v1';
+const SEED_RT = 'mock_seed_rt_0001';
+
+type Listener = (event: HubEvent) => void;
+
+interface MockDb {
+  version: number;
+  tasks: Task[];
+  tokens: ApiToken[];
+  activity: AuditEntry[];
+  settings: AppSettings;
+  effective: AppSettings;
+}
+
+interface MockAuthState {
+  needsSetup: boolean;
+  /** 原型限定：仅 mock 保存管理员密码用于演示登录校验，真实实现只存 Argon2id 哈希。 */
+  password: string | null;
+  refreshTokens: string[];
+  seedAvailable: boolean;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => { setTimeout(resolve, ms); });
+}
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function nowIso(): string { return new Date().toISOString(); }
+
+function readStorage<T>(key: string): T | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch { return null; }
+}
+
+function writeStorage(key: string, value: unknown): void {
+  try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* 隐私模式 / 配额不足时忽略 */ }
+}
+
+function healthyEngine(): EngineInfo {
+  return { name: 'aria2', version: '2.8.6', available: true, status: 'running', restarting: false, restartCount: 0, lastError: null };
+}
+
+function seedDb(): MockDb {
+  return {
+    version: MOCK_DB_VERSION,
+    tasks: createSeedTasks(),
+    tokens: createSeedTokens(),
+    activity: createSeedActivity(),
+    settings: clone(DEFAULT_SETTINGS),
+    effective: clone(DEFAULT_SETTINGS),
+  };
+}
+
+function seedAuth(): MockAuthState {
+  return { needsSetup: false, password: null, refreshTokens: [], seedAvailable: true };
+}
+
+function randomBytesBase64Url(length: number): string {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function generateSecret(): string {
+  return `mdl_${randomBytesBase64Url(32)}`;
+}
+
+function isSupportedUrl(raw: string): boolean {
+  const url = raw.trim();
+  if (/^magnet:\?/i.test(url)) return /[?&]xt=urn:/i.test(url);
+  if (/^https?:\/\/[^\s/]+/i.test(url)) return true;
+  if (/^ftp:\/\/[^\s/]+/i.test(url)) return true;
+  return false;
+}
+
+function deriveNameFromUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const segments = u.pathname.split('/').filter(Boolean);
+    const last = segments.length ? decodeURIComponent(segments[segments.length - 1]) : '';
+    if (last) return last;
+    return u.hostname || '未命名任务';
+  } catch {
+    return '未命名任务';
+  }
+}
+
+function hashString(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h >>> 0);
+}
+
+function deterministicSize(seed: string): number {
+  const h = hashString(seed);
+  const mb = 60 + (h % 2600);
+  return Math.round(mb * MB);
+}
+
+function magnetMeta(url: string): { name: string; total: number } {
+  try {
+    const u = new URL(url);
+    const dn = u.searchParams.get('dn');
+    const xl = Number(u.searchParams.get('xl'));
+    return {
+      name: dn ? decodeURIComponent(dn) : '',
+      total: Number.isFinite(xl) && xl > 0 ? xl : 0,
+    };
+  } catch {
+    return { name: '', total: 0 };
+  }
+}
+
+function magnetFiles(dir: string, name: string, total: number): TaskFile[] {
+  const count = /录屏|合集|全集/.test(name) ? 4 : 1;
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '.mkv';
+  const files: TaskFile[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const fileName = count === 1 ? name : `${stem}.part${String(i + 1).padStart(2, '0')}${ext}`;
+    const length = Math.floor(total / count);
+    files.push({ index: i, path: `${dir}/${fileName}`, name: fileName, length, completedLength: 0 });
+  }
+  return files;
+}
+
+function initialSpeed(task: Task): number {
+  if (task.totalBytes > 0 && task.totalBytes < 60 * MB) return Math.round(0.6 * MB);
+  const h = hashString(task.gid);
+  return Math.round((3.2 + (h % 90) / 10) * MB);
+}
+
+export function createMockApi(): ModlApi & { dev: MockDevTools } {
+  let db: MockDb = readStorage<MockDb>(LS_DB) ?? seedDb();
+  if (!db || db.version !== MOCK_DB_VERSION || !Array.isArray(db.tasks) || !Array.isArray(db.tokens)) db = seedDb();
+  let auth: MockAuthState = readStorage<MockAuthState>(LS_AUTH) ?? seedAuth();
+  if (!auth || typeof auth.needsSetup !== 'boolean') auth = seedAuth();
+
+  let engine: EngineInfo = healthyEngine();
+  let scenario: DemoScenario = 'normal';
+  let authorizedDirs: string[] = [...AUTHORIZED_DIRS];
+  let failNextSnapshot = false;
+  let accessToken: string | null = null;
+  let refreshHandler: (() => Promise<boolean>) | null = null;
+  let tokenSeq = 0;
+  let tickTimer: ReturnType<typeof setInterval> | null = null;
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  let tickCount = 0;
+  let lastTickAt = Date.now();
+  const listeners = new Set<Listener>();
+  const loginFailures: number[] = [];
+  const startedAt = new Date().toISOString();
+  let lastScenario: DemoScenario = 'normal';
+
+  function saveDb(): void { writeStorage(LS_DB, db); }
+  function saveAuth(): void { writeStorage(LS_AUTH, auth); }
+  function emit(event: HubEvent): void {
+    for (const listener of [...listeners]) {
+      try { listener(event); } catch (err) { console.error('[mock] listener error', err); }
+    }
+  }
+
+  function makeSnapshot(): Snapshot {
+    return { tasks: clone(db.tasks), engine: clone(engine), serverTime: new Date().toISOString() };
+  }
+
+  function signatures(): Map<string, string> {
+    const map = new Map<string, string>();
+    for (const t of db.tasks) map.set(t.gid, JSON.stringify(t));
+    return map;
+  }
+
+  /** 执行一次变更，自动比较前后任务差异并发 delta。 */
+  function withDelta<T>(fn: () => T, persist = true): T {
+    const before = signatures();
+    const result = fn();
+    const after = signatures();
+    const upsert: Task[] = [];
+    const remove: string[] = [];
+    for (const [gid, sig] of after) {
+      if (before.get(gid) !== sig) {
+        const t = db.tasks.find((x) => x.gid === gid);
+        if (t) upsert.push(clone(t));
+      }
+    }
+    for (const gid of before.keys()) if (!after.has(gid)) remove.push(gid);
+    if (upsert.length || remove.length) {
+      emit({ type: 'delta', upsert, ...(remove.length ? { remove } : {}) });
+    }
+    if (persist) saveDb();
+    return result;
+  }
+
+  function findTask(gid: string): Task | undefined { return db.tasks.find((t) => t.gid === gid); }
+
+  function nextQueuePosition(): number {
+    const waiting = db.tasks.filter((t) => t.status === 'waiting');
+    return waiting.reduce((max, t) => Math.max(max, t.queuePosition ?? 0), 0) + 1;
+  }
+
+  /** 按并发上限把 waiting 提升为 active，并重排 waiting 的队列序号（原地修改）。 */
+  function reconcileQueue(): void {
+    const max = Math.max(1, db.settings.max_concurrent);
+    let activeCount = db.tasks.filter((t) => t.status === 'active').length;
+    let guard = 0;
+    while (activeCount < max && guard < 200) {
+      guard += 1;
+      const waiting = db.tasks
+        .filter((t) => t.status === 'waiting')
+        .sort((a, b) => (a.queuePosition ?? 9999) - (b.queuePosition ?? 9999));
+      const next = waiting[0];
+      if (!next) break;
+      next.status = 'active';
+      next.queuePosition = null;
+      next.connections = 6;
+      next.downloadSpeed = initialSpeed(next);
+      next.etaSeconds = next.totalBytes > 0 ? Math.max(1, Math.round((next.totalBytes - next.completedBytes) / next.downloadSpeed)) : null;
+      activeCount += 1;
+    }
+    const waitingLeft = db.tasks.filter((t) => t.status === 'waiting')
+      .sort((a, b) => (a.queuePosition ?? 9999) - (b.queuePosition ?? 9999) || (a.addedAt ?? '').localeCompare(b.addedAt ?? ''));
+    waitingLeft.forEach((t, i) => { t.queuePosition = i + 1; });
+  }
+
+  function tickInternal(now: number): void {
+    const dt = Math.max(0.5, Math.min(3, (now - lastTickAt) / 1000));
+    lastTickAt = now;
+    tickCount += 1;
+    for (const t of db.tasks) {
+      if (t.status !== 'active') continue;
+      if (t.metaPending) {
+        if (t.metaReadyAt != null && now >= t.metaReadyAt) {
+          const meta = magnetMeta(t.uris[0] ?? '');
+          const name = meta.name || `磁力任务 ${t.gid.slice(0, 6)}`;
+          const total = meta.total || deterministicSize(`magnet:${t.gid}`);
+          t.name = name;
+          t.totalBytes = total;
+          t.filesCount = /录屏|合集|全集/.test(name) ? 4 : 1;
+          t.files = magnetFiles(t.dir, name, total);
+          t.metaPending = false;
+          delete t.metaReadyAt;
+          t.connections = 6;
+          t.downloadSpeed = initialSpeed(t);
+          t.etaSeconds = Math.max(1, Math.round(total / t.downloadSpeed));
+        }
+        continue;
+      }
+      if (tickCount % 3 === 0) {
+        const drift = 0.93 + Math.random() * 0.14;
+        t.downloadSpeed = Math.max(200 * 1024, Math.round(t.downloadSpeed * drift));
+      }
+      t.completedBytes = Math.min(t.totalBytes, t.completedBytes + t.downloadSpeed * dt);
+      if (t.totalBytes > 0 && t.completedBytes >= t.totalBytes) {
+        t.completedBytes = t.totalBytes;
+        t.status = 'complete';
+        t.completedAt = new Date(now).toISOString();
+        t.downloadSpeed = 0;
+        t.etaSeconds = 0;
+        t.connections = 0;
+        t.queuePosition = null;
+        for (const f of t.files) f.completedLength = f.length;
+      } else {
+        t.etaSeconds = t.downloadSpeed > 0 ? Math.max(1, Math.ceil((t.totalBytes - t.completedBytes) / t.downloadSpeed)) : null;
+      }
+    }
+    reconcileQueue();
+  }
+
+  function startTimer(): void {
+    if (tickTimer != null) return;
+    lastTickAt = Date.now();
+    tickTimer = setInterval(() => {
+      if (scenario !== 'normal' && scenario !== 'no_dirs') return;
+      try {
+        withDelta(() => { tickInternal(Date.now()); }, tickCount % 3 === 0);
+      } catch (err) { console.error('[mock] tick failed', err); }
+    }, 1000);
+  }
+
+  function stopTimer(): void {
+    if (tickTimer != null) { clearInterval(tickTimer); tickTimer = null; }
+  }
+
+  // ── 鉴权 ───────────────────────────────────────────────────────────────────
+  function issueTokens(): AuthTokens {
+    const now = Date.now();
+    tokenSeq += 1;
+    const access = `mock_at_${now.toString(36)}_${tokenSeq}_${randomBytesBase64Url(8)}`;
+    const refresh = `mock_rt_${randomBytesBase64Url(24)}`;
+    auth.refreshTokens = [...auth.refreshTokens.slice(-6), refresh];
+    auth.seedAvailable = false;
+    saveAuth();
+    return {
+      access_token: access,
+      access_expires_at: new Date(now + 15 * MIN).toISOString(),
+      refresh_token: refresh,
+      refresh_expires_at: new Date(now + 30 * DAY).toISOString(),
+    };
+  }
+
+  function validatePassword(password: string, min: number, max = 256): string | null {
+    if (typeof password !== 'string' || password.length < min) return `密码至少需要 ${min} 个字符。`;
+    if (password.length > max) return `密码不能超过 ${max} 个字符。`;
+    return null;
+  }
+
+  const api: ModlApi & { dev: MockDevTools } = {
+    kind: 'mock',
+
+    setAccessToken(token) { accessToken = token; void refreshHandler; },
+    setRefreshHandler(handler) { refreshHandler = handler; },
+
+    async getSetupStatus(): Promise<SetupStatus> {
+      await sleep(120);
+      return { needsSetup: auth.needsSetup };
+    },
+
+    async setup(password: string): Promise<void> {
+      await sleep(420);
+      if (!auth.needsSetup) throw new ApiError(409, 'setup_already_completed', '管理员已初始化，请直接登录。');
+      const invalid = validatePassword(password, 8);
+      if (invalid) throw new ApiError(422, 'validation_error', invalid, { password: invalid });
+      auth = { needsSetup: false, password, refreshTokens: [], seedAvailable: false };
+      saveAuth();
+    },
+
+    async login(password: string): Promise<AuthTokens> {
+      await sleep(380);
+      if (auth.needsSetup) throw new ApiError(409, 'setup_required', '请先完成管理员初始化。');
+      const now = Date.now();
+      while (loginFailures.length && now - loginFailures[0] > 60_000) loginFailures.shift();
+      if (loginFailures.length >= 5) {
+        throw new ApiError(429, 'rate_limited', '尝试次数过多，请 1 分钟后再试。');
+      }
+      const expected = auth.password;
+      const ok = expected ? password === expected : password.length >= 4;
+      if (!ok) {
+        loginFailures.push(now);
+        throw new ApiError(401, 'invalid_credentials', '密码不正确，请重新输入。');
+      }
+      loginFailures.length = 0;
+      return issueTokens();
+    },
+
+    async refresh(refreshToken: string): Promise<AuthTokens> {
+      await sleep(80);
+      if (refreshToken === SEED_RT && auth.seedAvailable && !auth.needsSetup) {
+        return issueTokens();
+      }
+      if (!auth.refreshTokens.includes(refreshToken)) {
+        throw new ApiError(401, 'invalid_token', '登录状态已失效，请重新登录。');
+      }
+      auth.refreshTokens = auth.refreshTokens.filter((t) => t !== refreshToken);
+      return issueTokens();
+    },
+
+    async logout(): Promise<void> {
+      await sleep(120);
+      auth.refreshTokens = [];
+      auth.seedAvailable = false;
+      saveAuth();
+      accessToken = null;
+      void refreshHandler;
+    },
+
+    async me(): Promise<AdminInfo> {
+      await sleep(60);
+      return {
+        id: 1, username: 'admin', role: 'admin', auth_version: 1, session_id: 'mock-session-01',
+        session_expires_at: new Date(Date.now() + 30 * DAY).toISOString(),
+        created_at: new Date(Date.now() - 30 * DAY).toISOString(),
+      };
+    },
+
+    // ── 系统与任务 ───────────────────────────────────────────────────────────
+    async getSystem(): Promise<SystemInfo> {
+      await sleep(90);
+      return {
+        version: '0.3.0-prototype',
+        build: { sha: '9a3f1c2', date: '2026-12-30', profile: 'prototype', target: 'web-mock' },
+        engine: clone(engine),
+        started_at: startedAt,
+        uptime_seconds: Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000),
+      };
+    },
+
+    async getSnapshot(): Promise<Snapshot> {
+      await sleep(failNextSnapshot ? 500 : 320);
+      if (failNextSnapshot) {
+        failNextSnapshot = false;
+        throw new ApiError(503, 'snapshot_unavailable', '无法读取任务列表：下载引擎没有响应，请稍后重试。');
+      }
+      return makeSnapshot();
+    },
+
+    async getTask(gid: string): Promise<Task> {
+      await sleep(80);
+      const t = findTask(gid);
+      if (!t) throw new ApiError(404, 'task_not_found', '任务不存在或已被移除。');
+      return clone(t);
+    },
+
+    async addUris(input: { urls: string[]; dir?: string; options?: AddTaskOptions }): Promise<AddUriOutcome[]> {
+      await sleep(420);
+      return withDelta(() => {
+        const now = Date.now();
+        const dir = input.dir || db.settings.default_dir;
+        const outcomes: AddUriOutcome[] = [];
+        for (const raw of input.urls) {
+          const url = raw.trim();
+          if (!isSupportedUrl(url)) {
+            outcomes.push({ input: raw, ok: false, error: { code: 'unsupported_url', message: '不支持的链接：请使用 http(s)://、ftp:// 或 magnet: 链接。' } });
+            continue;
+          }
+          if (/fail|404/i.test(url)) {
+            outcomes.push({ input: raw, ok: false, error: { code: 'add_failed', message: '连接下载源超时，请检查链接后重试。' } });
+            continue;
+          }
+          const gid = makeGid(`add:${url}:${now}:${Math.random()}`);
+          const isMagnet = /^magnet:/i.test(url);
+          const task: Task = {
+            gid,
+            name: isMagnet ? '' : deriveNameFromUrl(url),
+            kind: isMagnet ? 'magnet' : /^ftp:/i.test(url) ? 'ftp' : 'http',
+            status: 'waiting',
+            totalBytes: isMagnet ? 0 : deterministicSize(url),
+            completedBytes: 0, downloadSpeed: 0, uploadSpeed: 0, etaSeconds: null, connections: 0,
+            dir, errorCode: null, error: null, filesCount: isMagnet ? 0 : 1, files: [],
+            queuePosition: nextQueuePosition(), addedAt: new Date(now).toISOString(), uris: [url],
+            ...(isMagnet ? { metaPending: true, metaReadyAt: now + 6500 + (hashString(url) % 5000) } : {}),
+          };
+          db.tasks.push(task);
+          outcomes.push({ input: raw, ok: true, gid, task: clone(task) });
+        }
+        reconcileQueue();
+        return outcomes;
+      });
+    },
+
+    async addTorrent(input: { file: File; dir?: string; options?: AddTaskOptions }): Promise<AddTorrentOutcome> {
+      await sleep(520);
+      const fileName = input.file?.name ?? '未命名.torrent';
+      if (!/\.torrent$/i.test(fileName)) {
+        return { file_name: fileName, ok: false, error: { code: 'invalid_torrent', message: '只能上传 .torrent 文件。' } };
+      }
+      if (input.file.size > 2 * MB) {
+        return { file_name: fileName, ok: false, error: { code: 'torrent_too_large', message: '种子文件超过 2 MB 上限。' } };
+      }
+      if (/fail/i.test(fileName) || input.file.size === 0) {
+        return { file_name: fileName, ok: false, error: { code: 'invalid_torrent', message: '种子文件解析失败：不是有效的 bencoded 数据。' } };
+      }
+      return withDelta(() => {
+        const now = Date.now();
+        const dir = input.dir || db.settings.default_dir;
+        const baseName = fileName.replace(/\.torrent$/i, '').replace(/[_]+/g, ' ').trim() || '未命名种子任务';
+        const gid = makeGid(`torrent:${fileName}:${now}:${Math.random()}`);
+        const total = deterministicSize(`torrent:${fileName}`);
+        const count = 2 + (hashString(fileName) % 3);
+        const files: TaskFile[] = [];
+        for (let i = 0; i < count; i += 1) {
+          const name = `${baseName}.part${String(i + 1).padStart(2, '0')}.mkv`;
+          files.push({ index: i, path: `${dir}/${name}`, name, length: Math.floor(total / count), completedLength: 0 });
+        }
+        const task: Task = {
+          gid, name: baseName, kind: 'torrent', status: 'waiting', totalBytes: total, completedBytes: 0,
+          downloadSpeed: 0, uploadSpeed: 0, etaSeconds: null, connections: 0, dir, errorCode: null, error: null,
+          filesCount: count, files, queuePosition: nextQueuePosition(), addedAt: new Date(now).toISOString(), uris: [],
+        };
+        db.tasks.push(task);
+        reconcileQueue();
+        return { file_name: fileName, ok: true, gid, task: clone(task) };
+      });
+    },
+
+    async pauseTask(gid: string): Promise<void> { await sleep(160); applySingle('pause', gid); },
+    async unpauseTask(gid: string): Promise<void> { await sleep(160); applySingle('unpause', gid); },
+    async retryTask(gid: string): Promise<void> { await sleep(180); applySingle('retry', gid); },
+    async removeTask(gid: string, deleteFiles: boolean): Promise<void> {
+      await sleep(240);
+      applySingle(deleteFiles ? 'delete' : 'remove', gid);
+    },
+
+    async bulk(action: BulkAction, gids: string[], deleteFiles = false): Promise<BulkOutcome[]> {
+      await sleep(300 + Math.min(500, gids.length * 30));
+      return withDelta(() => {
+        const outcomes: BulkOutcome[] = [];
+        for (const gid of gids) {
+          if (action === 'delete') {
+            if (findTask(gid)) {
+              db.tasks = db.tasks.filter((t) => t.gid !== gid);
+              outcomes.push({ gid, ok: true, message: '已删除任务和文件' });
+            } else {
+              outcomes.push({ gid, ok: false, message: '任务不存在或已被移除' });
+            }
+          } else {
+            outcomes.push(bulkOne(action, gid));
+          }
+        }
+        reconcileQueue();
+        void deleteFiles;
+        return outcomes;
+      });
+    },
+
+    subscribe(listener: Listener): () => void {
+      listeners.add(listener);
+      startTimer();
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) stopTimer();
+      };
+    },
+
+    // ── 设置 ────────────────────────────────────────────────────────────────
+    async getSettings(): Promise<SettingsPayload> {
+      await sleep(160);
+      return settingsPayload();
+    },
+
+    async updateSettings(patch: Partial<AppSettings>): Promise<SettingsPayload> {
+      await sleep(480);
+      return withDelta(() => {
+        const next: AppSettings = { ...db.settings, ...patch, allowed_origins: [...(patch.allowed_origins ?? db.settings.allowed_origins)] };
+        const fields: Record<string, string> = {};
+        if ('max_concurrent' in patch && (!Number.isInteger(next.max_concurrent) || next.max_concurrent < 1 || next.max_concurrent > 20)) {
+          fields.max_concurrent = '并发下载数需为 1–20 的整数。';
+        }
+        if ('global_download_limit' in patch && (!Number.isFinite(next.global_download_limit) || next.global_download_limit < 0)) {
+          fields.global_download_limit = '全局限速不能为负数。';
+        }
+        if ('split' in patch && (!Number.isInteger(next.split) || next.split < 1 || next.split > 16)) fields.split = '每任务连接数需为 1–16 的整数。';
+        if ('max_connection_per_server' in patch && (!Number.isInteger(next.max_connection_per_server) || next.max_connection_per_server < 1 || next.max_connection_per_server > 16)) {
+          fields.max_connection_per_server = '每服务器连接数需为 1–16 的整数。';
+        }
+        if ('listen_port' in patch) {
+          if (!Number.isInteger(next.listen_port) || next.listen_port < 1024 || next.listen_port > 65535) {
+            fields.listen_port = '监听端口需在 1024–65535 之间。';
+          } else if (next.listen_port === 16801 && next.listen_port !== db.effective.listen_port) {
+            throw new ApiError(409, 'port_in_use', '端口 16801 已被占用，请换一个端口。', { listen_port: '端口 16801 已被占用，请换一个端口。' });
+          }
+        }
+        if ('default_dir' in patch && !authorizedDirs.includes(next.default_dir)) {
+          fields.default_dir = '只能选择 fnOS 已授权的目录。';
+        }
+        if ('allowed_origins' in patch) {
+          for (const origin of next.allowed_origins) {
+            let ok = false;
+            try {
+              const u = new URL(origin);
+              ok = (u.protocol === 'http:' || u.protocol === 'https:') && u.origin === origin.replace(/\/$/, '');
+            } catch { ok = false; }
+            if (!ok) { fields.allowed_origins = `来源格式不正确：${origin}。请填写完整的 http(s)://主机[:端口]。`; break; }
+          }
+        }
+        if (Object.keys(fields).length) {
+          throw new ApiError(422, 'validation_error', Object.values(fields)[0] ?? '设置校验失败。', fields);
+        }
+        db.settings = next;
+        const nextEffective: AppSettings = { ...db.effective };
+        (Object.keys(patch) as (keyof AppSettings)[]).forEach((key) => {
+          if (key === 'listen_port') return;
+          if (key === 'allowed_origins') nextEffective.allowed_origins = [...next.allowed_origins];
+          else (nextEffective as unknown as Record<string, unknown>)[key] = next[key];
+        });
+        if (next.listen_port === db.effective.listen_port) nextEffective.listen_port = next.listen_port;
+        db.effective = nextEffective;
+        reconcileQueue();
+        return settingsPayload();
+      });
+    },
+
+    // ── RPC 凭据 ────────────────────────────────────────────────────────────
+    async listTokens(): Promise<TokensPayload> {
+      await sleep(240);
+      return { tokens: clone(db.tokens), activity: clone(db.activity) };
+    },
+
+    async createToken(input: TokenCreateInput): Promise<TokenSecretResult> {
+      await sleep(460);
+      const fields: Record<string, string> = {};
+      const name = input.name.trim();
+      if (!name) fields.name = '请输入凭据名称。';
+      else if (name.length > 40) fields.name = '名称不能超过 40 个字符。';
+      const validScopes: RpcScope[] = ['read', 'add', 'control', 'manage'];
+      const scopes = validScopes.filter((s) => input.scopes.includes(s));
+      if (!scopes.length) fields.scopes = '至少选择一个权限范围。';
+      const dirs = input.allowed_dirs.filter((d) => authorizedDirs.includes(d));
+      if (!dirs.length) fields.allowed_dirs = '至少选择一个允许的目录。';
+      let expiresAt: string | null = null;
+      if (input.expires_at) {
+        const ts = new Date(input.expires_at).getTime();
+        if (Number.isNaN(ts) || ts <= Date.now()) fields.expires_at = '有效期必须晚于当前时间。';
+        else expiresAt = new Date(ts).toISOString();
+      }
+      if (Object.keys(fields).length) throw new ApiError(422, 'validation_error', Object.values(fields)[0] ?? '凭据校验失败。', fields);
+      return withDelta(() => {
+        const now = Date.now();
+        const secret = generateSecret();
+        const token: ApiToken = {
+          id: `tok_${makeGid(`token:${name}:${now}:${Math.random()}`).slice(0, 8)}`,
+          name, token_prefix: secret.slice(0, 8), scopes, allowed_dirs: dirs, expires_at: expiresAt,
+          last_used_at: null, last_used_ip: null, created_at: new Date(now).toISOString(), disabled: false,
+        };
+        db.tokens.unshift(token);
+        addActivity({ kind: 'token', outcome: 'ok', method: 'token.create', token_name: name, ip: '192.168.1.37', note: `创建凭据「${name}」` });
+        return { token: clone(token), secret };
+      });
+    },
+
+    async rotateToken(id: string): Promise<TokenSecretResult> {
+      await sleep(480);
+      const token = db.tokens.find((t) => t.id === id);
+      if (!token) throw new ApiError(404, 'token_not_found', '凭据不存在或已被删除。');
+      if (token.disabled) throw new ApiError(409, 'token_disabled', '该凭据已禁用，请先启用后再轮换。');
+      return withDelta(() => {
+        const now = Date.now();
+        const secret = generateSecret();
+        token.token_prefix = secret.slice(0, 8);
+        token.last_used_at = null;
+        token.last_used_ip = null;
+        if (token.expires_at && new Date(token.expires_at).getTime() <= now) {
+          token.expires_at = new Date(now + 30 * DAY).toISOString();
+        }
+        addActivity({ kind: 'token', outcome: 'ok', method: 'token.rotate', token_name: token.name, ip: '192.168.1.37', note: `轮换凭据「${token.name}」，旧 token 已失效` });
+        return { token: clone(token), secret };
+      });
+    },
+
+    async setTokenDisabled(id: string, disabled: boolean): Promise<ApiToken> {
+      await sleep(280);
+      const token = db.tokens.find((t) => t.id === id);
+      if (!token) throw new ApiError(404, 'token_not_found', '凭据不存在或已被删除。');
+      return withDelta(() => {
+        token.disabled = disabled;
+        addActivity({ kind: 'token', outcome: 'ok', method: disabled ? 'token.disable' : 'token.enable', token_name: token.name, ip: '192.168.1.37', note: `${disabled ? '禁用' : '启用'}凭据「${token.name}」` });
+        return clone(token);
+      });
+    },
+
+    async deleteToken(id: string): Promise<void> {
+      await sleep(380);
+      const idx = db.tokens.findIndex((t) => t.id === id);
+      if (idx < 0) throw new ApiError(404, 'token_not_found', '凭据不存在或已被删除。');
+      withDelta(() => {
+        const [removed] = db.tokens.splice(idx, 1);
+        if (removed) addActivity({ kind: 'token', outcome: 'ok', method: 'token.delete', token_name: removed.name, ip: '192.168.1.37', note: `删除凭据「${removed.name}」` });
+      });
+    },
+
+    dev: {
+      getScenario(): DemoScenario { return scenario; },
+
+      async setScenario(next: DemoScenario): Promise<void> {
+        const prev = scenario;
+        scenario = next;
+        if (restartTimer != null) { clearTimeout(restartTimer); restartTimer = null; }
+        if (next === 'normal') {
+          authorizedDirs = [...AUTHORIZED_DIRS];
+          engine = healthyEngine();
+          if (prev === 'disconnected') emit({ type: 'connection', state: 'connected' });
+          else emit({ type: 'delta', engine: clone(engine) });
+        } else if (next === 'disconnected') {
+          if (prev === 'engine_restarting' || prev === 'engine_failed') { engine = healthyEngine(); emit({ type: 'delta', engine: clone(engine) }); }
+          emit({ type: 'connection', state: 'disconnected' });
+        } else if (next === 'engine_restarting') {
+          if (prev === 'disconnected') emit({ type: 'connection', state: 'connected' });
+          authorizedDirs = [...AUTHORIZED_DIRS];
+          engine = { ...healthyEngine(), available: false, restarting: true, restartCount: 2, status: 'restarting', lastError: null };
+          emit({ type: 'delta', engine: clone(engine) });
+          restartTimer = setTimeout(() => {
+            restartTimer = null;
+            if (scenario !== 'engine_restarting') return;
+            scenario = 'normal';
+            engine = healthyEngine();
+            emit({ type: 'delta', engine: clone(engine) });
+          }, 20_000);
+        } else if (next === 'engine_failed') {
+          if (prev === 'disconnected') emit({ type: 'connection', state: 'connected' });
+          authorizedDirs = [...AUTHORIZED_DIRS];
+          engine = { ...healthyEngine(), available: false, restarting: false, restartCount: 3, status: 'error', lastError: '下载引擎子进程意外退出（退出码 1）' };
+          emit({ type: 'delta', engine: clone(engine) });
+        } else if (next === 'no_dirs') {
+          if (prev === 'disconnected') emit({ type: 'connection', state: 'connected' });
+          if (!engine.available) { engine = healthyEngine(); emit({ type: 'delta', engine: clone(engine) }); }
+          authorizedDirs = [];
+        }
+        lastScenario = scenario;
+        void lastScenario;
+      },
+
+      simulateSnapshotFailure(): void { failNextSnapshot = true; },
+
+      async clearTasks(): Promise<void> {
+        withDelta(() => { db.tasks = []; });
+      },
+
+      async restoreSeed(): Promise<void> {
+        if (restartTimer != null) { clearTimeout(restartTimer); restartTimer = null; }
+        db = seedDb();
+        scenario = 'normal';
+        engine = healthyEngine();
+        authorizedDirs = [...AUTHORIZED_DIRS];
+        saveDb();
+        emit({ type: 'snapshot', snapshot: makeSnapshot() });
+      },
+
+      async resetSetup(): Promise<void> {
+        if (restartTimer != null) { clearTimeout(restartTimer); restartTimer = null; }
+        db = seedDb();
+        scenario = 'normal';
+        engine = healthyEngine();
+        authorizedDirs = [...AUTHORIZED_DIRS];
+        auth = { needsSetup: true, password: null, refreshTokens: [], seedAvailable: false };
+        saveDb();
+        saveAuth();
+      },
+
+      getSeedRefreshToken(): string | null {
+        if (auth.needsSetup) return null;
+        return auth.seedAvailable ? SEED_RT : null;
+      },
+    },
+  };
+
+  function settingsPayload(): SettingsPayload {
+    return {
+      settings: clone(db.settings),
+      effective: clone(db.effective),
+      authorized_dirs: [...authorizedDirs],
+      restart_required: db.settings.listen_port !== db.effective.listen_port,
+    };
+  }
+
+  function addActivity(entry: Omit<AuditEntry, 'id' | 'at'> & { at?: string }): void {
+    const at = entry.at ?? new Date().toISOString();
+    db.activity.unshift({ ...entry, at, id: `aud_${Date.now().toString(36)}${Math.floor(Math.random() * 1e5)}` });
+    db.activity = db.activity.slice(0, 100);
+  }
+
+  function bulkOne(action: Exclude<BulkAction, 'delete'>, gid: string): BulkOutcome {
+    const task = findTask(gid);
+    if (!task) return { gid, ok: false, message: '任务不存在或已被移除' };
+    if (action === 'remove') {
+      db.tasks = db.tasks.filter((t) => t.gid !== gid);
+      return { gid, ok: true, message: '已移除，文件保留' };
+    }
+    if (action === 'pause') {
+      if (task.status === 'active' || task.status === 'waiting') {
+        task.status = 'paused'; task.downloadSpeed = 0; task.etaSeconds = null; task.connections = 0; task.queuePosition = null;
+        return { gid, ok: true, message: '已暂停' };
+      }
+      if (task.status === 'paused') return { gid, ok: true, message: '已暂停' };
+      return { gid, ok: false, message: '任务已结束，无法暂停' };
+    }
+    if (action === 'unpause') {
+      if (task.status === 'paused') {
+        task.status = 'waiting'; task.queuePosition = nextQueuePosition();
+        return { gid, ok: true, message: '已继续' };
+      }
+      if (task.status === 'active') return { gid, ok: false, message: '任务正在下载中，无需继续' };
+      if (task.status === 'waiting') return { gid, ok: false, message: '任务尚未暂停' };
+      return { gid, ok: false, message: '任务已结束，无法继续' };
+    }
+    // retry
+    if (task.status === 'error') {
+      task.status = 'waiting'; task.completedBytes = 0; task.downloadSpeed = 0; task.errorCode = null; task.error = null;
+      task.etaSeconds = null; task.queuePosition = nextQueuePosition(); task.connections = 0;
+      return { gid, ok: true, message: '已重新加入队列' };
+    }
+    return { gid, ok: false, message: '只有失败的任务可以重试' };
+  }
+
+  function applySingle(action: 'pause' | 'unpause' | 'retry' | 'remove' | 'delete', gid: string): void {
+    withDelta(() => {
+      const task = findTask(gid);
+      if (!task) throw new ApiError(404, 'task_not_found', '任务不存在或已被移除。');
+      if (action === 'delete') {
+        db.tasks = db.tasks.filter((t) => t.gid !== gid);
+        reconcileQueue();
+        return;
+      }
+      const out = bulkOne(action, gid);
+      reconcileQueue();
+      if (!out.ok) {
+        throw new ApiError(409, out.message?.includes('无法') || out.message?.includes('尚未') || out.message?.includes('正在') ? 'task_state_conflict' : 'task_action_failed', out.message ?? '操作失败');
+      }
+    });
+  }
+
+  // 启动：如果已有订阅者（热更新场景）则保持计时器
+  if (listeners.size > 0) startTimer();
+
+  return api;
+}
+
+// 让 dev 变量不会因严格未使用检查而报错
+void 0 as unknown as AuditEntry;
+
+export type { TaskStatus } from '@/types/api';
+export { tokenStatus as _tokenStatus };

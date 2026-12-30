@@ -1,0 +1,233 @@
+/** MoDL API 数据类型（与 docs/design-v0.3.md §7 保持一致；手写维护，后端接入时以此为准）。 */
+
+export type TaskStatus = 'active' | 'waiting' | 'paused' | 'complete' | 'error' | 'removing';
+export type TaskKind = 'http' | 'ftp' | 'magnet' | 'torrent';
+export type TaskView = 'downloads' | 'completed' | 'failed';
+export type TaskFilter = 'all' | 'active' | 'waiting' | 'paused';
+export type SortKey = 'added' | 'name' | 'size' | 'progress' | 'speed';
+
+export interface TaskFile {
+  index: number;
+  path: string;
+  name: string;
+  length: number;
+  completedLength: number;
+}
+
+export interface Task {
+  gid: string;
+  name: string;
+  kind: TaskKind;
+  status: TaskStatus;
+  totalBytes: number;
+  completedBytes: number;
+  downloadSpeed: number;
+  uploadSpeed: number;
+  etaSeconds: number | null;
+  connections: number;
+  dir: string;
+  errorCode: number | null;
+  error: string | null;
+  filesCount: number;
+  files: TaskFile[];
+  queuePosition: number | null;
+  addedAt: string | null;
+  completedAt?: string | null;
+  uris: string[];
+  /** 磁力链接：元数据尚未取回（不显示假进度）。 */
+  metaPending?: boolean;
+  /** 仅 mock 使用：预计取回元数据的时间（毫秒时间戳）。 */
+  metaReadyAt?: number;
+}
+
+export interface TaskStats {
+  active: number;
+  waiting: number;
+  paused: number;
+  complete: number;
+  error: number;
+  total: number;
+  totalSpeed: number;
+}
+
+export interface EngineInfo {
+  name: string;
+  version: string | null;
+  available: boolean;
+  /** 后端可选的细分状态；mock 会填充 running / restarting / error / not_configured。 */
+  status?: 'running' | 'restarting' | 'error' | 'not_configured' | 'stopped' | string;
+  restarting?: boolean;
+  restartCount?: number;
+  lastError?: string | null;
+}
+
+export interface Snapshot {
+  tasks: Task[];
+  engine: EngineInfo | null;
+  serverTime?: string;
+}
+
+// ── 管理端鉴权（与 server/ 契约一致：snake_case） ─────────────────────────────
+
+export interface SetupStatus { needsSetup: boolean; }
+
+export interface AuthTokens {
+  access_token: string;
+  access_expires_at: string;
+  refresh_token: string;
+  refresh_expires_at: string;
+}
+
+export interface AdminInfo {
+  id: number;
+  username: string;
+  role: 'admin';
+  auth_version: number;
+  session_id: string;
+  session_expires_at: string;
+  created_at: string;
+}
+
+export interface BuildInfo {
+  sha?: string;
+  date?: string;
+  profile?: string;
+  target?: string;
+  [key: string]: string | undefined;
+}
+
+export interface SystemInfo {
+  version: string;
+  build: BuildInfo;
+  engine: EngineInfo;
+  started_at: string;
+  uptime_seconds: number;
+}
+
+// ── 设置 ────────────────────────────────────────────────────────────────────
+
+/** 服务端设置（snake_case）。外观（theme / density）仅保存在本机，不在服务端。 */
+export interface AppSettings {
+  default_dir: string;
+  max_concurrent: number;
+  /** 全局限速，KiB/s；0 = 不限。 */
+  global_download_limit: number;
+  split: number;
+  max_connection_per_server: number;
+  listen_port: number;
+  allowed_origins: string[];
+}
+
+export interface SettingsPayload {
+  settings: AppSettings;
+  effective: AppSettings;
+  authorized_dirs: string[];
+  restart_required: boolean;
+}
+
+// ── RPC 凭据 ────────────────────────────────────────────────────────────────
+
+export type RpcScope = 'read' | 'add' | 'control' | 'manage';
+
+export interface ApiToken {
+  id: string;
+  name: string;
+  token_prefix: string;
+  scopes: RpcScope[];
+  allowed_dirs: string[];
+  expires_at: string | null;
+  last_used_at: string | null;
+  last_used_ip: string | null;
+  created_at: string;
+  /** 禁用后立即失效，可重新启用。 */
+  disabled: boolean;
+}
+
+export interface TokenCreateInput {
+  name: string;
+  scopes: RpcScope[];
+  allowed_dirs: string[];
+  expires_at: string | null;
+}
+
+export interface TokenSecretResult {
+  token: ApiToken;
+  /** 明文 token，只在创建 / 轮换的响应中出现一次。 */
+  secret: string;
+}
+
+export interface AuditEntry {
+  id: string;
+  at: string;
+  kind: 'rpc' | 'token' | 'auth';
+  outcome: 'ok' | 'denied' | 'error';
+  method: string;
+  token_name: string | null;
+  ip: string;
+  note?: string;
+}
+
+export interface TokensPayload {
+  tokens: ApiToken[];
+  activity: AuditEntry[];
+}
+
+// ── 任务操作 ────────────────────────────────────────────────────────────────
+
+export interface AddTaskOptions {
+  /** KiB/s；0 / 未填 = 不限。 */
+  max_download_limit?: number;
+  split?: number;
+  max_connection_per_server?: number;
+  user_agent?: string;
+}
+
+export interface AddUriOutcome {
+  input: string;
+  ok: boolean;
+  gid?: string;
+  task?: Task;
+  error?: { code: string; message: string };
+}
+
+export interface AddTorrentOutcome {
+  file_name: string;
+  ok: boolean;
+  gid?: string;
+  task?: Task;
+  error?: { code: string; message: string };
+}
+
+export type BulkAction = 'pause' | 'unpause' | 'retry' | 'remove' | 'delete';
+
+export interface BulkOutcome {
+  gid: string;
+  ok: boolean;
+  message?: string;
+}
+
+// ── 实时事件 ────────────────────────────────────────────────────────────────
+
+export type ConnectionState = 'connected' | 'disconnected' | 'reconnecting';
+
+export type HubEvent =
+  | { type: 'snapshot'; snapshot: Snapshot }
+  | { type: 'delta'; upsert?: Task[]; remove?: string[]; engine?: EngineInfo }
+  | { type: 'connection'; state: ConnectionState };
+
+export interface ApiErrorBody {
+  error: { code: string; message: string; fields?: Record<string, string> };
+}
+
+/** 仅 mock 实现提供的原型演示能力；真实接入时不存在。 */
+export type DemoScenario = 'normal' | 'disconnected' | 'engine_restarting' | 'engine_failed' | 'no_dirs';
+export interface MockDevTools {
+  getScenario(): DemoScenario;
+  setScenario(scenario: DemoScenario): Promise<void>;
+  simulateSnapshotFailure(): void;
+  clearTasks(): Promise<void>;
+  restoreSeed(): Promise<void>;
+  resetSetup(): Promise<void>;
+  getSeedRefreshToken(): string | null;
+}
+

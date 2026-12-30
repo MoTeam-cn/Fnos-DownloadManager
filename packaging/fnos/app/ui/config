@@ -1,0 +1,16 @@
+{
+  ".url": {
+    "modl.main": {
+      "title": "MoDL",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "http",
+      "port": "16800",
+      "url": "/",
+      "allUsers": false,
+      "control": {
+        "accessPerm": "readonly"
+      }
+    }
+  }
+}

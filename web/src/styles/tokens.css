@@ -1,0 +1,127 @@
+/* MoDL 设计令牌 — 唯一来源。所有组件只通过 CSS 变量取色，不写死十六进制。 */
+:root {
+  color-scheme: light;
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --surface-subtle: #f9fafb;
+  --sidebar-bg: #fbfbfc;
+  --text-1: #1b2229;
+  --text-2: #4b5763;
+  --text-3: #7a8792;
+  --border: #e2e6e9;
+  --border-subtle: #eef0f2;
+  --border-strong: #cbd2d8;
+  --primary: #2e8b7a;
+  --primary-strong: #237263;
+  --primary-tint: #eef7f4;
+  --primary-border: #c4e3da;
+  --on-primary: #ffffff;
+  --on-danger: #ffffff;
+  --hover: #f2f5f5;
+  --hover-strong: #e9eeee;
+  --row-hover: #f7f9f9;
+  --selected-bg: #eef7f4;
+  --selected-bg-hover: #e7f3f0;
+  --nav-active-bg: #eaf4f1;
+  --highlight-bg: #e2f3ee;
+  --success: #2f8a5c;
+  --success-text: #26724c;
+  --success-bg: #edf7f1;
+  --success-border: #c9e7d5;
+  --warning: #b06f18;
+  --warn-text: #7d5515;
+  --warn-bg: #fbf4e6;
+  --warn-border: #ecd9b2;
+  --danger: #c6453b;
+  --danger-text: #a53a31;
+  --danger-bg: #fcf0ee;
+  --danger-border: #f0c9c4;
+  --focus: #2e8b7a;
+  --focus-ring: rgba(46, 139, 122, 0.18);
+  --check-border: #b8c2ca;
+  --progress-track: #e8edef;
+  --progress-muted: #a9b6bd;
+  --icon-bg: #f1f4f5;
+  --icon-video: #5a6b9a;
+  --icon-audio: #8b6a9e;
+  --icon-archive: #a8793d;
+  --icon-disc: #5f7f8a;
+  --icon-doc: #6b7b88;
+  --skeleton: #e9edf0;
+  --toast-bg: #1e2830;
+  --toast-fg: #f2f5f7;
+  --panel-shadow: 0 1px 2px rgba(20, 32, 40, 0.035);
+  --font-sans: 'Inter', 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', 'Cascadia Code', 'Consolas', 'Liberation Mono', monospace;
+  --sidebar-w: 228px;
+  --row-h: 64px;
+  --task-cols: 40px 34px minmax(0, 1fr) 104px 74px;
+  --task-pad: 0 8px 0 2px;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0f1114;
+  --surface: #171a1f;
+  --surface-subtle: #1b1f25;
+  --sidebar-bg: #12151a;
+  --text-1: #e8ecef;
+  --text-2: #b3bdc8;
+  --text-3: #7f8b98;
+  --border: #2a3038;
+  --border-subtle: #232830;
+  --border-strong: #3a424c;
+  --primary: #63c2b0;
+  --primary-strong: #7fd6c5;
+  --primary-tint: #142a27;
+  --primary-border: #2a4a44;
+  --on-primary: #06211d;
+  --on-danger: #2a0d0b;
+  --hover: #1f242b;
+  --hover-strong: #262c34;
+  --row-hover: #1c2127;
+  --selected-bg: #162a27;
+  --selected-bg-hover: #1b322e;
+  --nav-active-bg: #172b27;
+  --highlight-bg: #1d3a34;
+  --success: #79c99f;
+  --success-text: #8cd8b1;
+  --success-bg: #13261d;
+  --success-border: #28473a;
+  --warning: #e2b063;
+  --warn-text: #e8c07f;
+  --warn-bg: #2a2214;
+  --warn-border: #473a22;
+  --danger: #ef8b82;
+  --danger-text: #f2a39c;
+  --danger-bg: #2c1817;
+  --danger-border: #50302d;
+  --focus: #63c2b0;
+  --focus-ring: rgba(99, 194, 176, 0.2);
+  --check-border: #46515c;
+  --progress-track: #262d35;
+  --progress-muted: #57636f;
+  --icon-bg: #1f242b;
+  --icon-video: #93a5d6;
+  --icon-audio: #be9fd1;
+  --icon-archive: #d4a568;
+  --icon-disc: #8fb2be;
+  --icon-doc: #9aa9b5;
+  --skeleton: #232931;
+  --toast-bg: #e7ebef;
+  --toast-fg: #14191e;
+  --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+[data-density='compact'] { --row-h: 52px; }
+
+@media (max-width: 1200px) {
+  :root { --sidebar-w: 212px; }
+}
+@media (max-width: 860px) {
+  :root { --task-cols: 40px 32px minmax(0, 1fr) 74px; }
+}
+@media (max-width: 640px) {
+  :root { --task-cols: 38px 30px minmax(0, 1fr) 42px; --task-pad: 0 0 0 0; }
+}
+

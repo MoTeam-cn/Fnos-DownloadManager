@@ -1,0 +1,92 @@
+/* Vuetify 3 外观覆盖 — 让 VDialog / VMenu / VTooltip / VNavigationDrawer 融入 MoDL 令牌 */
+
+.v-application.modl-app {
+  font-family: var(--font-sans) !important;
+  background: var(--bg) !important;
+  color: var(--text-1) !important;
+  height: 100dvh;
+  line-height: 1.5;
+}
+.v-application.modl-app .v-application__wrap {
+  min-height: 0 !important;
+  height: 100dvh;
+  display: flex; flex-direction: column;
+}
+.v-application.modl-app .v-application__wrap > .shell { flex: 1; min-height: 0; }
+
+/* ── 对话框 ─────────────────────────────────────────────── */
+.dialog-fade-enter-active, .dialog-fade-leave-active { transition: opacity 150ms ease, transform 150ms cubic-bezier(0.22, 0.8, 0.3, 1); }
+.dialog-fade-enter-from, .dialog-fade-leave-to { opacity: 0; transform: translateY(8px) scale(0.985); }
+.v-overlay__content:has(> .dialog-card) { background: transparent !important; box-shadow: none !important; }
+.v-overlay__content.newtask-overlay { padding: 0 !important; }
+.v-overlay__scrim { background: rgb(8 12 16) !important; }
+
+/* 移动端全屏新建任务（Vuetify smAndDown 断点 < 600px） */
+@media (max-width: 599px) {
+  .v-overlay__content.newtask-overlay:has(.newtask-card) { margin: 0 !important; width: 100% !important; max-width: none !important; height: 100dvh !important; max-height: none !important; border-radius: 0 !important; }
+  .v-overlay__content.newtask-overlay .newtask-card { height: 100%; max-height: none; border-radius: 0; border: 0; border-top: 0; }
+}
+
+/* ── 菜单 ───────────────────────────────────────────────── */
+.v-overlay__content.app-menu {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 12px 36px rgba(10, 20, 30, 0.16), 0 1px 3px rgba(10, 20, 30, 0.08) !important;
+  padding: 4px !important;
+  min-width: 186px;
+  color: var(--text-1) !important;
+}
+.v-overlay__content.app-menu .v-list { background: transparent !important; padding: 0 !important; }
+.v-overlay__content.app-menu .v-list-item {
+  min-height: 34px !important; border-radius: 5px; padding: 0 9px !important; color: var(--text-1) !important;
+  font-size: 12.5px; letter-spacing: 0;
+}
+.v-overlay__content.app-menu .v-list-item__content { padding: 0 !important; }
+.v-overlay__content.app-menu .v-list-item-title {
+  font-size: 12.5px !important; font-weight: 500; line-height: 1.4; letter-spacing: 0;
+  font-family: var(--font-sans);
+}
+.v-overlay__content.app-menu .v-list-item .v-icon {
+  opacity: 0.72; font-size: 18px !important; width: 18px !important; height: 18px !important; margin-inline-end: 8px;
+  color: var(--text-2);
+}
+.v-overlay__content.app-menu .v-list-item:hover { background: var(--hover) !important; }
+.v-overlay__content.app-menu .v-list-item--active { background: var(--primary-tint) !important; }
+.v-overlay__content.app-menu .v-list-item--active .v-list-item-title { color: var(--primary-strong) !important; font-weight: 600; }
+.v-overlay__content.app-menu .v-list-item--disabled { opacity: 0.42; }
+.v-overlay__content.app-menu .v-list-item--disabled:hover { background: transparent !important; }
+.v-overlay__content.app-menu .menu-danger .v-list-item-title,
+.v-overlay__content.app-menu .menu-danger .v-icon { color: var(--danger) !important; }
+.v-overlay__content.app-menu .menu-danger:hover { background: var(--danger-bg) !important; }
+.v-overlay__content.app-menu .v-divider { border-color: var(--border-subtle) !important; margin: 4px 0; opacity: 1; }
+.menu-fade-enter-active, .menu-fade-leave-active { transition: opacity 110ms ease, transform 110ms ease; }
+.menu-fade-enter-from, .menu-fade-leave-to { opacity: 0; transform: translateY(-4px); }
+
+/* ── Tooltip（Vuetify 3.13：v-tooltip 类在 overlay 根上，样式要落在内部 content） ── */
+.v-overlay.v-tooltip { background: transparent !important; padding: 0 !important; box-shadow: none !important; max-width: none !important; }
+.v-overlay.v-tooltip .v-overlay__content {
+  background: var(--toast-bg) !important; color: var(--toast-fg) !important;
+  font-family: var(--font-sans) !important; font-size: 11.5px !important; line-height: 1.45 !important;
+  font-weight: 450 !important; padding: 5px 8px !important; border-radius: 5px !important;
+  max-width: 420px; overflow-wrap: anywhere; box-shadow: 0 4px 16px rgba(10, 20, 30, 0.18);
+  opacity: 0.98 !important;
+}
+
+/* ── 移动端导航抽屉 ─────────────────────────────────────── */
+.v-navigation-drawer.mobile-drawer { background: var(--sidebar-bg) !important; border-right: 1px solid var(--border); }
+.v-navigation-drawer.mobile-drawer .v-navigation-drawer__content { background: var(--sidebar-bg); overflow-y: auto; }
+.drawer-fade-enter-active, .drawer-fade-leave-active { transition: opacity 150ms ease; }
+.drawer-fade-enter-from, .drawer-fade-leave-to { opacity: 0; }
+
+/* ── 虚拟滚动 ───────────────────────────────────────────── */
+.v-virtual-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+.v-virtual-scroll__container { will-change: transform; }
+
+/* ── Snackbar 基础（ToastHost 内另有自定义） ─────────────── */
+.v-snackbar__wrapper { box-shadow: none !important; border-radius: 8px !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog-fade-enter-active, .dialog-fade-leave-active, .menu-fade-enter-active, .menu-fade-leave-active, .tooltip-fade-enter-active, .tooltip-fade-leave-active { transition: none; }
+}
+

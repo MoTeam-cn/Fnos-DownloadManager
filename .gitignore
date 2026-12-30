@@ -1,0 +1,25 @@
+# dependencies
+node_modules/
+.npm-cache/
+# build output
+web/dist/
+server/target/
+target/
+# local runtime data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+# env/secrets
+.env
+.env.*
+!.env.example
+# editors / os
+/.vscode/
+/.idea/
+.DS_Store
+Thumbs.db
+# packed artifacts
+*.fpk

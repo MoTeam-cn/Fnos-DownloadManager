@@ -1,0 +1,577 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import {
+  mdiAlertOutline, mdiCheckCircleOutline, mdiChevronRight, mdiClose, mdiContentCopy, mdiDeleteOutline, mdiFolderOutline,
+  mdiLinkVariant, mdiLoading, mdiPause, mdiPlay, mdiRestart, mdiTrashCanOutline,
+} from '@mdi/js';
+import AppIcon from '@/components/AppIcon.vue';
+import { useTasksStore } from '@/stores/tasks';
+import { useSettingsStore } from '@/stores/settings';
+import { useUiStore } from '@/stores/ui';
+import { useTaskActions } from '@/composables/useTaskActions';
+import { describeTaskError } from '@/utils/errors';
+import { formatBytes, formatEta, formatFullDateTime, formatSmartDateTime, formatSpeed, percentOf } from '@/utils/format';
+import { categoryForTask, fileCategory, iconForCategory, iconForTask, kindLabel } from '@/utils/icons';
+import { taskDisplayName } from '@/utils/task';
+import { copyText } from '@/utils/clipboard';
+import type { Task } from '@/types/api';
+
+const route = useRoute();
+const router = useRouter();
+const tasks = useTasksStore();
+const settings = useSettingsStore();
+const ui = useUiStore();
+const actions = useTaskActions();
+
+const panelRef = ref<HTMLElement | null>(null);
+const bodyRef = ref<HTMLElement | null>(null);
+const closeBtnRef = ref<HTMLButtonElement | null>(null);
+
+const gid = computed(() => (typeof route.query.task === 'string' && route.query.task ? route.query.task : null));
+const open = computed(() => gid.value !== null);
+const task = computed(() => (gid.value ? tasks.getTask(gid.value) : undefined));
+const loading = computed(() => open.value && !task.value && (tasks.status === 'loading' || tasks.status === 'idle'));
+const failedLoad = computed(() => open.value && !task.value && tasks.status === 'error');
+
+const name = computed(() => (task.value ? taskDisplayName(task.value) : ''));
+const isMeta = computed(() => !!task.value && task.value.metaPending === true && task.value.status === 'active');
+const percent = computed(() => {
+  const t = task.value;
+  if (!t) return 0;
+  if (t.status === 'complete') return 100;
+  return Math.min(99, Math.floor(percentOf(t.completedBytes, t.totalBytes)));
+});
+const percentFraction = computed(() => {
+  const t = task.value;
+  if (!t) return 0;
+  if (t.status === 'complete') return 100;
+  return Math.min(100, Math.max(0, percentOf(t.completedBytes, t.totalBytes)));
+});
+const pending = computed(() => (gid.value ? tasks.pendingGids[gid.value] === true : false));
+const blocked = computed(() => !tasks.canMutate);
+const errorText = computed(() => (task.value ? describeTaskError(task.value) : ''));
+
+const statusInfo = computed<{ label: string; tone: string }>(() => {
+  const t = task.value;
+  if (!t) return { label: '', tone: 'muted' };
+  if (isMeta.value) return { label: '获取元数据中', tone: 'active' };
+  switch (t.status) {
+    case 'active': return { label: '下载中', tone: 'active' };
+    case 'waiting': return { label: '等待中', tone: 'waiting' };
+    case 'paused': return { label: '已暂停', tone: 'paused' };
+    case 'complete': return { label: '已完成', tone: 'complete' };
+    case 'error': return { label: '下载失败', tone: 'error' };
+    case 'removing': return { label: '正在移除', tone: 'muted' };
+    default: return { label: '未知状态', tone: 'muted' };
+  }
+});
+
+const canToggle = computed(() => {
+  const s = task.value?.status;
+  return s === 'active' || s === 'waiting' || s === 'paused';
+});
+const toggleLabel = computed(() => (task.value?.status === 'paused' ? '继续' : '暂停'));
+
+const showProgress = computed(() => !!task.value && !isMeta.value && (task.value.status === 'active' || task.value.status === 'paused' || task.value.status === 'complete'));
+
+const heroStats = computed<{ label: string; value: string }[]>(() => {
+  const t = task.value;
+  if (!t) return [];
+  if (isMeta.value) return [];
+  if (t.status === 'active') {
+    return [
+      { label: '下载速度', value: formatSpeed(t.downloadSpeed) },
+      { label: '剩余时间', value: formatEta(t.etaSeconds).replace(/^剩余\s*/, '') },
+      { label: '连接数', value: `${t.connections}` },
+    ];
+  }
+  if (t.status === 'paused') {
+    return [
+      { label: '已下载', value: formatBytes(t.completedBytes) },
+      { label: '剩余大小', value: formatBytes(Math.max(0, t.totalBytes - t.completedBytes)) },
+      { label: '总大小', value: formatBytes(t.totalBytes) },
+    ];
+  }
+  if (t.status === 'complete') {
+    return [
+      { label: '文件大小', value: formatBytes(t.totalBytes) },
+      { label: '完成时间', value: formatSmartDateTime(t.completedAt) },
+      { label: '文件数', value: `${t.filesCount} 个` },
+    ];
+  }
+  if (t.status === 'waiting') {
+    return [
+      { label: '队列位置', value: `第 ${t.queuePosition ?? '—'} 位` },
+      { label: '并发上限', value: settings.effective ? `${settings.effective.max_concurrent} 个` : '—' },
+      { label: '总大小', value: formatBytes(t.totalBytes) },
+    ];
+  }
+  if (t.status === 'error') {
+    return [
+      { label: '已下载', value: formatBytes(t.completedBytes) },
+      { label: '文件大小', value: formatBytes(t.totalBytes) },
+      { label: '来源类型', value: kindLabel(t.kind) },
+    ];
+  }
+  return [];
+});
+
+const savePath = computed(() => {
+  const t = task.value;
+  if (!t) return '';
+  const single = t.files.length <= 1 && t.kind !== 'torrent' && t.kind !== 'magnet';
+  return single && t.name ? `${t.dir}/${t.name}` : t.dir;
+});
+const uris = computed(() => (task.value?.uris ?? []).filter((u) => !!u));
+const files = computed(() => task.value?.files ?? []);
+const removeLabel = computed(() => (task.value?.status === 'complete' ? '移除记录' : '移除任务'));
+const removeHint = computed(() => (task.value?.status === 'complete' ? '清除列表中的记录，保留已下载的文件' : '停止任务并从列表移除，保留已下载的文件'));
+
+function filePercent(file: { length: number; completedLength: number }): number {
+  if (!file.length) return 0;
+  return Math.min(100, Math.floor((file.completedLength / file.length) * 100));
+}
+
+async function copyValue(text: string | undefined, okMessage: string): Promise<void> {
+  if (!text) return;
+  const ok = await copyText(text);
+  ui.pushToast(ok ? okMessage : '复制失败，请手动选择文本复制。', { tone: ok ? 'success' : 'error', duration: 2400 });
+}
+
+// 记录关闭后应把焦点还给哪一行
+let returnFocusGid: string | null = null;
+
+function closeDrawer(): void {
+  if (!open.value) return;
+  if (ui.drawerPushed) {
+    ui.setDrawerPushed(false);
+    router.back();
+  } else {
+    const q = { ...route.query };
+    delete q.task;
+    void router.replace({ query: q });
+  }
+}
+
+watch(open, async (isOpen, wasOpen) => {
+  if (isOpen) {
+    returnFocusGid = tasks.lastFocusedGid ?? gid.value;
+    await nextTick();
+    if (bodyRef.value) bodyRef.value.scrollTop = 0;
+    panelRef.value?.focus({ preventScroll: true });
+  } else if (wasOpen) {
+    if (ui.drawerPushed) ui.setDrawerPushed(false);
+    const target = returnFocusGid;
+    returnFocusGid = null;
+    await nextTick();
+    if (target) {
+      const row = document.querySelector<HTMLElement>(`[data-task-gid="${target}"]`);
+      row?.focus({ preventScroll: false });
+    }
+  }
+});
+
+watch(gid, async (value) => {
+  if (value) {
+    await nextTick();
+    if (bodyRef.value) bodyRef.value.scrollTop = 0;
+    panelRef.value?.focus({ preventScroll: true });
+  }
+});
+
+function overlayActive(): boolean {
+  return !!document.querySelector('.v-overlay-container .v-overlay--active');
+}
+
+function onWindowKeydown(event: KeyboardEvent): void {
+  if (!open.value) return;
+  if (overlayActive()) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    closeDrawer();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const panel = panelRef.value;
+  if (!panel) return;
+  const nodes = Array.from(panel.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+    .filter((el) => el.offsetParent !== null);
+  if (!nodes.length) { event.preventDefault(); panel.focus(); return; }
+  const first = nodes[0];
+  const last = nodes[nodes.length - 1];
+  const active = document.activeElement as HTMLElement | null;
+  if (event.shiftKey) {
+    if (active === first || active === panel || !panel.contains(active)) { event.preventDefault(); last.focus(); }
+  } else if (active === last) {
+    event.preventDefault(); first.focus();
+  }
+}
+
+onMounted(() => { document.addEventListener('keydown', onWindowKeydown, true); });
+onBeforeUnmount(() => { document.removeEventListener('keydown', onWindowKeydown, true); });
+
+void iconForTask;
+void categoryForTask;
+</script>
+
+<template>
+  <Teleport to="body">
+    <Transition name="sheet-backdrop">
+      <div v-if="open" class="sheet-backdrop" aria-hidden="true" @click="closeDrawer" />
+    </Transition>
+    <Transition name="sheet-slide">
+      <aside
+        v-if="open" ref="panelRef" class="task-sheet" tabindex="-1" role="dialog" aria-modal="true"
+        aria-labelledby="task-sheet-title"
+      >
+        <div class="sheet-topbar">
+          <span class="sheet-grip" aria-hidden="true" />
+          <span v-if="task" class="status-badge" :class="`tone-${statusInfo.tone}`">
+            <span class="status-dot" aria-hidden="true" />{{ statusInfo.label }}
+          </span>
+          <span v-else class="sheet-topbar-label">任务详情</span>
+          <span class="sheet-topbar-spacer" />
+          <button ref="closeBtnRef" type="button" class="icon-btn sheet-close" aria-label="关闭任务详情" title="关闭（Esc）" @click="closeDrawer">
+            <AppIcon :path="mdiClose" :size="20" />
+          </button>
+        </div>
+
+        <div ref="bodyRef" class="sheet-body">
+          <!-- 加载 / 找不到 -->
+          <div v-if="!task" class="sheet-missing">
+            <template v-if="loading">
+              <AppIcon :path="mdiLoading" :size="24" class="icon-spin" />
+              <h2 id="task-sheet-title">正在读取任务…</h2>
+            </template>
+            <template v-else>
+              <span class="missing-icon"><AppIcon :path="mdiAlertOutline" :size="24" /></span>
+              <h2 id="task-sheet-title">{{ failedLoad ? '暂时无法读取任务' : '任务不存在或已被移除' }}</h2>
+              <p>{{ failedLoad ? (tasks.loadError || '与 NAS 的连接可能已断开，请稍后重试。') : '它可能已经被删除，或者这个链接已经过期。' }}</p>
+              <div class="missing-actions">
+                <button v-if="failedLoad" type="button" class="btn btn--primary" @click="tasks.refresh()">重试</button>
+                <button type="button" class="btn" @click="closeDrawer">关闭</button>
+              </div>
+            </template>
+          </div>
+
+          <template v-else>
+            <!-- 标题 -->
+            <header class="sheet-title-block">
+              <div class="sheet-title-row">
+                <span class="sheet-file-icon" :class="`cat-${categoryForTask(task)}`" aria-hidden="true">
+                  <AppIcon :path="iconForTask(task)" :size="22" />
+                </span>
+                <div class="sheet-title-text">
+                  <h2 id="task-sheet-title" class="sheet-title">{{ name }}</h2>
+                  <p class="sheet-sub">{{ kindLabel(task.kind) }}<template v-if="task.filesCount > 1"> · {{ task.filesCount }} 个文件</template></p>
+                </div>
+              </div>
+            </header>
+
+            <!-- 主进度区 -->
+            <section v-if="task.status === 'error'" class="hero hero-error" aria-label="失败原因">
+              <div class="error-head">
+                <span class="error-badge"><AppIcon :path="mdiAlertOutline" :size="18" /></span>
+                <div>
+                  <div class="error-title">下载失败</div>
+                  <p class="error-detail">{{ errorText }}</p>
+                </div>
+              </div>
+              <p class="hero-note">修复下载源或磁盘空间后可以重试；重试会把任务重新加入队列，不会删除已下载的部分。</p>
+            </section>
+
+            <section v-else-if="isMeta" class="hero hero-meta" aria-label="正在获取元数据">
+              <div class="meta-line"><AppIcon :path="mdiLoading" :size="20" class="icon-spin" /> <span>正在获取元数据…</span></div>
+              <p class="hero-note">磁力链接需要先从 DHT / Tracker 取回种子元数据，之后才会显示真实文件名、大小与进度。</p>
+            </section>
+
+            <section v-else-if="task.status === 'waiting'" class="hero" aria-label="排队信息">
+              <div class="hero-line">
+                <span class="hero-state">排队中</span>
+                <span class="hero-size">{{ formatBytes(task.totalBytes) }}</span>
+              </div>
+              <p class="hero-note">当前排在第 {{ task.queuePosition ?? '—' }} 位。有任务完成、暂停，或并发上限调整后会自动开始。</p>
+            </section>
+
+            <section v-else-if="showProgress" class="hero" aria-label="下载进度">
+              <div class="hero-line">
+                <span class="hero-pct">{{ task.status === 'complete' ? '100' : percent }}<span class="hero-unit">%</span></span>
+                <span class="hero-size">{{ formatBytes(task.completedBytes) }} / {{ formatBytes(task.totalBytes) }}</span>
+              </div>
+              <div
+                class="hero-bar" role="progressbar" :aria-valuenow="percentFraction" aria-valuemin="0" aria-valuemax="100"
+                :aria-label="`${name} 下载进度`"
+              >
+                <div class="hero-fill" :class="{ 'is-complete': task.status === 'complete', 'is-paused': task.status === 'paused' }" :style="{ width: `${percentFraction}%` }" />
+              </div>
+            </section>
+
+            <div v-if="heroStats.length" class="hero-stats">
+              <div v-for="stat in heroStats" :key="stat.label" class="hstat">
+                <span class="hstat-label">{{ stat.label }}</span>
+                <span class="hstat-value">{{ stat.value }}</span>
+              </div>
+            </div>
+
+            <!-- 操作 -->
+            <div class="sheet-actions">
+              <button
+                v-if="canToggle" type="button" class="btn btn--primary sheet-primary"
+                :disabled="blocked || pending" :title="blocked ? '下载引擎暂不可用，无法操作' : undefined"
+                @click="actions.togglePause(task)"
+              >
+                <AppIcon :path="pending ? mdiLoading : task.status === 'paused' ? mdiPlay : mdiPause" :size="17" :class="{ 'icon-spin': pending }" />
+                {{ pending ? '处理中…' : toggleLabel }}
+              </button>
+              <button
+                v-if="task.status === 'error'" type="button" class="btn btn--primary sheet-primary"
+                :disabled="blocked || pending" @click="actions.retry(task)"
+              >
+                <AppIcon :path="pending ? mdiLoading : mdiRestart" :size="17" :class="{ 'icon-spin': pending }" />
+                {{ pending ? '重试中…' : '重试' }}
+              </button>
+              <button
+                type="button" class="btn" :disabled="!uris.length" @click="actions.copySource(task)"
+                :title="uris.length ? '复制源链接' : '这个任务没有可复制的源链接'"
+              >
+                <AppIcon :path="mdiLinkVariant" :size="16" /> 复制源链接
+              </button>
+              <button type="button" class="btn" @click="actions.copyPath(task)">
+                <AppIcon :path="mdiFolderOutline" :size="16" /> 复制保存路径
+              </button>
+            </div>
+
+            <!-- 信息 -->
+            <section class="sheet-section" aria-labelledby="sheet-info-title">
+              <h3 id="sheet-info-title" class="section-title">任务信息</h3>
+              <dl class="info-list">
+                <div class="info-row">
+                  <dt>保存目录</dt>
+                  <dd class="mono-wrap">{{ task.dir }}</dd>
+                  <button type="button" class="icon-btn info-copy" aria-label="复制保存目录" title="复制保存目录" @click="copyValue(task.dir, '已复制路径')">
+                    <AppIcon :path="mdiContentCopy" :size="15" />
+                  </button>
+                </div>
+                <div class="info-row">
+                  <dt>保存路径</dt>
+                  <dd class="mono-wrap">{{ savePath }}</dd>
+                  <button type="button" class="icon-btn info-copy" aria-label="复制保存路径" title="复制保存路径" @click="copyValue(savePath, '已复制路径')">
+                    <AppIcon :path="mdiContentCopy" :size="15" />
+                  </button>
+                </div>
+                <div class="info-row">
+                  <dt>大小</dt>
+                  <dd>{{ task.totalBytes > 0 ? formatBytes(task.totalBytes) : '—' }}</dd>
+                  <span />
+                </div>
+                <div class="info-row">
+                  <dt>已下载</dt>
+                  <dd>{{ formatBytes(task.completedBytes) }}<span class="info-sub"> · {{ task.status === 'complete' ? 100 : percent }}%</span></dd>
+                  <span />
+                </div>
+                <div class="info-row">
+                  <dt>连接数</dt>
+                  <dd>{{ task.connections > 0 ? `${task.connections} 个连接` : '—' }}</dd>
+                  <span />
+                </div>
+                <div class="info-row">
+                  <dt>GID</dt>
+                  <dd><code class="gid-code">{{ task.gid }}</code></dd>
+                  <button type="button" class="icon-btn info-copy" aria-label="复制 GID" title="复制 GID" @click="actions.copyGid(task)">
+                    <AppIcon :path="mdiContentCopy" :size="15" />
+                  </button>
+                </div>
+                <div class="info-row">
+                  <dt>加入时间</dt>
+                  <dd :title="formatFullDateTime(task.addedAt)">{{ formatFullDateTime(task.addedAt) }}</dd>
+                  <span />
+                </div>
+                <div v-if="task.completedAt" class="info-row">
+                  <dt>完成时间</dt>
+                  <dd :title="formatFullDateTime(task.completedAt)">{{ formatFullDateTime(task.completedAt) }}</dd>
+                  <span />
+                </div>
+                <div class="info-row">
+                  <dt>来源</dt>
+                  <dd>{{ kindLabel(task.kind) }}</dd>
+                  <span />
+                </div>
+              </dl>
+            </section>
+
+            <!-- 源链接 -->
+            <section v-if="uris.length" class="sheet-section" aria-labelledby="sheet-uri-title">
+              <h3 id="sheet-uri-title" class="section-title">源链接</h3>
+              <div v-for="(uri, idx) in uris.slice(0, 3)" :key="idx" class="uri-row">
+                <code class="uri-text">{{ uri }}</code>
+                <button type="button" class="icon-btn info-copy" aria-label="复制源链接" title="复制源链接" @click="copyValue(uri, '已复制源链接')">
+                  <AppIcon :path="mdiContentCopy" :size="15" />
+                </button>
+              </div>
+              <p v-if="uris.length > 3" class="section-note">另有 {{ uris.length - 3 }} 条源链接未显示。</p>
+            </section>
+
+            <!-- 文件列表 -->
+            <section v-if="files.length" class="sheet-section" aria-labelledby="sheet-files-title">
+              <h3 id="sheet-files-title" class="section-title">文件 <span class="section-count">{{ files.length }}</span></h3>
+              <div class="files-list">
+                <div v-for="file in files" :key="file.index" class="file-row" :title="file.path">
+                  <AppIcon :path="iconForCategory(fileCategory(file.name))" :size="16" class="file-row-icon" />
+                  <span class="file-row-name">{{ file.name }}</span>
+                  <span v-if="filePercent(file) < 100" class="file-row-pct">{{ filePercent(file) }}%</span>
+                  <span class="file-row-size">{{ formatBytes(file.length) }}</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- 危险操作 -->
+            <section class="sheet-section sheet-danger" aria-labelledby="sheet-danger-title">
+              <h3 id="sheet-danger-title" class="section-title">移除与删除</h3>
+              <button type="button" class="danger-row" :disabled="blocked" @click="actions.askDelete('remove', [task.gid], 'drawer')">
+                <span class="danger-row-text">
+                  <span class="danger-row-title">{{ removeLabel }}</span>
+                  <span class="danger-row-hint">{{ removeHint }}</span>
+                </span>
+                <AppIcon :path="mdiDeleteOutline" :size="18" />
+              </button>
+              <button type="button" class="danger-row is-danger" :disabled="blocked" @click="actions.askDelete('delete', [task.gid], 'drawer')">
+                <span class="danger-row-text">
+                  <span class="danger-row-title">删除任务和文件…</span>
+                  <span class="danger-row-hint">永久删除任务和磁盘上的文件，无法恢复</span>
+                </span>
+                <AppIcon :path="mdiTrashCanOutline" :size="18" />
+              </button>
+            </section>
+          </template>
+        </div>
+      </aside>
+    </Transition>
+  </Teleport>
+</template>
+
+<style scoped lang="scss">
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(10, 14, 18, 0.32); z-index: 1100; }
+:global([data-theme='dark']) .sheet-backdrop { background: rgba(0, 0, 0, 0.5); }
+.task-sheet {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); z-index: 1101;
+  display: flex; flex-direction: column; background: var(--surface); color: var(--text-1);
+  border-left: 1px solid var(--border); box-shadow: -12px 0 40px rgba(10, 20, 28, 0.14);
+  outline: none;
+}
+.task-sheet:focus-visible { outline: none; }
+.sheet-topbar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 6px 10px 6px 20px; border-bottom: 1px solid var(--border-subtle); position: relative; }
+.sheet-grip { display: none; }
+.sheet-topbar-label { font-size: 13px; font-weight: 600; color: var(--text-1); }
+.sheet-topbar-spacer { flex: 1; }
+.sheet-close { width: 34px; height: 34px; color: var(--text-2); }
+.sheet-close:hover { background: var(--hover); color: var(--text-1); }
+.status-badge { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 99px; font-size: 12px; font-weight: 550; white-space: nowrap; border: 1px solid transparent; }
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.status-badge.tone-active { color: var(--primary-strong); background: var(--primary-tint); border-color: var(--primary-border); }
+.status-badge.tone-waiting { color: var(--text-2); background: var(--surface-subtle); border-color: var(--border); }
+.status-badge.tone-paused { color: var(--text-2); background: var(--surface-subtle); border-color: var(--border); }
+.status-badge.tone-complete { color: var(--success-text); background: var(--success-bg); border-color: var(--success-border); }
+.status-badge.tone-error { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
+.status-badge.tone-muted { color: var(--text-3); background: var(--surface-subtle); border-color: var(--border); }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 20px calc(24px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+.sheet-title-block { margin-bottom: 16px; }
+.sheet-title-row { display: flex; align-items: flex-start; gap: 11px; }
+.sheet-file-icon { width: 38px; height: 38px; flex: none; border-radius: 8px; background: var(--icon-bg); color: var(--text-2); display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+.sheet-file-icon.cat-video { color: var(--icon-video); }
+.sheet-file-icon.cat-audio { color: var(--icon-audio); }
+.sheet-file-icon.cat-archive { color: var(--icon-archive); }
+.sheet-file-icon.cat-disc { color: var(--icon-disc); }
+.sheet-file-icon.cat-document { color: var(--icon-doc); }
+.sheet-file-icon.cat-magnet, .sheet-file-icon.cat-torrent { color: var(--primary-strong); }
+.sheet-title-text { min-width: 0; }
+.sheet-title { margin: 0; font-size: 16px; font-weight: 620; line-height: 1.42; color: var(--text-1); overflow-wrap: anywhere; word-break: break-word; letter-spacing: -0.005em; }
+.sheet-sub { margin: 4px 0 0; font-size: 12px; color: var(--text-3); }
+.hero { margin-bottom: 14px; }
+.hero-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 9px; }
+.hero-pct { font-size: 32px; line-height: 1.05; font-weight: 640; letter-spacing: -0.025em; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.hero-unit { font-size: 17px; font-weight: 550; color: var(--text-2); margin-left: 1px; }
+.hero-state { font-size: 25px; line-height: 1.2; font-weight: 640; letter-spacing: -0.02em; color: var(--text-1); }
+.hero-size { font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hero-bar { height: 6px; border-radius: 99px; background: var(--progress-track); overflow: hidden; }
+.hero-fill { height: 100%; border-radius: 99px; background: var(--primary); transition: width 900ms linear; }
+.hero-fill.is-complete { background: var(--success); }
+.hero-fill.is-paused { background: var(--progress-muted); }
+.hero-note { margin: 9px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--text-2); }
+.hero-error { border: 1px solid var(--danger-border); background: var(--danger-bg); border-radius: 8px; padding: 11px 12px; }
+.error-head { display: flex; align-items: flex-start; gap: 9px; }
+.error-badge { width: 28px; height: 28px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; background: var(--surface); color: var(--danger); flex: none; }
+.error-title { font-size: 12.5px; font-weight: 650; color: var(--danger); line-height: 28px; }
+.error-detail { margin: 3px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--danger-text); overflow-wrap: anywhere; }
+.hero-error .hero-note { color: var(--danger-text); opacity: 0.9; }
+.hero-meta { border: 1px dashed var(--border-strong); border-radius: 8px; padding: 12px; }
+.meta-line { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 550; color: var(--text-1); }
+.meta-line .app-icon { color: var(--primary); }
+.hero-stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-subtle); padding: 10px 0; margin-bottom: 14px; }
+.hstat { display: flex; flex-direction: column; gap: 3px; padding: 0 12px; min-width: 0; border-right: 1px solid var(--border-subtle); }
+.hstat:last-child { border-right: 0; }
+.hstat-label { font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.hstat-value { font-size: 12.5px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 18px; }
+.sheet-actions .btn { height: 34px; }
+.sheet-primary { min-width: 86px; justify-content: center; }
+.sheet-section { padding-top: 15px; border-top: 1px solid var(--border-subtle); margin-top: 15px; }
+.section-title { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-2); letter-spacing: 0.01em; }
+.section-count { margin-left: 4px; color: var(--text-3); font-weight: 500; font-variant-numeric: tabular-nums; }
+.section-note { margin: 6px 0 0; font-size: 12px; color: var(--text-3); }
+.info-list { margin: 0; }
+.info-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) 26px; align-items: start; gap: 8px; padding: 5px 0; font-size: 12.5px; line-height: 1.55; min-height: 30px; }
+.info-row dt { color: var(--text-3); }
+.info-row dd { margin: 0; color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
+.info-sub { color: var(--text-3); }
+.mono-wrap { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; word-break: break-word; }
+.gid-code { font-family: var(--font-mono); font-size: 11.5px; background: var(--surface-subtle); border: 1px solid var(--border-subtle); padding: 1px 5px; border-radius: 4px; color: var(--text-2); }
+.info-copy { width: 26px; height: 26px; color: var(--text-3); margin-top: -2px; }
+.info-copy:hover { color: var(--text-1); background: var(--hover); }
+.uri-row { display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; background: var(--surface-subtle); border: 1px solid var(--border-subtle); border-radius: 6px; margin-bottom: 5px; }
+.uri-text { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11px; line-height: 1.55; color: var(--text-2); word-break: break-all; overflow-wrap: anywhere; }
+.files-list { border: 1px solid var(--border-subtle); border-radius: 6px; max-height: 300px; overflow-y: auto; }
+.file-row { display: flex; align-items: center; gap: 7px; padding: 7px 9px; font-size: 12px; color: var(--text-1); border-bottom: 1px solid var(--border-subtle); min-width: 0; }
+.file-row:last-child { border-bottom: 0; }
+.file-row-icon { color: var(--text-3); flex: none; }
+.file-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-row-pct { flex: none; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.file-row-size { flex: none; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.sheet-danger { margin-bottom: 4px; }
+.danger-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; padding: 8px 9px; margin: 0 -9px; border: 0; background: transparent; border-radius: 6px; color: var(--text-1); cursor: pointer; font-family: inherit; }
+.danger-row:hover { background: var(--hover); }
+.danger-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.danger-row:disabled { opacity: 0.45; cursor: default; }
+.danger-row .app-icon { color: var(--text-3); flex: none; }
+.danger-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.danger-row-title { font-size: 12.5px; font-weight: 550; }
+.danger-row-hint { font-size: 11.5px; color: var(--text-3); line-height: 1.45; }
+.danger-row.is-danger .danger-row-title, .danger-row.is-danger .app-icon { color: var(--danger); }
+.danger-row.is-danger:hover { background: var(--danger-bg); }
+.sheet-missing { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 60%; gap: 7px; padding: 24px 8px; }
+.sheet-missing h2 { margin: 2px 0 0; font-size: 15px; font-weight: 600; }
+.sheet-missing p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--text-3); max-width: 280px; }
+.sheet-missing > .app-icon { color: var(--primary); }
+.missing-icon { width: 44px; height: 44px; border-radius: 50%; background: var(--surface-subtle); border: 1px solid var(--border-subtle); display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); }
+.missing-actions { display: flex; gap: 8px; margin-top: 8px; }
+
+/* 动效 */
+.sheet-backdrop-enter-active, .sheet-backdrop-leave-active { transition: opacity 170ms ease; }
+.sheet-backdrop-enter-from, .sheet-backdrop-leave-to { opacity: 0; }
+.sheet-slide-enter-active, .sheet-slide-leave-active { transition: transform 190ms cubic-bezier(0.22, 0.8, 0.3, 1), opacity 150ms ease; }
+.sheet-slide-enter-from, .sheet-slide-leave-to { transform: translateX(18px); opacity: 0.5; }
+
+@media (max-width: 640px) {
+  .task-sheet { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 90dvh; height: auto; border-left: 0; border-top: 1px solid var(--border); border-radius: 14px 14px 0 0; box-shadow: 0 -12px 40px rgba(10, 20, 28, 0.2); }
+  .sheet-topbar { padding: 12px 10px 8px 18px; min-height: 48px; }
+  .sheet-grip { display: block; position: absolute; top: 6px; left: 50%; transform: translateX(-50%); width: 34px; height: 4px; border-radius: 99px; background: var(--border-strong); }
+  .sheet-body { padding: 12px 18px calc(20px + env(safe-area-inset-bottom)); }
+  .sheet-slide-enter-from, .sheet-slide-leave-to { transform: translateY(32px); opacity: 0.6; }
+  .hero-pct { font-size: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-backdrop-enter-active, .sheet-backdrop-leave-active, .sheet-slide-enter-active, .sheet-slide-leave-active { transition: none; }
+  .hero-fill { transition: none; }
+}
+</style>
