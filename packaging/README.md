@@ -8,22 +8,23 @@ MoDL 的 fnOS 应用包按架构分成两个独立 FPK 源目录：`fnos/`（x86
 | --- | --- | --- |
 | 源目录 | `packaging/fnos/` | `packaging/fnos-arm/` |
 | `manifest.platform` | `x86` | `arm` |
-| `app/server/modl-server` | 9,345,704 B · `4e3be763453fc9688306f025863acb478c81f2913664b9fffc89eaa0b7a472de` | 8,653,128 B · `dec2c9304d9caa0cff7d4aef518ba83006245befbd0392904e482d45d5523827` |
+| `app/server/modl-server` | 9,353,240 B · `ae2d840a44ebf2391d1fb239f4fda6c1a53c1ef32ea42ae1593a919ba1fe9309` | 8,639,912 B · `48b8a164d994f3ac24cb90779b7122cd942e81d942432206703c1d3274f69c04` |
 | ELF `e_machine` | 62 (`0x3e`, x86_64) | 183 (`0xb7`, aarch64) |
 | `app/aria2/aria2-next`（3.1.5） | 19,248,656 B · `628dc97a0b467e108050e8a454b88ec9e94014605bbc1145a458a9a2de64f119` | 18,295,512 B · `726910b2a0d40579e47bbdfb3223d29d2d64c15c0f41fa6cd1eca28eaa779416` |
-| 未签名 FPK 产物 | `fnos/modl.fpk`：12,607,334 B · `dafee8663ca3e38b29691fdf7db6990cc11e6a7555e9f051b50580d8a52ec4f7` | `fnos-arm/modl.fpk`：12,672,686 B · `38dc5658f41bbf7166d5a19c634b6c5a02e599c9ed66035ec0a6ae933adb5e49` |
-| 状态 | S3b → Round 13 刷新（build sha 3f250ef） | S3c → Round 13 刷新（build sha 3f250ef） |
+| 未签名 FPK 产物 | `fnos/modl.fpk`：12,636,598 B · `ef424d19072ceb188e0c3da39611e580feda428cb9b888b989d8d93edaf8b8da` | `fnos-arm/modl.fpk`：12,692,202 B · `e32f634ba344323ee2f826a4600bfd36840bbe600b45cd6e64a229d68110db5d` |
+| 状态 | S3b → Round 14 刷新（build sha d24b524） | S3c → Round 14 刷新（build sha d24b524） |
 
 - 两个 `modl.fpk` 均在各自目录下并被 `.gitignore` 忽略（不入库）；每次 fnpack 构建的 tar 时间戳不同，重打后 SHA-256 会变（上表为当前磁盘产物）。
 - 两包均为 `fnpack 1.3.4 build --nosign` 的**未签名**本地调试包，不能上架；**均未在 Linux/fnOS 真机上运行验证**（只做了打包/静态/内嵌校验）。
-- 两包除 `manifest.platform`、`app/server/*`、`app/aria2/*` 与各自 README 外完全一致：同一份 `app/web/`（21 文件 / 950,724 B；`index.html` sha `3132211c…`，`js/app.422c9544.js` 125,071 B sha `d04cc732…`）、`cmd/`、`config/`、`app/LICENSE`、`app/aria2/COPYING`、`wizard/install`、图标。Round 13 两包已同步新 server 并重打；`web/dist` 与 aria2-next 3.1.5 本轮未变。
+- 两包除 `manifest.platform`、`app/server/*`、`app/aria2/*` 与各自 README 外完全一致：同一份 `app/web/`（21 文件 / 954,206 B；`index.html` sha `9b197350…`，`js/app.3b4b7dc0.js` 125,412 B sha `62b6963a…`）、`cmd/`、`config/`、`app/LICENSE`、`app/aria2/COPYING`、`wizard/install`、图标。Round 14 两包已同步新 server 与 `web/dist`（同源）并重打；aria2-next 3.1.5 未变。
 - 选择：fnOS 机器为 x86_64 → `packaging/fnos/modl.fpk`；ARM64 设备 → `packaging/fnos-arm/modl.fpk`。两者不可混用。
-- Round 13 的 fnpack 原始输出（未归一化，每次构建时间戳会变）：x86 `13,073,330 B` · `0f7b13e4ba8e6f9db8ca58e0cd23f99d3bb3e05e572acadf6b0db5599a4282fc`；arm `13,266,271 B` · `d55f8eca850cd9e0668866b5881acf2420d47ef2837933496062ab3ce51b5a2e`。
+- Round 14 的 fnpack 原始输出（未归一化，每次构建时间戳会变）：x86 `13,102,097 B` · `2adc2b58588208140fed84ad50a29db4c5ae4aa4ac913f243d2a2596616018cd`；arm `13,288,541 B` · `e9a381666346107a35b700eacd925e3e6ab8a59da619f76404064e811179109e`。
 
-## Round 13 变化摘要（commit 3f250ef）
+## Round 14 变化摘要（commit d24b524）
 
-- **`file-allocation=falloc`**：aria2-next 3.1.5 默认 `file-allocation=none`；64 连接下载在 HDD 上乱序分配，下载完成后预览/播放卡顿。MoDL 现在 `aria2.conf` 显式写入 `file-allocation=falloc`（对齐本地 Motrix），提前预分配整块文件；已有碎片文件不会回溯修复，需删掉重下或整理碎片。
-- **验证**：`cargo fmt` / `cargo test` 104 项通过；真实 Windows aria2-next 3.1.5 e2e 64/64 仍过；两个 server 内嵌 `build.sha=3f250ef`（`date=2026-12-31T00:53:59+08:00`）；`web/dist` 与 aria2-next 3.1.5 本轮未变；两包 `verify_fpk.py --build-sha 3f250ef` 均 OK。
+- **`file_allocation` 设置化**：`falloc`（预占空间，默认）/ `none`（边下边占）可选；`PATCH /api/settings` 校验后经 `aria2.changeGlobalOption` 热生效并持久化，RPC `changeGlobalOption` 的 `file-allocation` 也写回 `app_settings`；旧设置缺字段/非法值回退 `falloc`；`build_conf` 不再硬编码。设置页新增「文件空间分配」，并把「分片数」更名「单任务连接数（split）」，说明 split 与 max-connection-per-server 取较小值而非相乘。
+- **Round 13 纠偏**：卡顿后续对照确认来自资源本身（本地播放自动补帧掩盖、手动上传/换资源仍有卡顿），不是 aria2 写盘问题；`falloc` 仍保留为默认并可配置。
+- **验证**：`cargo fmt` / `cargo test` **105** 项（55 unit）通过；真实 Windows aria2-next 3.1.5 e2e **65/65**（原 64 项 + `file_allocation` 默认 `falloc` 与 PATCH none→falloc 热切换）；两个 server 内嵌 `build.sha=d24b524`（`date=2026-12-31T01:33:15+08:00`）；两包 `verify_fpk.py --build-sha d24b524` 均 OK。
 
 ## Round 12 变化摘要（commit 536ac5b）
 
@@ -43,8 +44,8 @@ MoDL 的 fnOS 应用包按架构分成两个独立 FPK 源目录：`fnos/`（x86
 ```text
 packaging/
 ├── README.md                       # 本文件
-├── fnos/                           # x86_64 源目录 + modl.fpk（Round 13 刷新）
-├── fnos-arm/                       # aarch64 源目录 + modl.fpk（Round 13 刷新）
+├── fnos/                           # x86_64 源目录 + modl.fpk（Round 14 刷新）
+├── fnos-arm/                       # aarch64 源目录 + modl.fpk（Round 14 刷新）
 └── tools/normalize_fpk_modes.py    # Windows fnpack 输出后处理（mode + manifest.checksum）
 ```
 
@@ -68,18 +69,25 @@ packaging/
    python packaging/tools/normalize_fpk_modes.py modl.fpk packaging/fnos-arm/modl.fpk
    ```
 
-5. 校验：`tar -tvzf` 外层 `cmd/*` 为 `-rwxr-xr-x`；解 `app.tgz` 后确认两个二进制 mode `0755`、ELF `e_machine` 正确（x86_64=62、aarch64=183）、sha256 与上表一致，`app/LICENSE` 与 `app/aria2/COPYING` 都在，web 只有 `js/app.422c9544.js`（旧 hash 文件已清除）且 `index.html` 为最终 hash。
+5. 校验：`tar -tvzf` 外层 `cmd/*` 为 `-rwxr-xr-x`；解 `app.tgz` 后确认两个二进制 mode `0755`、ELF `e_machine` 正确（x86_64=62、aarch64=183）、sha256 与上表一致，`app/LICENSE` 与 `app/aria2/COPYING` 都在，web 只有 `js/app.3b4b7dc0.js`（旧 hash 文件已清除）且 `index.html` 为最终 hash。
 
 ## 静态校验工具
 
 `packaging/tools/verify_fpk.py` 可在不装 fnOS 的情况下校验 `.fpk`：`manifest.checksum == md5(app.tgz)`、platform x86/arm、service_port 16800、外层/内层必需文件与 mode（cmd/* 与两个二进制 0755、其它 0644）、ELF e_machine、web index 的 app chunk 引用、以及 `cmd/install_init` 不得含非注释 `mkdir`（防止再次在 fnOS 创建应用目录前预创建数据目录导致安装失败）。
 
 ```text
-python packaging/tools/verify_fpk.py packaging/fnos/modl.fpk --build-sha 3f250ef
-python packaging/tools/verify_fpk.py packaging/fnos-arm/modl.fpk --build-sha 3f250ef
+python packaging/tools/verify_fpk.py packaging/fnos/modl.fpk --build-sha d24b524
+python packaging/tools/verify_fpk.py packaging/fnos-arm/modl.fpk --build-sha d24b524
 ```
 
-两包当前均输出 `OK ... members=19/40 fpk_sha256=<hash>`。`--build-sha` 可省略（省略时不检查内嵌构建 SHA）。
+两包当前输出（Round 14）：
+
+```text
+OK packaging/fnos/modl.fpk: platform=x86 members=19/40 fpk_sha256=ef424d19072ceb188e0c3da39611e580feda428cb9b888b989d8d93edaf8b8da
+OK packaging/fnos-arm/modl.fpk: platform=arm members=19/40 fpk_sha256=e32f634ba344323ee2f826a4600bfd36840bbe600b45cd6e64a229d68110db5d
+```
+
+`--build-sha` 可省略（省略时不检查内嵌构建 SHA）。
 
 ## 许可
 

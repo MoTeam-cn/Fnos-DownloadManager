@@ -432,13 +432,13 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Final combined run after the pre-migration backup merge + task-scale test + RPC-settings persistence + listen_port fix + max_concurrent limit (lead, 2026-12-30): **54 unit**
+Final Round-14 run after the file_allocation settings addition (lead, 2026-12-31): **55 unit**
 (incl. 5 SPA unit tests, 2 backup unit tests, 1 RPC-settings mapping unit test, 1 listen_port marker unit
-test and 1 max_concurrent default/range/clamp unit test) + **19 auth_flow** + **10 auto_migrate** +
+test, 1 max_concurrent default/range/clamp unit test and 1 file_allocation settings unit test) + **19 auth_flow** + **10 auto_migrate** +
 **3 db_backup** + **1 listen_port** + **1 max_concurrent** + **2 rpc_settings_persist** + **7 s1_flow** +
-**6 static_spa** + **1 task_scale** = **104 passed, 0 failed**;
-`cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` are clean. A **64-check real-aria2 e2e**
-(including 12 single-port SPA checks) passes against **aria2-next 3.1.5** and still passes with aria2 1.37; see the final section below for details.
+**6 static_spa** + **1 task_scale** = **105 passed, 0 failed**;
+`cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` are clean. A **65-check real-aria2 e2e**
+(the original 64 checks plus file_allocation default and hot-switch assertions; including 12 single-port SPA checks) passes against **aria2-next 3.1.5**; the original 64-check set also passed with aria2 1.37; see the final section below for details.
 Tests use an injected `ManualClock` (expiry boundaries are exact; fake aria2 serves S1 integration tests
 without real subprocesses).
 
@@ -494,7 +494,8 @@ dir: setup → login → me → system → refresh → replay revoke → passwor
   before spawn), settings-derived `max-concurrent-downloads` (from `settings.max_concurrent`: default 2,
   allowed range 1–5; legacy stored values >5 clamp to 5 on load), `max-overall-download-limit`,
   `split`, `max-connection-per-server`, `dir`, plus `max-download-result=1000`,
-  `auto-file-renaming=false`, `file-allocation=falloc`, `max-tries=0`, `retry-wait=10`, `max-file-not-found=10`.
+  `auto-file-renaming=false`, `file-allocation=<settings.file_allocation>`, `max-tries=0`, `retry-wait=10`, `max-file-not-found=10`.
+  `file-allocation` comes from the persistent `settings.file_allocation` (default `falloc`; allowed `falloc`/`none`; not hard-coded).
   Aria2 Next 3.x keeps resume and stream-recovery state under `state-dir`, not `.aria2` files
   next to the payload; without it the default falls under `$HOME` (often unset/read-only for the
   fnOS app user), causing file I/O error 17 `Unable to remove stream recovery state`. Keeping
@@ -503,10 +504,8 @@ dir: setup → login → me → system → refresh → replay revoke → passwor
   `628dc97a…64f119`；aarch64 18,295,512 B sha `726910b2…779416`，均与上游 checksum 对应行一致；
   GLIBC 符号最高 2.35，静态检查）。3.x 对 HTTP 429/503 自动降速/退避；Round-11 的 503 重试配置
   （`max-tries=0`、`retry-wait=10`、`max-file-not-found=10`）保留，`state-dir` 仍固定在 `MODL_DATA_DIR/aria2-state`。
-- **Round 13（commit 3f250ef）**：`aria2.conf` 新增 `file-allocation=falloc`（对齐本地 Motrix）。
-  aria2-next 3.1.5 默认 `file-allocation=none`；64 连接下载在 HDD 上乱序分配，下载完成后预览/播放会卡顿。
-  `falloc` 在下载开始时预分配整块文件；已有碎片文件不会回溯修复，需删掉重下或整理碎片。
-  `cargo fmt` / `cargo test` 104 项与真实 Windows aria2-next 3.1.5 e2e 64/64 仍通过。
+- **Round 13（commit 3f250ef）→ Round 14 纠偏**：`file-allocation=falloc` 成为默认。Round 13 曾按「aria2-next 3.1.5 默认 `file-allocation=none` → 64 连接在 HDD 上乱序分配 → 预览卡顿」的假设写入 `falloc`；后续对照确认卡顿来自资源本身（本地播放自动补帧掩盖、手动上传/换资源仍有卡顿），不是 aria2 写盘问题。`falloc` 仍保留为默认。
+- **Round 14（commit d24b524）**：`file_allocation` 设置化（默认 `falloc`，可选 `none`）：`PATCH /api/settings` 校验后经 `aria2.changeGlobalOption` 热生效并持久化，RPC `changeGlobalOption` 的 `file-allocation` 也映射回设置；旧设置缺字段/非法值回退 `falloc`；`build_conf` 不再硬编码。设置页新增「文件空间分配」，并把「分片数」更名「单任务连接数（split）」。`cargo test` 105 项（55 unit）；真实 Windows aria2-next 3.1.5 e2e 65/65（原 64 项 + `file_allocation` 默认与 none→falloc 热切换断言）通过。
 - 503 retry profile (Round-11 root-cause fix for `HTTP 503` / aria2 error 29): `max-tries=0` removes
   aria2-next's default 5-attempt cap, `retry-wait=10` retries every 10s, and `max-file-not-found=10`
   keeps missing-file (404) retries bounded — matching Motrix's `aria2.conf`. `connect-timeout`/`timeout`
@@ -538,6 +537,8 @@ dir: setup → login → me → system → refresh → replay revoke → passwor
 | `GET /api/events` | SSE: first `event: snapshot` then `event: delta {upsert, remove, engine, stats}` at ≤1s (only while subscribers exist); 15s heartbeat; auth via Bearer only |
 
 Settings limit: `max_concurrent` (simultaneous downloads) defaults to **2** and accepts **1–5**. `PATCH /api/settings` validates the range (`6` → 422 `validation_error` on field `max_concurrent`, message mentions 1–5); the value is written to the engine conf as `max-concurrent-downloads` and pushed live through `aria2.changeGlobalOption`. Legacy `app_settings` rows with a stored value above 5 are clamped to 5 by `load_settings` so an old value cannot bypass the new cap; in-range stored values are kept. (Round-11 audit fix: PikPak direct links can answer HTTP 503 / aria2 error 29 under too much parallelism, so default 5→2 and cap 20→5.)
+
+File allocation: `file_allocation` accepts `falloc` (preallocate the whole file; default) or `none` (allocate as data arrives). `PATCH /api/settings` validates `falloc|none` (invalid → 422 `validation_error` on field `file_allocation`), persists `settings.file_allocation`, and pushes `file-allocation` live via `aria2.changeGlobalOption`; `GET /api/settings` exposes saved `settings.file_allocation` plus the live `effective.file_allocation` read back from aria2 `getGlobalOption` (an invalid engine value falls back to `falloc`). Legacy `app_settings` rows missing the field or containing an invalid value are sanitized to `falloc` on load (`sanitize_file_allocation`). `build_conf` writes `file-allocation=<settings.file_allocation>` (no longer hard-coded). The Settings page presents this as 文件空间分配: 预占空间（falloc）/ 边下边占（none）.
 
 Task JSON strictly follows `web/src/types/api.ts` (`camelCase`): `gid,name,kind,status,totalBytes,
 completedBytes,downloadSpeed,uploadSpeed,etaSeconds,connections,dir,errorCode,error,filesCount,files,
@@ -597,8 +598,9 @@ options and gives a new GID (the old result is purged); torrent/magnet tasks wit
   subset is saved to the `app_settings` row so a restart and `GET /api/settings` agree with the RPC change:
   `max-concurrent-downloads` → `max_concurrent`, `max-overall-download-limit` (bytes/s) →
   `global_download_limit` (KiB/s, floor; 0 stays 0), `split` → `split`, `max-connection-per-server` →
-  `max_connection_per_server`, `dir` (already resolved inside token allowed dirs ⊆ authorized dirs) →
-  `default_dir`. Values are validated against the settings ranges before the engine is called: malformed or
+  `max_connection_per_server`, `file-allocation` → `file_allocation` (only `falloc`/`none`; anything else →
+  `-32602`), `dir` (already resolved inside token allowed dirs ⊆ authorized dirs) → `default_dir`. Values are
+  validated against the settings ranges before the engine is called: malformed or
   out-of-range mapped values return `-32602` and a bad dir `-32004`, both without calling aria2 or writing
   the DB. Unmapped safe options (e.g. `max-overall-upload-limit`, `user-agent`) are forwarded without
   touching `app_settings`; `listen_port`/`allowed_origins` are never changed through RPC. Nothing is written
@@ -710,16 +712,15 @@ removed. Handlers use parameterized DML only, never DDL.
   still has the old schema/data after auto_migrate; a failed backup returns `StartupError::Backup` and
   aborts before any migration; same-ms backup names bump to the next free timestamp.
 
-Final run after the auto-migration + static SPA + backup merge + task-scale test + RPC-settings persistence
-+ max_concurrent limit (rustc 1.94.1, Windows): **54 unit tests**
+Final Round-14 run after the file_allocation settings addition (rustc 1.94.1, Windows): **55 unit tests**
 (paths/settings/tokens/tasks/engine/config/auth/clock/router/state incl. 5 SPA unit tests, 2 backup unit tests,
-1 RPC-settings mapping unit test, 1 listen_port marker unit test and 1 max_concurrent default/range/clamp unit
-test), **19 auth_flow**, **10 auto_migrate**, **3 db_backup**, **1 listen_port**, **1 max_concurrent**,
-**2 rpc_settings_persist**, **7 s1_flow**, **6 static_spa**, **1 task_scale** — **104 passed, 0 failed**.
-`cargo fmt --all -- --check` clean; `cargo clippy --all-targets -- -D warnings` clean. The real-aria2 e2e later
-grew to 64 checks (single-port SPA/CSP, setup/login, engine, settings, tokens, RPC scope/dir,
-add/pause/unpause/remove, snapshot, SSE, CORS): **64/64 pass** with aria2-next 3.1.5 (Round 12) and
-still 64/64 with aria2 1.37.0.
+1 RPC-settings mapping unit test, 1 listen_port marker unit test, 1 max_concurrent default/range/clamp unit test
+and 1 file_allocation settings unit test), **19 auth_flow**, **10 auto_migrate**, **3 db_backup**, **1 listen_port**, **1 max_concurrent**,
+**2 rpc_settings_persist**, **7 s1_flow**, **6 static_spa**, **1 task_scale** — **105 passed, 0 failed**.
+`cargo fmt --all -- --check` clean; `cargo clippy --all-targets -- -D warnings` clean. The real-aria2 e2e
+grew to **65 checks** (single-port SPA/CSP, setup/login, engine, settings, tokens, RPC scope/dir,
+add/pause/unpause/remove, snapshot, SSE, CORS, plus `file_allocation` default/hot-switch):
+**65/65 pass** with aria2-next 3.1.5 (Round 14); the earlier 64-check set also passed with aria2 1.37.0.
 
 ## Gaps / next slices
 
