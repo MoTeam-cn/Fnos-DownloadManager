@@ -9,7 +9,7 @@ import AppIcon from '@/components/AppIcon.vue';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 import type { ThemePref, Density } from '@/stores/ui';
-import type { AppSettings } from '@/types/api';
+import type { AppSettings, FileAllocation } from '@/types/api';
 
 type Tab = 'download' | 'network' | 'appearance' | 'shortcuts';
 type Num = number | string;
@@ -19,6 +19,7 @@ interface DraftForm {
   global_download_limit: Num;
   split: Num;
   max_connection_per_server: Num;
+  file_allocation: FileAllocation;
   listen_port: Num;
   allowed_origins: string[];
 }
@@ -48,7 +49,7 @@ function setTab(next: Tab): void {
 
 const draft = reactive<DraftForm>({
   default_dir: '', max_concurrent: 2, global_download_limit: 0, split: 5, max_connection_per_server: 5,
-  listen_port: 16800, allowed_origins: [],
+  file_allocation: 'falloc', listen_port: 16800, allowed_origins: [],
 });
 const baseline = ref<AppSettings | null>(null);
 const limitEnabled = ref(false);
@@ -59,11 +60,19 @@ const originsError = ref('');
 
 function clone(s: AppSettings): AppSettings { return JSON.parse(JSON.stringify(s)) as AppSettings; }
 
-/** 基线同样按「无授权目录时 default_dir 为空串」处理，避免一进设置页就出现假的未保存状态。 */
+/** 基线按与 normalize 相同的字段顺序与兜底值重建：无授权目录时 default_dir 为空串（避免假的未保存状态），
+ *  旧后端缺少 file_allocation 时按默认 falloc 处理。 */
 function baselineOf(s: AppSettings): AppSettings {
-  const b = clone(s);
-  if (!settings.authorizedDirs.length) b.default_dir = '';
-  return b;
+  return {
+    default_dir: settings.authorizedDirs.length ? s.default_dir : '',
+    max_concurrent: s.max_concurrent,
+    global_download_limit: s.global_download_limit,
+    split: s.split,
+    max_connection_per_server: s.max_connection_per_server,
+    file_allocation: s.file_allocation === 'none' ? 'none' : 'falloc',
+    listen_port: s.listen_port,
+    allowed_origins: [...s.allowed_origins],
+  };
 }
 
 function assignDraft(s: AppSettings): void {
@@ -72,6 +81,7 @@ function assignDraft(s: AppSettings): void {
   draft.global_download_limit = s.global_download_limit;
   draft.split = s.split;
   draft.max_connection_per_server = s.max_connection_per_server;
+  draft.file_allocation = s.file_allocation === 'none' ? 'none' : 'falloc';
   draft.listen_port = s.listen_port;
   draft.allowed_origins = [...s.allowed_origins];
   limitEnabled.value = s.global_download_limit > 0;
@@ -84,6 +94,7 @@ function normalize(form: DraftForm): AppSettings {
     global_download_limit: limitEnabled.value ? Number(form.global_download_limit) || 0 : 0,
     split: Number(form.split) || 0,
     max_connection_per_server: Number(form.max_connection_per_server) || 0,
+    file_allocation: form.file_allocation === 'none' ? 'none' : 'falloc',
     listen_port: Number(form.listen_port) || 0,
     allowed_origins: [...form.allowed_origins],
   };
@@ -111,6 +122,7 @@ const localErrors = computed<Record<string, string>>(() => {
   if (limitEnabled.value && !isInt(draft.global_download_limit, 1, 1048576)) e.global_download_limit = '请输入 1–1048576 的整数（KiB/s）；不限速请关闭开关。';
   if (!isInt(draft.split, 1, 16)) e.split = '请输入 1–16 的整数。';
   if (!isInt(draft.max_connection_per_server, 1, 16)) e.max_connection_per_server = '请输入 1–16 的整数。';
+  if (draft.file_allocation !== 'falloc' && draft.file_allocation !== 'none') e.file_allocation = '请选择文件空间分配方式。';
   if (!isInt(draft.listen_port, 1024, 65535)) e.listen_port = '请输入 1024–65535 之间的端口号。';
   if (originsError.value) e.allowed_origins = originsError.value;
   return e;
@@ -129,6 +141,16 @@ const errors = computed<Record<string, string>>(() => {
 const hasBlockingError = computed(() => Object.keys(localErrors.value).length > 0);
 const generalError = computed(() => (settings.error && !Object.keys(settings.fieldErrors).length ? settings.error : ''));
 const effective = computed(() => settings.effective ?? settings.settings);
+
+const allocationOptions: { id: FileAllocation; label: string; hint: string }[] = [
+  { id: 'falloc', label: '预占空间（falloc，默认）', hint: '开始下载前一次性预留完整文件空间，类似 Motrix，机械盘更友好；会立即占用整份文件大小。' },
+  { id: 'none', label: '边下边占（none）', hint: '写到哪占到哪，未下完占用较少；机械盘可能产生碎片。' },
+];
+const effectiveAllocationLabel = computed(() => (effective.value?.file_allocation === 'none' ? '边下边占（none）' : '预占空间（falloc）'));
+function setAllocation(next: FileAllocation): void {
+  draft.file_allocation = next;
+  clearErr('file_allocation');
+}
 
 function touch(key: string): void { touched[key] = true; }
 function clearErr(key: string): void {
@@ -337,16 +359,39 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
                 <p v-else class="field-help">1–5，默认 2。超出的任务进入「等待中」队列；PikPak 等限流网盘建议设为 2。当前生效：{{ effective?.max_concurrent }}</p>
               </div>
               <div class="field">
-                <label for="set-split" class="field-label">分片数</label>
+                <label for="set-split" class="field-label">单任务连接数（split）</label>
                 <input id="set-split" v-model="draft.split" class="input" type="text" inputmode="numeric" :aria-invalid="!!errors.split" @input="clearErr('split')" @blur="touch('split')" />
                 <p v-if="errors.split" class="field-error">{{ errors.split }}</p>
-                <p v-else class="field-help">1–16，仅对 http(s)/ftp 生效。当前生效：{{ effective?.split }}</p>
+                <p v-else class="field-help">1–16，仅对 http(s)/ftp 生效。aria2 的 split 是单任务总连接数，与「每服务器连接数」取较小值而不是相乘（16 / 16 只开 16 路，不是 256 路）。当前生效：{{ effective?.split }}</p>
               </div>
               <div class="field">
                 <label for="set-conn" class="field-label">每服务器连接数</label>
                 <input id="set-conn" v-model="draft.max_connection_per_server" class="input" type="text" inputmode="numeric" :aria-invalid="!!errors.max_connection_per_server" @input="clearErr('max_connection_per_server')" @blur="touch('max_connection_per_server')" />
                 <p v-if="errors.max_connection_per_server" class="field-error">{{ errors.max_connection_per_server }}</p>
                 <p v-else class="field-help">1–16，对同一服务器的最大连接数。当前生效：{{ effective?.max_connection_per_server }}</p>
+              </div>
+              <div class="field field--span">
+                <div class="alloc-head">
+                  <span id="set-allocation-label" class="field-label">文件空间分配</span>
+                  <span class="alloc-effective">当前生效：<b>{{ effectiveAllocationLabel }}</b></span>
+                </div>
+                <div class="choice-grid choice-grid--2 alloc-grid" role="radiogroup" aria-labelledby="set-allocation-label">
+                  <button
+                    v-for="opt in allocationOptions" :key="opt.id" type="button" role="radio"
+                    :aria-checked="draft.file_allocation === opt.id" class="choice-card choice-card--alloc"
+                    :class="{ 'is-active': draft.file_allocation === opt.id }" @click="setAllocation(opt.id)"
+                  >
+                    <span class="choice-body">
+                      <span class="choice-title">
+                        {{ opt.label }}
+                        <span v-if="draft.file_allocation === opt.id" class="choice-check"><AppIcon :path="mdiCheck" :size="12" /></span>
+                      </span>
+                      <span class="choice-hint">{{ opt.hint }}</span>
+                    </span>
+                  </button>
+                </div>
+                <p v-if="errors.file_allocation" class="field-error">{{ errors.file_allocation }}</p>
+                <p v-else class="field-help">默认使用「预占空间（falloc）」，保存后按现有设置流程写入 aria2 的 <code>file-allocation</code>。</p>
               </div>
               <div class="field field--span">
                 <div class="limit-row">
@@ -578,6 +623,14 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
 .density-comfortable span:nth-child(1), .density-comfortable span:nth-child(3) { margin-bottom: 6px; }
 .density-compact { gap: 2px; }
 .density-compact span { height: 4px; }
+.alloc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.alloc-head .field-label { margin-bottom: 5px; }
+.alloc-effective { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.alloc-effective b { color: var(--text-2); font-weight: 600; }
+.alloc-grid { margin-top: 1px; }
+.choice-card--alloc { gap: 0; padding: 10px 12px; }
+.choice-card--alloc .choice-body { gap: 3px; padding: 0; }
+.choice-card--alloc .choice-hint { font-size: 11.5px; line-height: 1.55; }
 
 /* 快捷键 */
 .shortcut-card { padding-bottom: 8px; }

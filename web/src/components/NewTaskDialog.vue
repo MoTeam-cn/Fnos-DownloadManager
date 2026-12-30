@@ -242,7 +242,7 @@ function collectOptions(): { ok: boolean; options: AddTaskOptions } {
   const sp = split.value.trim();
   if (sp) {
     const n = Number(sp);
-    if (!/^\d+$/.test(sp) || n < 1 || n > 16) advErrors.split = '分片数需为 1–16 的整数。';
+    if (!/^\d+$/.test(sp) || n < 1 || n > 16) advErrors.split = '单任务连接数需为 1–16 的整数。';
     else options.split = n;
   }
   const cp = connPerServer.value.trim();
@@ -503,7 +503,7 @@ void truncateMiddle;
         <div class="advanced">
           <button type="button" class="adv-toggle" :aria-expanded="showAdvanced" aria-controls="newtask-advanced" @click="showAdvanced = !showAdvanced">
             <AppIcon :path="showAdvanced ? mdiChevronUp : mdiChevronDown" :size="17" />
-            高级选项 <span class="adv-hint">限速、分片、User-Agent（可选）</span>
+            高级选项 <span class="adv-hint">限速、连接数、User-Agent（可选）</span>
           </button>
           <div v-show="showAdvanced" id="newtask-advanced" class="adv-grid">
             <div class="adv-field">
@@ -516,16 +516,16 @@ void truncateMiddle;
               <p v-else id="adv-limit-help" class="adv-help">留空或 0 = 不限速</p>
             </div>
             <div class="adv-field">
-              <label for="adv-split" class="adv-label">分片数</label>
+              <label for="adv-split" class="adv-label">单任务连接数（split）</label>
               <input id="adv-split" v-model="split" class="input" type="text" inputmode="numeric" :placeholder="`默认（${settings.effective?.split ?? 5}）`" :disabled="submitting" :aria-invalid="!!advErrors.split" @input="clearAdv('split')" />
               <p v-if="advErrors.split" class="field-error">{{ advErrors.split }}</p>
-              <p v-else class="adv-help">1–16，单个任务被拆成的分片数</p>
+              <p v-else class="adv-help">1–16，aria2 split 是单任务总连接数（与每服务器连接数取较小值，不是相乘）</p>
             </div>
             <div class="adv-field">
               <label for="adv-conn" class="adv-label">每服务器连接数</label>
               <input id="adv-conn" v-model="connPerServer" class="input" type="text" inputmode="numeric" :placeholder="`默认（${settings.effective?.max_connection_per_server ?? 5}）`" :disabled="submitting" :aria-invalid="!!advErrors.conn" @input="clearAdv('conn')" />
               <p v-if="advErrors.conn" class="field-error">{{ advErrors.conn }}</p>
-              <p v-else class="adv-help">1–16，对同一服务器的最大连接数</p>
+              <p v-else class="adv-help">1–16，对同一服务器的最大连接数；与单任务连接数取较小值</p>
             </div>
             <div class="adv-field adv-field--wide">
               <label for="adv-ua" class="adv-label">User-Agent</label>

@@ -21,6 +21,11 @@ pub const MAX_CONN_MAX: i64 = 16;
 pub const LISTEN_PORT_MIN: i64 = 1024;
 pub const LISTEN_PORT_MAX: i64 = 65535;
 
+/// aria2 `file-allocation` values accepted by the settings UI: preallocate the whole file
+/// (`falloc`, default; matches Motrix/Round 13) or allocate as data arrives (`none`).
+pub const FILE_ALLOCATION_FALLOC: &str = "falloc";
+pub const FILE_ALLOCATION_NONE: &str = "none";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default)]
@@ -33,6 +38,8 @@ pub struct AppSettings {
     pub split: u32,
     #[serde(default = "default_max_connection_per_server")]
     pub max_connection_per_server: u32,
+    #[serde(default = "default_file_allocation")]
+    pub file_allocation: String,
     #[serde(default = "default_listen_port")]
     pub listen_port: u16,
     #[serde(default = "default_allowed_origins")]
@@ -47,6 +54,9 @@ fn default_split() -> u32 {
 }
 fn default_max_connection_per_server() -> u32 {
     5
+}
+fn default_file_allocation() -> String {
+    FILE_ALLOCATION_FALLOC.to_string()
 }
 fn default_listen_port() -> u16 {
     16800
@@ -63,6 +73,7 @@ impl Default for AppSettings {
             global_download_limit: 0,
             split: default_split(),
             max_connection_per_server: default_max_connection_per_server(),
+            file_allocation: default_file_allocation(),
             listen_port: default_listen_port(),
             allowed_origins: default_allowed_origins(),
         }
@@ -92,6 +103,7 @@ pub struct SettingsPatch {
     pub global_download_limit: Option<i64>,
     pub split: Option<i64>,
     pub max_connection_per_server: Option<i64>,
+    pub file_allocation: Option<String>,
     pub listen_port: Option<i64>,
     pub allowed_origins: Option<Vec<String>>,
 }
@@ -103,6 +115,7 @@ impl SettingsPatch {
             && self.global_download_limit.is_none()
             && self.split.is_none()
             && self.max_connection_per_server.is_none()
+            && self.file_allocation.is_none()
             && self.listen_port.is_none()
             && self.allowed_origins.is_none()
     }
@@ -134,6 +147,7 @@ pub async fn load_settings(
     };
     sanitize_default_dir(&mut value, authorized);
     clamp_max_concurrent(&mut value);
+    sanitize_file_allocation(&mut value);
     value
 }
 
@@ -143,6 +157,18 @@ pub fn clamp_max_concurrent(settings: &mut AppSettings) {
     if settings.max_concurrent > MAX_CONCURRENT_MAX as u32 {
         settings.max_concurrent = MAX_CONCURRENT_MAX as u32;
     }
+}
+
+/// A missing `file_allocation` field already deserializes to `falloc` via serde; an invalid
+/// stored value (old/hand-edited row) also falls back to `falloc` here before it can reach aria2.
+pub fn sanitize_file_allocation(settings: &mut AppSettings) {
+    if !valid_file_allocation(&settings.file_allocation) {
+        settings.file_allocation = default_file_allocation();
+    }
+}
+
+pub fn valid_file_allocation(value: &str) -> bool {
+    value == FILE_ALLOCATION_FALLOC || value == FILE_ALLOCATION_NONE
 }
 
 pub fn sanitize_default_dir(settings: &mut AppSettings, authorized: &[PathBuf]) {
@@ -237,6 +263,16 @@ pub fn apply_patch(
             next.max_connection_per_server = value as u32;
         }
     }
+    if let Some(value) = &patch.file_allocation {
+        if valid_file_allocation(value) {
+            next.file_allocation = value.clone();
+        } else {
+            fields.push((
+                "file_allocation",
+                "文件预分配方式仅支持 falloc（预占空间）或 none（边下边占）。".to_string(),
+            ));
+        }
+    }
     if let Some(value) = patch.listen_port {
         if !(LISTEN_PORT_MIN..=LISTEN_PORT_MAX).contains(&value) {
             fields.push(("listen_port", "监听端口需在 1024–65535 之间。".to_string()));
@@ -317,6 +353,10 @@ pub fn aria2_global_options(settings: &AppSettings) -> serde_json::Map<String, V
         "max-connection-per-server".to_string(),
         Value::String(settings.max_connection_per_server.to_string()),
     );
+    options.insert(
+        "file-allocation".to_string(),
+        Value::String(settings.file_allocation.clone()),
+    );
     if !settings.default_dir.is_empty() {
         options.insert(
             "dir".to_string(),
@@ -333,6 +373,7 @@ pub fn aria2_related_change(old: &AppSettings, new: &AppSettings) -> bool {
         || old.global_download_limit != new.global_download_limit
         || old.split != new.split
         || old.max_connection_per_server != new.max_connection_per_server
+        || old.file_allocation != new.file_allocation
 }
 
 /// Build the "effective" settings from aria2 getGlobalOption output (fallback: saved values).
@@ -356,6 +397,11 @@ pub fn effective_from_global_option(
     }
     if let Some(value) = read_str("max-connection-per-server").and_then(|s| s.parse::<u32>().ok()) {
         effective.max_connection_per_server = value;
+    }
+    if let Some(value) = read_str("file-allocation") {
+        if valid_file_allocation(value) {
+            effective.file_allocation = value.to_string();
+        }
     }
     if let Some(value) = read_str("dir") {
         if !value.is_empty() {
@@ -430,6 +476,18 @@ pub fn settings_patch_from_rpc_global_options(
             None => fields.push((
                 "max_connection_per_server",
                 "每服务器连接数需为 1–16 的整数。".to_string(),
+            )),
+        }
+    }
+    if let Some(raw) = options.get("file-allocation") {
+        present = true;
+        match raw {
+            Value::String(value) if valid_file_allocation(value) => {
+                patch.file_allocation = Some(value.clone());
+            }
+            _ => fields.push((
+                "file_allocation",
+                "仅支持 falloc（预占空间）或 none（边下边占）。".to_string(),
             )),
         }
     }
@@ -522,6 +580,7 @@ mod tests {
             max_concurrent: Some(6),
             split: Some(0),
             max_connection_per_server: Some(17),
+            file_allocation: Some("posix".to_string()),
             listen_port: Some(80),
             allowed_origins: Some(vec!["not-an-origin".to_string()]),
             ..Default::default()
@@ -532,6 +591,7 @@ mod tests {
             "max_concurrent",
             "split",
             "max_connection_per_server",
+            "file_allocation",
             "listen_port",
             "allowed_origins",
         ] {
@@ -601,6 +661,7 @@ mod tests {
             global_download_limit: 100,
             split: 8,
             max_connection_per_server: 6,
+            file_allocation: "falloc".to_string(),
             listen_port: 16800,
             allowed_origins: vec![PIKPAK_DEFAULT_ORIGIN.to_string()],
         };
@@ -609,6 +670,7 @@ mod tests {
         assert_eq!(options["max-overall-download-limit"], "102400");
         assert_eq!(options["split"], "8");
         assert_eq!(options["max-connection-per-server"], "6");
+        assert_eq!(options["file-allocation"], "falloc");
         assert_eq!(options["dir"], "/vol1/1000/Downloads");
 
         let mut global = serde_json::Map::new();
@@ -622,6 +684,7 @@ mod tests {
             "max-connection-per-server".into(),
             Value::String("4".into()),
         );
+        global.insert("file-allocation".into(), Value::String("none".into()));
         global.insert(
             "dir".into(),
             Value::String("/vol1/1000/Downloads/actual".into()),
@@ -631,9 +694,15 @@ mod tests {
         assert_eq!(effective.global_download_limit, 2);
         assert_eq!(effective.split, 2);
         assert_eq!(effective.max_connection_per_server, 4);
+        assert_eq!(effective.file_allocation, "none");
         assert_eq!(effective.default_dir, "/vol1/1000/Downloads/actual");
         assert_eq!(effective.listen_port, 16999);
         assert_eq!(effective.allowed_origins, settings.allowed_origins);
+
+        // An invalid engine value never overrides the saved value.
+        global.insert("file-allocation".into(), Value::String("posix".into()));
+        let fallback = effective_from_global_option(&settings, &global, 16999);
+        assert_eq!(fallback.file_allocation, "falloc");
     }
 
     #[test]
@@ -642,6 +711,7 @@ mod tests {
             "max-concurrent-downloads": "5",
             "max-overall-download-limit": "204800",
             "max-connection-per-server": 6,
+            "file-allocation": "none",
             "dir": "/vol1/1000/Downloads/rpc",
             "max-overall-upload-limit": "1024"
         });
@@ -652,6 +722,7 @@ mod tests {
         assert_eq!(patch.global_download_limit, Some(200));
         assert_eq!(patch.split, None);
         assert_eq!(patch.max_connection_per_server, Some(6));
+        assert_eq!(patch.file_allocation.as_deref(), Some("none"));
         assert_eq!(
             patch.default_dir.as_deref(),
             Some("/vol1/1000/Downloads/rpc")
@@ -674,6 +745,67 @@ mod tests {
 
         let bad = serde_json::json!({"max-concurrent-downloads": "abc"});
         assert!(settings_patch_from_rpc_global_options(bad.as_object().unwrap()).is_err());
+
+        let bad_allocation = serde_json::json!({"file-allocation": "posix"});
+        let errors = settings_patch_from_rpc_global_options(bad_allocation.as_object().unwrap())
+            .expect_err("invalid file-allocation must be a field error");
+        assert_eq!(errors[0].0, "file_allocation");
+        let bad_type = serde_json::json!({"file-allocation": 1});
+        assert!(settings_patch_from_rpc_global_options(bad_type.as_object().unwrap()).is_err());
+    }
+
+    #[test]
+    fn file_allocation_defaults_sanitizes_and_validates() {
+        assert_eq!(AppSettings::default().file_allocation, "falloc");
+        let legacy: AppSettings = serde_json::from_str("{}").expect("missing field defaults");
+        assert_eq!(legacy.file_allocation, "falloc");
+
+        let mut invalid: AppSettings =
+            serde_json::from_str(r#"{"file_allocation":"posix"}"#).unwrap();
+        sanitize_file_allocation(&mut invalid);
+        assert_eq!(invalid.file_allocation, "falloc");
+        let mut none = AppSettings {
+            file_allocation: "none".to_string(),
+            ..AppSettings::default()
+        };
+        sanitize_file_allocation(&mut none);
+        assert_eq!(none.file_allocation, "none");
+
+        let authorized = vec![root()];
+        let current = AppSettings::initial(&authorized, 16800);
+        for allocation in ["none", "falloc"] {
+            let next = apply_patch(
+                &current,
+                &SettingsPatch {
+                    file_allocation: Some(allocation.to_string()),
+                    ..Default::default()
+                },
+                &authorized,
+            )
+            .expect("falloc/none accepted");
+            assert_eq!(next.file_allocation, allocation);
+        }
+        let errors = apply_patch(
+            &current,
+            &SettingsPatch {
+                file_allocation: Some("posix".to_string()),
+                ..Default::default()
+            },
+            &authorized,
+        )
+        .expect_err("other values rejected");
+        assert_eq!(errors[0].0, "file_allocation");
+        assert!(errors[0].1.contains("falloc") && errors[0].1.contains("none"));
+
+        let saved_none = AppSettings {
+            file_allocation: "none".to_string(),
+            ..current.clone()
+        };
+        assert!(aria2_related_change(&current, &saved_none));
+        assert_eq!(
+            effective_without_engine(&saved_none, 16999).file_allocation,
+            "none"
+        );
     }
 
     #[test]

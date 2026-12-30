@@ -86,6 +86,7 @@ function buildDiagnostics(): Record<string, unknown> {
           global_download_limit: settings.settings.global_download_limit,
           split: settings.settings.split,
           max_connection_per_server: settings.settings.max_connection_per_server,
+          file_allocation: settings.settings.file_allocation,
           listen_port: settings.settings.listen_port,
           allowed_origins_count: settings.settings.allowed_origins.length,
           authorized_dirs_count: settings.authorizedDirs.length,

@@ -558,7 +558,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
         if ('global_download_limit' in patch && (!Number.isFinite(next.global_download_limit) || next.global_download_limit < 0)) {
           fields.global_download_limit = '全局限速不能为负数。';
         }
-        if ('split' in patch && (!Number.isInteger(next.split) || next.split < 1 || next.split > 16)) fields.split = '每任务连接数需为 1–16 的整数。';
+        if ('split' in patch && (!Number.isInteger(next.split) || next.split < 1 || next.split > 16)) fields.split = '单任务连接数需为 1–16 的整数。';
         if ('max_connection_per_server' in patch && (!Number.isInteger(next.max_connection_per_server) || next.max_connection_per_server < 1 || next.max_connection_per_server > 16)) {
           fields.max_connection_per_server = '每服务器连接数需为 1–16 的整数。';
         }
@@ -568,6 +568,9 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
           } else if (next.listen_port === 16801 && next.listen_port !== db.effective.listen_port) {
             throw new ApiError(409, 'port_in_use', '端口 16801 已被占用，请换一个端口。', { listen_port: '端口 16801 已被占用，请换一个端口。' });
           }
+        }
+        if ('file_allocation' in patch && next.file_allocation !== 'falloc' && next.file_allocation !== 'none') {
+          fields.file_allocation = '文件预分配方式仅支持 falloc（预占空间）或 none（边下边占）。';
         }
         if ('default_dir' in patch && next.default_dir !== '' && !authorizedDirs.includes(next.default_dir)) {
           fields.default_dir = '只能选择 fnOS 已授权的目录。';

@@ -107,6 +107,8 @@ export interface SystemInfo {
 // ── 设置 ────────────────────────────────────────────────────────────────────
 
 /** 服务端设置（snake_case）。外观（theme / density）仅保存在本机，不在服务端。 */
+export type FileAllocation = 'falloc' | 'none';
+
 export interface AppSettings {
   default_dir: string;
   max_concurrent: number;
@@ -114,6 +116,8 @@ export interface AppSettings {
   global_download_limit: number;
   split: number;
   max_connection_per_server: number;
+  /** 文件空间分配：falloc = 预占空间（默认）；none = 边下边占。 */
+  file_allocation: FileAllocation;
   listen_port: number;
   allowed_origins: string[];
 }

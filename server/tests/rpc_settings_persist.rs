@@ -19,6 +19,7 @@ fn manage_options(root: &str) -> (Value, String) {
         "max-overall-download-limit": "204800",
         "split": "7",
         "max-connection-per-server": "6",
+        "file-allocation": "none",
         "dir": target,
         // Unmapped safe option: must be forwarded but must not touch app_settings.
         "max-overall-upload-limit": "2048"
@@ -104,11 +105,15 @@ async fn change_global_option_persists_mapped_settings_and_survives_reload() {
     assert_eq!(sent["max-overall-download-limit"], "204800");
     assert_eq!(sent["split"], "7");
     assert_eq!(sent["max-connection-per-server"], "6");
+    assert_eq!(sent["file-allocation"], "none");
     assert_eq!(sent["dir"], target.as_str());
     assert_eq!(sent["max-overall-upload-limit"], "2048");
 
     // The settings API now reflects both saved settings and live effective values.
     assert_settings(&h, 4, 200, 7, 6, &target).await;
+    let current = h.get("/api/settings").send().await;
+    assert_eq!(current.body["settings"]["file_allocation"], "none");
+    assert_eq!(current.body["effective"]["file_allocation"], "none");
 
     // The raw app_settings row has the persisted numbers (limit is KiB/s = bytes / 1024).
     let raw: String = sqlx::query_scalar("SELECT value FROM settings WHERE key = 'app_settings'")
@@ -120,6 +125,7 @@ async fn change_global_option_persists_mapped_settings_and_survives_reload() {
     assert_eq!(stored["global_download_limit"], 200);
     assert_eq!(stored["split"], 7);
     assert_eq!(stored["max_connection_per_server"], 6);
+    assert_eq!(stored["file_allocation"], "none");
     assert_eq!(stored["default_dir"], target.as_str());
     assert_eq!(stored["listen_port"], 16800);
 
@@ -139,6 +145,7 @@ async fn change_global_option_persists_mapped_settings_and_survives_reload() {
     assert_eq!(reloaded.global_download_limit, 200);
     assert_eq!(reloaded.split, 7);
     assert_eq!(reloaded.max_connection_per_server, 6);
+    assert_eq!(reloaded.file_allocation, "none");
     assert_eq!(reloaded.default_dir, target);
     assert_eq!(reloaded.listen_port, 16800);
 
@@ -180,6 +187,7 @@ async fn change_global_option_persists_mapped_settings_and_survives_reload() {
     assert_eq!(reloaded.max_concurrent, 5);
     assert_eq!(reloaded.global_download_limit, 0);
     assert_eq!(reloaded.split, 7);
+    assert_eq!(reloaded.file_allocation, "none");
     assert_eq!(reloaded.default_dir, target);
 }
 
@@ -256,6 +264,22 @@ async fn change_global_option_scope_denial_and_invalid_values_leave_settings_unc
         h.fake.last_call("aria2.changeGlobalOption").is_none(),
         "invalid mapped value must be rejected before calling aria2"
     );
+    assert_eq!(
+        h.get("/api/settings").send().await.body["settings"],
+        baseline_settings
+    );
+
+    // Invalid RPC file-allocation is rejected before the engine and persists nothing.
+    let r = rpc_plain(
+        &h,
+        "aria2.changeGlobalOption",
+        json!([token_param(&manage), {"file-allocation": "posix"}]),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r.body["error"]["code"], -32602, "{}", r.text);
+    assert!(h.fake.last_call("aria2.changeGlobalOption").is_none());
     assert_eq!(
         h.get("/api/settings").send().await.body["settings"],
         baseline_settings

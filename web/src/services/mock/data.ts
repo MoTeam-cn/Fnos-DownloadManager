@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   global_download_limit: 0,
   split: 5,
   max_connection_per_server: 5,
+  file_allocation: 'falloc',
   listen_port: 16800,
   allowed_origins: ['https://pikpak-web-8dq.pages.dev'],
 };
@@ -260,5 +261,5 @@ export function createSeedActivity(now = Date.now()): AuditEntry[] {
   }));
 }
 
-export const MOCK_DB_VERSION = 2;
+export const MOCK_DB_VERSION = 3;
 

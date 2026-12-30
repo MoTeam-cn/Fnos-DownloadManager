@@ -635,11 +635,11 @@ fn build_conf(
         ),
         "max-download-result=1000".to_string(),
         "auto-file-renaming=false".to_string(),
-        // Preallocate the full file before 64-connection HTTP downloads write out-of-order
-        // ranges. Local Motrix runs aria2 1.36 with the same `file-allocation=falloc`
-        // (and `no-file-allocation-limit=64M`); aria2-next 3.x defaults to `none`, which
-        // lets a large HDD download become fragmented and stutter on playback/preview.
-        "file-allocation=falloc".to_string(),
+        // Configurable via settings (default `falloc`): preallocate the full file before
+        // concurrent HTTP writes, matching Motrix; `none` allocates as data arrives
+        // (aria2-next's default). Old rows without the field fall back to `falloc` in
+        // load_settings.
+        format!("file-allocation={}", settings.file_allocation),
         // 503 retry profile aligned with Motrix's aria2.conf: max-tries=0 removes aria2-next's
         // default 5-attempt cap so HTTP 503 is retried every 10s until the remote recovers;
         // max-file-not-found=10 still bounds missing-file (404) retries.
@@ -692,6 +692,7 @@ mod tests {
             global_download_limit: 0,
             split: 5,
             max_connection_per_server: 5,
+            file_allocation: "falloc".to_string(),
             listen_port: 16800,
             allowed_origins: Vec::new(),
         };
@@ -729,6 +730,25 @@ mod tests {
                 "missing {expected} in conf:\n{conf}"
             );
         }
+
+        // `none` is emitted verbatim instead of the previously hardcoded `falloc`.
+        let mut allocation_none = settings.clone();
+        allocation_none.file_allocation = "none".to_string();
+        let none_conf = build_conf(
+            &allocation_none,
+            Path::new("/data/aria2.session"),
+            Path::new("/data/aria2-state"),
+            45678,
+            "SECRET123",
+        );
+        assert!(
+            none_conf.contains("file-allocation=none"),
+            "missing file-allocation=none in conf:\n{none_conf}"
+        );
+        assert!(
+            !none_conf.contains("file-allocation=falloc"),
+            "none conf still contains falloc:\n{none_conf}"
+        );
     }
 
     #[test]
