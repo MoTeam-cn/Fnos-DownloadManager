@@ -11,7 +11,7 @@ MoDL 的 fnOS 应用包按架构分成两个独立 FPK 源目录：`fnos/`（x86
 | `app/server/modl-server` | 9,341,912 B · `96ab417dea94a7a2f9ede986a852ddc83267bfe99d186d03d6e8ae697e01bc6e` | 8,636,360 B · `6753c65632f0a60aae312597f16e7a48c04b6e4d17959a5f01961457bf9e3e39` |
 | ELF `e_machine` | 62 (`0x3e`, x86_64) | 183 (`0xb7`, aarch64) |
 | `app/aria2/aria2-next` | 19,252,656 B · `51a053d0b4d63a33425ed757a4acbc2a5d479bbd811b82d9a68c7d7f7fe9020c` | 18,317,056 B · `c72d3bc670aa3ede1ba1964109397c388b3b6bd85ca5d269370b87652e9694ad` |
-| 未签名 FPK 产物 | `fnos/modl.fpk`：12,596,839 B · `7440c559a79dffbf5815937d16a2ed06c5490217ba4c064876ca54e14da5608b` | `fnos-arm/modl.fpk`：12,674,174 B · `2bbac44f9a69a4ec9c26ed3c770700221d81ef1c11094dc5a1ec879c49bdfcb2` |
+| 未签名 FPK 产物 | `fnos/modl.fpk`：12,596,967 B · `d13fac96bcdb79148403c5ae807023bd0f95241379b2af421dd317b602a2aa89` | `fnos-arm/modl.fpk`：12,674,161 B · `1c42afd19e0b03e120409bbc2ac46a0cbd1450e50a0cb87b757a1fd80ae98352` |
 | 状态 | S3b → 本轮刷新（最终 web + 许可文本） | S3c（新增；最终 web + 许可文本） |
 
 - 两个 `modl.fpk` 均在各自目录下并被 `.gitignore` 忽略（不入库）；每次 fnpack 构建的 tar 时间戳不同，重打后 SHA-256 会变（上表为当前磁盘产物）。
