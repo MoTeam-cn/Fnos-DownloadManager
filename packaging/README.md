@@ -8,17 +8,22 @@ MoDL 的 fnOS 应用包按架构分成两个独立 FPK 源目录：`fnos/`（x86
 | --- | --- | --- |
 | 源目录 | `packaging/fnos/` | `packaging/fnos-arm/` |
 | `manifest.platform` | `x86` | `arm` |
-| `app/server/modl-server` | 9,345,400 B · `89743bcb1d0068de3db42196b015468141d8a4f5d82b48f2f3fc38998693e64c` | 8,654,656 B · `4356a7e853f18ed0ccf1c68a393088a8a7f78cc52703b9d3652a793fe981fc1d` |
+| `app/server/modl-server` | 9,345,704 B · `4e3be763453fc9688306f025863acb478c81f2913664b9fffc89eaa0b7a472de` | 8,653,128 B · `dec2c9304d9caa0cff7d4aef518ba83006245befbd0392904e482d45d5523827` |
 | ELF `e_machine` | 62 (`0x3e`, x86_64) | 183 (`0xb7`, aarch64) |
 | `app/aria2/aria2-next`（3.1.5） | 19,248,656 B · `628dc97a0b467e108050e8a454b88ec9e94014605bbc1145a458a9a2de64f119` | 18,295,512 B · `726910b2a0d40579e47bbdfb3223d29d2d64c15c0f41fa6cd1eca28eaa779416` |
-| 未签名 FPK 产物 | `fnos/modl.fpk`：12,605,399 B · `6011630358a46e3d00fdbf611e13714929d9bc8c6b2b6f780626caf38826c698` | `fnos-arm/modl.fpk`：12,677,395 B · `a0b2d951180f65a7404caf13bbfc604ff85461c9d9e4fee482cc6c1498b6e97e` |
-| 状态 | S3b → Round 12 刷新（build sha 536ac5b） | S3c → Round 12 刷新（build sha 536ac5b） |
+| 未签名 FPK 产物 | `fnos/modl.fpk`：12,607,334 B · `dafee8663ca3e38b29691fdf7db6990cc11e6a7555e9f051b50580d8a52ec4f7` | `fnos-arm/modl.fpk`：12,672,686 B · `38dc5658f41bbf7166d5a19c634b6c5a02e599c9ed66035ec0a6ae933adb5e49` |
+| 状态 | S3b → Round 13 刷新（build sha 3f250ef） | S3c → Round 13 刷新（build sha 3f250ef） |
 
 - 两个 `modl.fpk` 均在各自目录下并被 `.gitignore` 忽略（不入库）；每次 fnpack 构建的 tar 时间戳不同，重打后 SHA-256 会变（上表为当前磁盘产物）。
 - 两包均为 `fnpack 1.3.4 build --nosign` 的**未签名**本地调试包，不能上架；**均未在 Linux/fnOS 真机上运行验证**（只做了打包/静态/内嵌校验）。
-- 两包除 `manifest.platform`、`app/server/*`、`app/aria2/*` 与各自 README 外完全一致：同一份 `app/web/`（21 文件 / 950,724 B；`index.html` sha `3132211c…`，`js/app.422c9544.js` 125,071 B sha `d04cc732…`）、`cmd/`、`config/`、`app/LICENSE`、`app/aria2/COPYING`、`wizard/install`、图标。Round 12 两包都已同步最终 `web/dist`、server、aria2 3.1.5 与许可文本并重打。
+- 两包除 `manifest.platform`、`app/server/*`、`app/aria2/*` 与各自 README 外完全一致：同一份 `app/web/`（21 文件 / 950,724 B；`index.html` sha `3132211c…`，`js/app.422c9544.js` 125,071 B sha `d04cc732…`）、`cmd/`、`config/`、`app/LICENSE`、`app/aria2/COPYING`、`wizard/install`、图标。Round 13 两包已同步新 server 并重打；`web/dist` 与 aria2-next 3.1.5 本轮未变。
 - 选择：fnOS 机器为 x86_64 → `packaging/fnos/modl.fpk`；ARM64 设备 → `packaging/fnos-arm/modl.fpk`。两者不可混用。
-- Round 12 的 fnpack 原始输出（未归一化，每次构建时间戳会变）：x86 `13,071,967 B` · `96a1cc53e228567cb2ec4c3f11872a2b72f0a2384ad2cfa5e777a600c6b19d42`；arm `13,272,410 B` · `2fae2a9f0c79564c820ee822a3cb800c9865d9e19d04d4680615252b458e35b4`。
+- Round 13 的 fnpack 原始输出（未归一化，每次构建时间戳会变）：x86 `13,073,330 B` · `0f7b13e4ba8e6f9db8ca58e0cd23f99d3bb3e05e572acadf6b0db5599a4282fc`；arm `13,266,271 B` · `d55f8eca850cd9e0668866b5881acf2420d47ef2837933496062ab3ce51b5a2e`。
+
+## Round 13 变化摘要（commit 3f250ef）
+
+- **`file-allocation=falloc`**：aria2-next 3.1.5 默认 `file-allocation=none`；64 连接下载在 HDD 上乱序分配，下载完成后预览/播放卡顿。MoDL 现在 `aria2.conf` 显式写入 `file-allocation=falloc`（对齐本地 Motrix），提前预分配整块文件；已有碎片文件不会回溯修复，需删掉重下或整理碎片。
+- **验证**：`cargo fmt` / `cargo test` 104 项通过；真实 Windows aria2-next 3.1.5 e2e 64/64 仍过；两个 server 内嵌 `build.sha=3f250ef`（`date=2026-12-31T00:53:59+08:00`）；`web/dist` 与 aria2-next 3.1.5 本轮未变；两包 `verify_fpk.py --build-sha 3f250ef` 均 OK。
 
 ## Round 12 变化摘要（commit 536ac5b）
 
@@ -38,8 +43,8 @@ MoDL 的 fnOS 应用包按架构分成两个独立 FPK 源目录：`fnos/`（x86
 ```text
 packaging/
 ├── README.md                       # 本文件
-├── fnos/                           # x86_64 源目录 + modl.fpk（Round 12 刷新）
-├── fnos-arm/                       # aarch64 源目录 + modl.fpk（Round 12 刷新）
+├── fnos/                           # x86_64 源目录 + modl.fpk（Round 13 刷新）
+├── fnos-arm/                       # aarch64 源目录 + modl.fpk（Round 13 刷新）
 └── tools/normalize_fpk_modes.py    # Windows fnpack 输出后处理（mode + manifest.checksum）
 ```
 
@@ -70,8 +75,8 @@ packaging/
 `packaging/tools/verify_fpk.py` 可在不装 fnOS 的情况下校验 `.fpk`：`manifest.checksum == md5(app.tgz)`、platform x86/arm、service_port 16800、外层/内层必需文件与 mode（cmd/* 与两个二进制 0755、其它 0644）、ELF e_machine、web index 的 app chunk 引用、以及 `cmd/install_init` 不得含非注释 `mkdir`（防止再次在 fnOS 创建应用目录前预创建数据目录导致安装失败）。
 
 ```text
-python packaging/tools/verify_fpk.py packaging/fnos/modl.fpk --build-sha 536ac5b
-python packaging/tools/verify_fpk.py packaging/fnos-arm/modl.fpk --build-sha 536ac5b
+python packaging/tools/verify_fpk.py packaging/fnos/modl.fpk --build-sha 3f250ef
+python packaging/tools/verify_fpk.py packaging/fnos-arm/modl.fpk --build-sha 3f250ef
 ```
 
 两包当前均输出 `OK ... members=19/40 fpk_sha256=<hash>`。`--build-sha` 可省略（省略时不检查内嵌构建 SHA）。

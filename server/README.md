@@ -494,7 +494,7 @@ dir: setup → login → me → system → refresh → replay revoke → passwor
   before spawn), settings-derived `max-concurrent-downloads` (from `settings.max_concurrent`: default 2,
   allowed range 1–5; legacy stored values >5 clamp to 5 on load), `max-overall-download-limit`,
   `split`, `max-connection-per-server`, `dir`, plus `max-download-result=1000`,
-  `auto-file-renaming=false`, `max-tries=0`, `retry-wait=10`, `max-file-not-found=10`.
+  `auto-file-renaming=false`, `file-allocation=falloc`, `max-tries=0`, `retry-wait=10`, `max-file-not-found=10`.
   Aria2 Next 3.x keeps resume and stream-recovery state under `state-dir`, not `.aria2` files
   next to the payload; without it the default falls under `$HOME` (often unset/read-only for the
   fnOS app user), causing file I/O error 17 `Unable to remove stream recovery state`. Keeping
@@ -503,6 +503,10 @@ dir: setup → login → me → system → refresh → replay revoke → passwor
   `628dc97a…64f119`；aarch64 18,295,512 B sha `726910b2…779416`，均与上游 checksum 对应行一致；
   GLIBC 符号最高 2.35，静态检查）。3.x 对 HTTP 429/503 自动降速/退避；Round-11 的 503 重试配置
   （`max-tries=0`、`retry-wait=10`、`max-file-not-found=10`）保留，`state-dir` 仍固定在 `MODL_DATA_DIR/aria2-state`。
+- **Round 13（commit 3f250ef）**：`aria2.conf` 新增 `file-allocation=falloc`（对齐本地 Motrix）。
+  aria2-next 3.1.5 默认 `file-allocation=none`；64 连接下载在 HDD 上乱序分配，下载完成后预览/播放会卡顿。
+  `falloc` 在下载开始时预分配整块文件；已有碎片文件不会回溯修复，需删掉重下或整理碎片。
+  `cargo fmt` / `cargo test` 104 项与真实 Windows aria2-next 3.1.5 e2e 64/64 仍通过。
 - 503 retry profile (Round-11 root-cause fix for `HTTP 503` / aria2 error 29): `max-tries=0` removes
   aria2-next's default 5-attempt cap, `retry-wait=10` retries every 10s, and `max-file-not-found=10`
   keeps missing-file (404) retries bounded — matching Motrix's `aria2.conf`. `connect-timeout`/`timeout`
