@@ -1,15 +1,9 @@
 #!/bin/bash
-# MoDL install_init — 安装前只准备内部数据目录；可重复执行，不触碰用户文件。
-set -u
-
-SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)"
-VAR_DIR="${TRIM_PKGVAR:-${SCRIPT_DIR}/../var}"
-
-if mkdir -p "$VAR_DIR" 2>/dev/null; then
-    exit 0
-fi
-
-if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
-    printf 'MoDL: 无法创建应用数据目录，请检查存储空间后重试。\n' >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
-fi
-exit 1
+# MoDL install_init — 不创建数据目录。
+#
+# 官方生命周期（fnOS 应用框架）：install_init 在「安装文件应用前」执行；
+# /var/apps/<appname> 的 var/etc/home 等目录结构是安装后才由 fnOS 创建的。
+# 真机实测：此处 mkdir -p "$TRIM_PKGVAR" 会因父目录尚不存在/无权限失败，
+# 导致整个安装被中断（「无法创建应用数据目录」）。所以安装前这里什么都不做；
+# 缺失的数据目录由 cmd/main start 的 ensure_var_dir 兜底创建。
+exit 0

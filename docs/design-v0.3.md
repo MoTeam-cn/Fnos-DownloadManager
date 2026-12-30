@@ -537,7 +537,7 @@ task_meta(gid TEXT PRIMARY KEY, added_at TEXT NOT NULL, source TEXT, options_jso
 - manifest（按官方字段名）：`appname=modl`、`display_name=MoDL`、`service_port=16800`、`checkport=true`、`desktop_uidir=ui`、`desktop_applaunchname=modl.main`、`micro_app=true`、`ctl_stop=true`、`disable_authorization_path=false`。端口声明只有 16800（不再有第二个端口）。
 - 入口：`app/ui/config` 的 `modl.main`（§3.3）：`type=iframe`、`protocol=http`、`port=16800`、`url=/`、`allUsers=false`。这就是「飞牛 Web 面板出现 MoDL 图标 → 点击在 fnOS 窗口里加载我们面板」；同时浏览器直接开 `http://<NAS>:16800/` 也是完整 WebUI。
 - 授权目录：**只认官方授权目录**。`TRIM_DATA_ACCESSIBLE_PATHS` 是唯一允许的下载根；`manifest.disable_authorization_path=false` 让用户在 fnOS 的应用设置里添加授权目录（安装向导不收集下载路径，也不接受任意路径）。UI 显示已授权目录并提供“刷新授权目录”；为空时引导用户去应用设置。
-- 生命周期：`install_init` 只建内部数据目录 → 安装向导要管理密码和端口（不收集下载路径）→ `start` 起 server → server 起 sidecar → ready；`stop` 优雅关闭。`cmd/main status` 按 PID/运行态文件 + `service_port` 返回 0(运行)/3(未运行)；**不设任何未鉴权探活接口**。
+- 生命周期：`install_init` 不创建目录（官方生命周期里它在应用文件安装前执行，数据目录由 fnOS 安装后创建；真机实测预创建会失败）→ `start` 起 server（`ensure_var_dir` 兜底建数据目录）→ server 起 sidecar → ready；`stop` 优雅关闭。`cmd/main status` 按 PID/运行态文件 + `service_port` 返回 0(运行)/3(未运行)；**不设任何未鉴权探活接口**。
 - 升级：保留 DB/settings/tokens/session/下载；DB migration 在启动时跑；不改 Aria2 session；不接管 Motrix FNOS 的数据。
 - 卸载：向导问“保留数据 / 删除数据”；默认保留下载文件与数据，删除需明确。
 - 无开发者账号前：先产出**未签名 FPK** 在 fnOS 的“允许第三方应用”模式里真机验证；账号下来后用 fnpack 官方签名，再走发布。
