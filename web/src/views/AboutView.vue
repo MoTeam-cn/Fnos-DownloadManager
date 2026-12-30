@@ -286,9 +286,9 @@ onMounted(() => {
           <a class="ext-link" href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noopener noreferrer">GPL-2.0 许可证全文 ↗</a>
         </div>
         <div class="license-third">
-          <p class="license-text"><strong>随附组件：Aria2 Next 2.8.6</strong> — MoDL 内置的下载引擎（sidecar），以 <strong>GPL-2.0</strong> 许可发布，版权归 Aria2 Next 作者所有。对应版本的源码：</p>
+          <p class="license-text"><strong>随附组件：Aria2 Next 3.1.5</strong> — MoDL 内置的下载引擎（sidecar），以 <strong>GPL-2.0</strong> 许可发布，版权归 Aria2 Next 作者所有。对应版本的源码：</p>
           <div class="link-row">
-            <a class="ext-link" href="https://github.com/AnInsomniacy/aria2-next/tree/v2.8.6" target="_blank" rel="noopener noreferrer">AnInsomniacy/aria2-next · v2.8.6 源码 ↗</a>
+            <a class="ext-link" href="https://github.com/AnInsomniacy/aria2-next/tree/v3.1.5" target="_blank" rel="noopener noreferrer">AnInsomniacy/aria2-next · v3.1.5 源码 ↗</a>
           </div>
         </div>
       </section>

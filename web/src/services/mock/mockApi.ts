@@ -61,7 +61,7 @@ function writeStorage(key: string, value: unknown): void {
 }
 
 function healthyEngine(): EngineInfo {
-  return { name: 'aria2', version: '2.8.6', available: true, status: 'running', restarting: false, restartCount: 0, lastError: null };
+  return { name: 'aria2', version: '3.1.5', available: true, status: 'running', restarting: false, restartCount: 0, lastError: null };
 }
 
 function seedDb(): MockDb {

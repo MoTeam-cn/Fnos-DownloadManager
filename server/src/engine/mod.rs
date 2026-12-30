@@ -578,7 +578,7 @@ fn ensure_session_file(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Aria2 Next 2.8.x keeps resume and stream-recovery state under `state-dir`, not in
+/// Aria2 Next keeps resume and stream-recovery state under `state-dir`, not in
 /// `.aria2` files next to the payload. Keep it inside MODL_DATA_DIR so the fnOS app
 /// user always owns a writable directory (the service's HOME may be unset/read-only).
 fn aria2_state_dir(session_path: &Path) -> PathBuf {
