@@ -203,15 +203,27 @@ Both require `Authorization: Bearer <access>` and take **no body**.
 {
   "name": "modl",
   "version": "0.1.0",
-  "build": { "profile": "debug", "os": "windows", "arch": "x86_64" },
-  "engine": { "name": "aria2", "version": null, "available": false, "status": "not_configured" },
+  "build": {
+    "sha": "cb7dae985480",
+    "date": "2026-12-30T20:54:37+08:00",
+    "target": "x86_64-pc-windows-msvc",
+    "profile": "debug",
+    "os": "windows",
+    "arch": "x86_64"
+  },
+  "engine": { "name": "aria2", "version": "1.37.0", "available": true, "status": "running", "restarting": false, "restartCount": 0, "lastError": null },
   "started_at": "2026-12-30T09:44:36Z",
   "uptime_seconds": 42
 }
 ```
 
-`engine` is a placeholder until S1 wires aria2 (`version` null, `available` false, `status` "not_configured");
-`name`/`version`/`available` stay stable, later slices may add fields (`restart_count`, `status` values).
+`build.sha` is the short git SHA (`git rev-parse --short=12 HEAD`), `build.date` is the commit time
+(`git log -1 --format=%cI`, RFC3339, parseable by JS `Date`), and `build.target` is the Cargo target
+triple. `server/build.rs` captures these at compile time: `MODL_BUILD_SHA` / `MODL_BUILD_DATE` override
+the git values; without git, sha falls back to `"unknown"` and date to the UTC build time. `.git/HEAD`,
+the current branch ref and `packed-refs` are watched so a new commit refreshes the metadata. The About
+page shows `sha.slice(0, 12)` and the formatted `date`. `profile`/`os`/`arch` are kept for compatibility.
+`engine` is the live `EngineInfo` from the aria2 sidecar (`not_configured` when `MODL_ARIA2_BIN` is unset).
 Only reachable with a valid Bearer token.
 
 ## Errors

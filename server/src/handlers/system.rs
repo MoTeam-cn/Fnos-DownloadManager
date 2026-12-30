@@ -12,6 +12,12 @@ use crate::state::AppState;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BuildInfo {
+    /// Short git SHA captured at compile time by build.rs ("unknown" without git).
+    pub sha: String,
+    /// Commit time (RFC3339) or build time when no git history is available.
+    pub date: String,
+    /// Cargo target triple the binary was built for.
+    pub target: String,
     pub profile: String,
     pub os: String,
     pub arch: String,
@@ -37,6 +43,9 @@ pub async fn system(
         name: "modl".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         build: BuildInfo {
+            sha: env!("MODL_BUILD_SHA").to_string(),
+            date: env!("MODL_BUILD_DATE").to_string(),
+            target: env!("MODL_BUILD_TARGET").to_string(),
             profile: if cfg!(debug_assertions) {
                 "debug"
             } else {

@@ -1,0 +1,105 @@
+name: Release FPKs
+
+# Builds the two unsigned fnOS packages (x86_64 + aarch64) on Linux runners.
+# Manual dispatch, or pushing a v* tag. Artifacts are NOT signed and do not get
+# published automatically; a human must install/verify them on fnOS first.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-fpk:
+    name: ${{ matrix.label }} ${{ matrix.arch }} unsigned FPK
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: x86_64
+            arch: x86_64
+            target: x86_64-unknown-linux-gnu
+            fnos_dir: packaging/fnos
+            artifact: modl-fpk-x86_64
+          - label: aarch64
+            arch: aarch64
+            target: aarch64-unknown-linux-gnu
+            fnos_dir: packaging/fnos-arm
+            artifact: modl-fpk-aarch64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build web bundle
+        working-directory: web
+        run: npm ci && npm run build
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server -> target
+          key: ${{ matrix.target }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Zig + cargo-zigbuild
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check ziglang==0.15.2
+          # The wheel ships ziglang/zig; expose it on PATH as `zig`.
+          ZIG_DIR=$(python -c 'import ziglang, pathlib; print(pathlib.Path(ziglang.__file__).parent)')
+          chmod +x "$ZIG_DIR/zig"
+          echo "$ZIG_DIR" >> "$GITHUB_PATH"
+          cargo install --locked cargo-zigbuild --version 0.25.1
+
+      - name: Cross-compile modl-server
+        working-directory: server
+        run: cargo zigbuild --release --locked --target ${{ matrix.target }}
+
+      - name: Refresh FPK inputs (server + web)
+        run: |
+          set -euo pipefail
+          cp "server/target/${{ matrix.target }}/release/modl-server" "${{ matrix.fnos_dir }}/app/server/modl-server"
+          chmod +x "${{ matrix.fnos_dir }}/app/server/modl-server"
+          rm -rf "${{ matrix.fnos_dir }}/app/web"
+          mkdir -p "${{ matrix.fnos_dir }}/app/web"
+          cp -a web/dist/. "${{ matrix.fnos_dir }}/app/web/"
+
+      - name: Build unsigned FPK with official fnpack
+        run: |
+          set -euo pipefail
+          curl -fsSL https://static2.fnnas.com/fnpack/fnpack-1.3.4-linux-amd64 -o /tmp/fnpack
+          chmod +x /tmp/fnpack
+          /tmp/fnpack --help | head -5
+          (cd "${{ matrix.fnos_dir }}" && /tmp/fnpack build --nosign)
+
+      - name: Verify and checksum FPK
+        run: |
+          set -euo pipefail
+          cd "${{ matrix.fnos_dir }}"
+          test -s modl.fpk
+          tar -tzf modl.fpk | grep -qx "app.tgz"
+          tar -tzf modl.fpk | grep -qx "manifest"
+          echo "FPK size: $(stat -c%s modl.fpk) bytes"
+          sha256sum modl.fpk | tee modl.fpk.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.fnos_dir }}/modl.fpk
+            ${{ matrix.fnos_dir }}/modl.fpk.sha256
+          if-no-files-found: error

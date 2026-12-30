@@ -223,6 +223,31 @@ async fn login_me_system_and_zero_cookie() {
             "release"
         }
     );
+    // Build metadata captured by server/build.rs: sha/date/target (no exact hash assertions).
+    let build = r.body["build"].as_object().expect("build object");
+    let sha = build["sha"].as_str().expect("build.sha string");
+    assert!(!sha.is_empty(), "build.sha must not be empty");
+    assert!(
+        sha == "unknown"
+            || ((7..=40).contains(&sha.len()) && sha.chars().all(|ch| ch.is_ascii_hexdigit())),
+        "unexpected build.sha {sha:?}"
+    );
+    if std::path::Path::new("../.git").exists() || std::path::Path::new(".git").exists() {
+        assert_ne!(
+            sha, "unknown",
+            "local git checkout should yield a real build.sha"
+        );
+    }
+    let date = build["date"].as_str().expect("build.date string");
+    assert!(
+        parse_rfc3339(date).is_some(),
+        "build.date must be RFC3339 parseable: {date:?}"
+    );
+    let target = build["target"].as_str().expect("build.target string");
+    assert!(!target.is_empty(), "build.target must not be empty");
+    assert_ne!(target, "unknown", "Cargo TARGET must be present");
+    assert_eq!(build["os"], std::env::consts::OS);
+    assert_eq!(build["arch"], std::env::consts::ARCH);
     assert_eq!(r.body["engine"]["name"], "aria2");
     assert!(
         r.body["engine"]["version"].is_null(),
