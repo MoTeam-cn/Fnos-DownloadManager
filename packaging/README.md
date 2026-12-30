@@ -8,15 +8,15 @@ MoDL 的 fnOS 应用包按架构分成两个独立 FPK 源目录：`fnos/`（x86
 | --- | --- | --- |
 | 源目录 | `packaging/fnos/` | `packaging/fnos-arm/` |
 | `manifest.platform` | `x86` | `arm` |
-| `app/server/modl-server` | 9,327,560 B · `4e0fd9d4bae60f302dfffa3f9dc0dabe4a0522b9ffa42312789099f897d53e51` | 8,609,320 B · `00c6a3966be4248326c8dca8d2b13fa8d7c9c2ab598b8cf77df9805f14cc6881` |
+| `app/server/modl-server` | 9,341,096 B · `c883989fd8bfe3a0ec54b8d9d854e39241d2dc5e7c54c938ec4d131b718b411f` | 8,615,736 B · `b37edde5aebbc3bff2fe67e560ee8aa52e9578dc68a23a74580ccb7a032963b4` |
 | ELF `e_machine` | 62 (`0x3e`, x86_64) | 183 (`0xb7`, aarch64) |
 | `app/aria2/aria2-next` | 19,252,656 B · `51a053d0b4d63a33425ed757a4acbc2a5d479bbd811b82d9a68c7d7f7fe9020c` | 18,317,056 B · `c72d3bc670aa3ede1ba1964109397c388b3b6bd85ca5d269370b87652e9694ad` |
-| 未签名 FPK 产物 | `fnos/modl.fpk`：12,592,506 B · `cccc5e9c4adc3db9865010c0a5abc43a9dbe0518899e6947cb0386b4797e5067` | `fnos-arm/modl.fpk`：12,659,890 B · `780036ee62157a01f0cae7ce3f90cd72922e86727cd38d19b1439e137c5fdb15` |
+| 未签名 FPK 产物 | `fnos/modl.fpk`：12,596,160 B · `6a8085a855796752624f2a8de0cd438171c44e1abae793bedd7b85f8b89adeda` | `fnos-arm/modl.fpk`：12,662,935 B · `ef5e1ad0777036af39eca3574d32e45bfdcf452be63db9bd5cdb09ad7581eb68` |
 | 状态 | S3b → 本轮刷新（最终 web + 许可文本） | S3c（新增；最终 web + 许可文本） |
 
 - 两个 `modl.fpk` 均在各自目录下并被 `.gitignore` 忽略（不入库）；每次 fnpack 构建的 tar 时间戳不同，重打后 SHA-256 会变（上表为当前磁盘产物）。
 - 两包均为 `fnpack 1.3.4 build --nosign` 的**未签名**本地调试包，不能上架；**均未在 Linux/fnOS 真机上运行验证**（只做了打包/静态/内嵌校验）。
-- 两包除 `manifest.platform`、`app/server/*`、`app/aria2/*` 与各自 README 外完全一致：同一份 `app/web/`（21 文件 / 939,830 B；`index.html` sha `5a3ad926…`，`js/app.b899fbee.js` 121,705 B sha `156cfce0…`）、`cmd/`、`config/`、`app/LICENSE`、`app/aria2/COPYING`、`wizard/install`、图标。两包本轮都已同步最终 `web/dist` 与许可文本并重打。
+- 两包除 `manifest.platform`、`app/server/*`、`app/aria2/*` 与各自 README 外完全一致：同一份 `app/web/`（21 文件 / 943,034 B；`index.html` sha `46136c4f…`，`js/app.a86d0b33.js` 124,611 B sha `ee9db793…`）、`cmd/`、`config/`、`app/LICENSE`、`app/aria2/COPYING`、`wizard/install`、图标。两包本轮都已同步最终 `web/dist` 与许可文本并重打。
 - 选择：fnOS 机器为 x86_64 → `packaging/fnos/modl.fpk`；ARM64 设备 → `packaging/fnos-arm/modl.fpk`。两者不可混用。
 
 ## 目录
@@ -49,7 +49,7 @@ packaging/
    python packaging/tools/normalize_fpk_modes.py modl.fpk packaging/fnos-arm/modl.fpk
    ```
 
-5. 校验：`tar -tvzf` 外层 `cmd/*` 为 `-rwxr-xr-x`；解 `app.tgz` 后确认两个二进制 mode `0755`、ELF `e_machine` 正确（x86_64=62、aarch64=183）、sha256 与上表一致，`app/LICENSE` 与 `app/aria2/COPYING` 都在，web 只有 `js/app.b899fbee.js`（无旧 `app.5973b82f.js`）且 `index.html` 为最终 hash。
+5. 校验：`tar -tvzf` 外层 `cmd/*` 为 `-rwxr-xr-x`；解 `app.tgz` 后确认两个二进制 mode `0755`、ELF `e_machine` 正确（x86_64=62、aarch64=183）、sha256 与上表一致，`app/LICENSE` 与 `app/aria2/COPYING` 都在，web 只有 `js/app.a86d0b33.js`（无旧 `app.5973b82f.js`）且 `index.html` 为最终 hash。
 
 ## 许可
 
