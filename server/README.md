@@ -40,7 +40,12 @@ cargo run --release
 ```
 
 For a local-only listener: `MODL_LISTEN=127.0.0.1:16800 cargo run --release`.
-The default listen address is `0.0.0.0:16800` per design §5.5 (LAN deployment; no TLS is built in — put a TLS
+`MODL_LISTEN` only seeds the initial default when no settings row exists yet. Once a settings row exists,
+its saved `listen_port` is always adopted at startup — even if `MODL_LISTEN` is set (the FPK cmd/main sets
+it). `PATCH /api/settings` only raises `restart_required`; the saved port takes effect on the next start.
+After a successful bind the server writes the actual bound port to `<data_dir>/listen_port` (`PORT\n`)
+for the cmd/main readiness probe; it is an output marker, not a configuration source, and a write failure
+only warns. The default listen address is `0.0.0.0:16800` per design §5.5 (LAN deployment; no TLS is built in — put a TLS
 reverse proxy in front for public access). The server logs the bound address and DB path, never secrets.
 
 ### First-run walkthrough (bash / curl)
@@ -80,7 +85,7 @@ No `.env` file is loaded; the packaging layer (or the shell) supplies environmen
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `MODL_LISTEN` | `0.0.0.0:16800` | `host:port` to bind |
+| `MODL_LISTEN` | `0.0.0.0:16800` | initial/default `host:port` (seed for first run only). Once a settings row exists, the saved `settings.listen_port` wins at startup even when this is set; see <data_dir>/listen_port for the actual bound port. |
 | `MODL_DATA_DIR` | `./data` (relative to the process cwd) | app-private data directory (created on demand) |
 | `MODL_DB_PATH` | `<data_dir>/modl.db` | SQLite database file |
 | `MODL_JWT_KEY_PATH` | `<data_dir>/jwt-signing.key` | 32 raw CSPRNG bytes (HS256 key); created on first start with mode 0600 on Unix |
@@ -414,6 +419,7 @@ server/
     db_backup.rs            3 pre-migration VACUUM INTO backup tests (snapshot, WAL, retention 5)
     task_scale.rs           1 fake-aria2 600-task snapshot/SSE first-frame scale test
     rpc_settings_persist.rs 2 RPC changeGlobalOption persistence tests (readback, reload, scope denial)
+    listen_port.rs          1 real-subprocess test: saved listen_port wins over MODL_LISTEN + marker file
 ```
 
 ## Tests
@@ -425,10 +431,10 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Final combined run after the pre-migration backup merge + task-scale test + RPC-settings persistence (lead, 2026-12-30): **51 unit**
-(incl. 5 SPA unit tests, 2 backup unit tests and 1 RPC-settings mapping unit test) + **19 auth_flow** +
-**10 auto_migrate** + **3 db_backup** + **2 rpc_settings_persist** + **7 s1_flow** + **6 static_spa** +
-**1 task_scale** = **99 passed, 0 failed**;
+Final combined run after the pre-migration backup merge + task-scale test + RPC-settings persistence + listen_port fix (lead, 2026-12-30): **52 unit**
+(incl. 5 SPA unit tests, 2 backup unit tests, 1 RPC-settings mapping unit test and 1 listen_port marker unit
+test) + **19 auth_flow** + **10 auto_migrate** + **3 db_backup** + **1 listen_port** +
+**2 rpc_settings_persist** + **7 s1_flow** + **6 static_spa** + **1 task_scale** = **101 passed, 0 failed**;
 `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` are clean. A 64-check real-aria2 e2e
 (including 12 single-port SPA checks) also passed; see the final section below for details.
 Tests use an injected `ManualClock` (expiry boundaries are exact; fake aria2 serves S1 integration tests
@@ -645,6 +651,13 @@ removed. Handlers use parameterized DML only, never DDL.
   `/api%2fnope`); traversal/double-encoding/backslash/NUL/symlink escape; API-only fallback when
   web_dir/index.html is absent; real `web/dist` smoke.
 
+- `tests/listen_port.rs` (1 real-subprocess test): starts the compiled `modl-server` with a temp
+  `MODL_DATA_DIR` and `MODL_LISTEN=127.0.0.1:0`; waits for `<data_dir>/listen_port` (one line, actual bound
+  port), confirms `/api/setup` answers on it; saves a different `settings.listen_port` (the row the UI PATCH
+  writes), restarts still with `MODL_LISTEN=127.0.0.1:0` and confirms the saved port wins (marker overwritten,
+  HTTP answers on the new port, old ephemeral listener gone). `config::write_listen_port_marker` unit test:
+  `PORT\n` content, overwrite, missing data dir -> NotFound.
+
 - `tests/task_scale.rs` (1 test): 600 mixed-state tasks (300 active, 150 waiting, 100 paused, 30 complete,
   20 error) injected into the fake aria2; `GET /api/snapshot` returns all 600 twice (unique gids/names/sizes,
   required camelCase keys, status counts, error/complete consistency) under a loose 5 s bound, printing
@@ -667,10 +680,10 @@ removed. Handlers use parameterized DML only, never DDL.
   aborts before any migration; same-ms backup names bump to the next free timestamp.
 
 Final run after the auto-migration + static SPA + backup merge + task-scale test + RPC-settings persistence
-(rustc 1.94.1, Windows): **51 unit tests** (paths/settings/tokens/tasks/engine/config/auth/clock/router/state
-incl. 5 SPA unit tests, 2 backup unit tests and 1 RPC-settings mapping unit test), **19 auth_flow**,
-**10 auto_migrate**, **3 db_backup**, **2 rpc_settings_persist**, **7 s1_flow**, **6 static_spa**,
-**1 task_scale** — **99 passed, 0 failed**.
+(rustc 1.94.1, Windows): **52 unit tests** (paths/settings/tokens/tasks/engine/config/auth/clock/router/state
+incl. 5 SPA unit tests, 2 backup unit tests, 1 RPC-settings mapping unit test and 1 listen_port marker unit
+test), **19 auth_flow**, **10 auto_migrate**, **3 db_backup**, **1 listen_port**, **2 rpc_settings_persist**,
+**7 s1_flow**, **6 static_spa**, **1 task_scale** — **101 passed, 0 failed**.
 `cargo fmt --all -- --check` clean; `cargo clippy --all-targets -- -D warnings` clean. Lead also ran a
 49-check real-aria2 e2e against the S1 build (engine 1.37.0, settings live, tokens, RPC scope/dir,
 add/pause/unpause/remove, snapshot, SSE, CORS) — all passed.

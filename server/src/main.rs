@@ -2,7 +2,7 @@
 
 use std::net::SocketAddr;
 
-use modl_server::{build_router, settings, AppConfig, AppState};
+use modl_server::{build_router, config, settings, AppConfig, AppState};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -38,29 +38,33 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         "aria2 engine state"
     );
 
-    // Bind the configured address. When MODL_LISTEN is not explicitly set, honor a changed
-    // settings.listen_port after a restart (the UI sets restart_required for live changes).
-    let listen_explicit = std::env::var("MODL_LISTEN")
-        .ok()
-        .map(|value| !value.trim().is_empty())
-        .unwrap_or(false);
+    // The saved settings.listen_port always wins on startup, even when MODL_LISTEN is set (the
+    // FPK cmd/main sets it). MODL_LISTEN only seeds the initial default when no settings row exists
+    // (passed to load_settings below); PATCH /api/settings sets restart_required and the next start
+    // binds the saved port.
+    let saved = settings::load_settings(
+        &state.db,
+        &state.config.authorized_dirs,
+        config.listen.port(),
+    )
+    .await;
     let mut bind_addr = config.listen;
-    if !listen_explicit {
-        let stored = settings::load_settings(
-            &state.db,
-            &state.config.authorized_dirs,
-            config.listen.port(),
-        )
-        .await;
-        if stored.listen_port != config.listen.port() {
-            bind_addr.set_port(stored.listen_port);
-        }
-    }
+    bind_addr.set_port(saved.listen_port);
 
     let app = build_router(state.clone());
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;
     let local_addr = listener.local_addr()?;
     state.set_listen_port(local_addr.port());
+    // Actual bound port for the cmd/main readiness probe (not a configuration source; a failure
+    // to write it only warns and never stops the server).
+    match config::write_listen_port_marker(&config.data_dir, local_addr.port()) {
+        Ok(path) => tracing::debug!(marker = %path.display(), "wrote listen_port marker"),
+        Err(error) => tracing::warn!(
+            %error,
+            path = %config::listen_port_marker_path(&config.data_dir).display(),
+            "failed to write listen_port marker (continuing anyway)"
+        ),
+    }
     tracing::info!(
         address = %local_addr,
         db = %config.db_path.display(),

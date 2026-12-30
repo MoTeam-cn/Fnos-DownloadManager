@@ -3,7 +3,8 @@
 #
 # 状态完全以 TRIM_PKGVAR 下的 PID 文件为准：
 #   status -> 0 运行中 / 3 未运行（只查 PID，绝不请求 HTTP 接口）。
-# start 在返回前确认 PID 存活，并在 Linux 上确认 service_port 进入 LISTEN；
+# start 在返回前确认 PID 存活，并在 Linux 上确认实际监听端口进入 LISTEN：
+# 优先读 server 写出的 <data_dir>/listen_port，缺失/非法时回退 TRIM_SERVICE_PORT；
 # 不调用任何健康检查 HTTP 端点。stop 先 TERM 优雅退出，超时后 KILL。
 
 set -u
@@ -15,6 +16,7 @@ SERVICE_PORT="${TRIM_SERVICE_PORT:-16800}"
 
 PID_FILE="${VAR_DIR}/modl.pid"
 LOG_FILE="${VAR_DIR}/modl.log"
+PORT_FILE="${VAR_DIR}/listen_port"
 SERVER_BIN="${APP_DIR}/server/modl-server"
 WEB_DIR="${APP_DIR}/web"
 ARIA2_BIN="${APP_DIR}/aria2/aria2-next"
@@ -88,14 +90,35 @@ status_app() {
     return 1
 }
 
-# 仅用于 start 的就绪确认：读 Linux /proc/net/tcp 判断端口是否 LISTEN。
+# 读取 server 绑定成功后写出的实际端口 marker：<data_dir>/listen_port（一行数字）。
+# 仅接受 1..65535 的纯数字；文件缺失或内容非法时回退 TRIM_SERVICE_PORT（SERVICE_PORT）。
+effective_port() {
+    local port=""
+    if [ -r "$PORT_FILE" ]; then
+        port="$(tr -d '[:space:]' < "$PORT_FILE" 2>/dev/null)" || port=""
+    fi
+    case "$port" in
+        ''|*[!0-9]*) port="" ;;
+    esac
+    if [ -n "$port" ] && [ "${#port}" -le 5 ]; then
+        local n=$((10#$port))
+        if [ "$n" -ge 1 ] && [ "$n" -le 65535 ]; then
+            printf '%s' "$n"
+            return 0
+        fi
+    fi
+    printf '%s' "$SERVICE_PORT"
+}
+
+# 仅用于 start 的就绪确认：读 Linux /proc/net/tcp 判断给定端口是否 LISTEN。
 # 不是 HTTP 请求，不访问任何应用接口。返回 2 表示当前环境没有 procfs。
 port_listening() {
+    local port="${1:-$SERVICE_PORT}"
     local table="/proc/net/tcp"
     [ -r "$table" ] || table="/proc/net/tcp6"
     [ -r "$table" ] || return 2
     local hex
-    hex="$(printf '%04X' "$SERVICE_PORT" 2>/dev/null)" || return 2
+    hex="$(printf '%04X' "$port" 2>/dev/null)" || return 2
     # 列：sl local_address rem_address st ...；LISTEN 状态为 0A。
     if grep -Eq "^[[:space:]]*[0-9]+:[[:space:]]+[0-9A-Fa-f]+:${hex}[[:space:]]+[0-9A-Fa-f]+:[0-9A-Fa-f]+[[:space:]]+0A[[:space:]]" "$table" 2>/dev/null; then
         return 0
@@ -151,13 +174,17 @@ start_app() {
         return 1
     fi
 
-    log_msg "starting MoDL (port=${SERVICE_PORT})"
+    # 清除上次遗留的 listen_port marker；server 绑定成功后会把实际端口重新写入该文件。
+    rm -f "$PORT_FILE" 2>/dev/null || true
+
+    log_msg "starting MoDL (default port=${SERVICE_PORT})"
     cd "$APP_DIR" || {
         user_error "启动失败：无法进入应用目录，请重新安装 MoDL。"
         return 1
     }
 
     # 只向 server 暴露它需要的路径；所有可写状态都在 TRIM_PKGVAR。
+    # MODL_LISTEN 只作为首次启动默认；已保存的 settings.listen_port 由 server 优先采用。
     MODL_LISTEN="0.0.0.0:${SERVICE_PORT}" \
     MODL_DATA_DIR="$VAR_DIR" \
     MODL_WEB_DIR="$WEB_DIR" \
@@ -172,27 +199,31 @@ start_app() {
     }
     log_msg "spawned modl-server (pid=${pid})"
 
-    # 确认进程没有立刻退出，并等待服务端口进入 LISTEN。
+    # 确认进程没有立刻退出，并等待实际监听端口进入 LISTEN。
+    # 每轮重新读 marker：server 绑定成功后写 <data_dir>/listen_port；尚未写出时探测 SERVICE_PORT。
     local waited=0
     local probe=0
+    local probed_port="$SERVICE_PORT"
     while [ "$waited" -lt "$START_READY_TIMEOUT" ]; do
         if ! pid_alive "$pid"; then
             rm -f "$PID_FILE" 2>/dev/null || true
-            user_error "启动失败：后端进程已退出。常见原因是端口 ${SERVICE_PORT} 被占用、数据目录不可写或依赖缺失，请查看应用日志。"
+            user_error "启动失败：后端进程已退出。常见原因是端口 ${probed_port} 被占用、数据目录不可写或依赖缺失，请查看应用日志。"
             log_msg "server exited before becoming ready; see log above"
             return 1
         fi
-        port_listening
+        probed_port="$(effective_port)"
+        port_listening "$probed_port"
         probe=$?
         if [ "$probe" -eq 0 ]; then
-            log_msg "MoDL ready (pid=${pid}, port=${SERVICE_PORT})"
+            log_msg "MoDL ready (pid=${pid}, port=${probed_port})"
             return 0
         fi
         if [ "$probe" -eq 2 ]; then
             # 无 procfs（仅本地 Windows/Git Bash 干跑）：退化为存活确认。
             sleep 1
             if pid_alive "$pid"; then
-                log_msg "MoDL started (pid=${pid}); listener probe unavailable on this platform"
+                probed_port="$(effective_port)"
+                log_msg "MoDL started (pid=${pid}, port=${probed_port}); listener probe unavailable on this platform"
                 return 0
             fi
             continue
@@ -202,7 +233,7 @@ start_app() {
     done
 
     # 超时未就绪：终止本次拉起的进程，避免留下半启动状态。
-    log_msg "readiness timeout after ${START_READY_TIMEOUT}s; stopping pid ${pid}"
+    log_msg "readiness timeout after ${START_READY_TIMEOUT}s (last probe port=${probed_port}); stopping pid ${pid}"
     kill -TERM "$pid" 2>/dev/null || true
     local left=0
     while pid_alive "$pid" && [ "$left" -lt 5 ]; do
@@ -213,7 +244,7 @@ start_app() {
         kill -KILL "$pid" 2>/dev/null || true
     fi
     rm -f "$PID_FILE" 2>/dev/null || true
-    user_error "启动超时：服务未在 ${START_READY_TIMEOUT} 秒内就绪，请检查端口 ${SERVICE_PORT} 是否被占用，或查看应用日志。"
+    user_error "启动超时：服务未在 ${START_READY_TIMEOUT} 秒内就绪（最后探测端口 ${probed_port}）。请检查端口是否被占用、设置中的监听端口是否正确，或查看应用日志。"
     return 1
 }
 
@@ -251,27 +282,31 @@ stop_app() {
         return 1
     fi
     rm -f "$PID_FILE" 2>/dev/null || true
+    rm -f "$PORT_FILE" 2>/dev/null || true
     log_msg "MoDL stopped"
     return 0
 }
 
-case "${1:-}" in
-    start)
-        start_app
-        exit $?
-        ;;
-    stop)
-        stop_app
-        exit $?
-        ;;
-    status)
-        if status_app; then
-            exit 0
-        fi
-        exit 3
-        ;;
-    *)
-        echo "Usage: $0 {start|stop|status}" >&2
-        exit 1
-        ;;
-esac
+# 直接执行时处理 start|stop|status；被 source 时只暴露函数（便于本地测试 effective_port）。
+if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
+    case "${1:-}" in
+        start)
+            start_app
+            exit $?
+            ;;
+        stop)
+            stop_app
+            exit $?
+            ;;
+        status)
+            if status_app; then
+                exit 0
+            fi
+            exit 3
+            ;;
+        *)
+            echo "Usage: $0 {start|stop|status}" >&2
+            exit 1
+            ;;
+    esac
+fi

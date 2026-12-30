@@ -1,7 +1,7 @@
 //! Environment-driven configuration (no .env loading; the packaging layer supplies env vars).
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::auth::limiter::LoginLimitConfig;
 use crate::auth::password::Argon2Config;
@@ -12,9 +12,28 @@ pub const DEFAULT_LISTEN: &str = "0.0.0.0:16800";
 pub const DEFAULT_ACCESS_TTL_SECONDS: i64 = 15 * 60;
 pub const DEFAULT_REFRESH_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 
+/// Marker filename under `MODL_DATA_DIR` with the actual bound port (one line, e.g. "16800\n").
+/// Written after a successful bind for the cmd/main readiness probe; it is NOT a config source.
+pub const LISTEN_PORT_MARKER_FILE: &str = "listen_port";
+
+/// Absolute path of the `<data_dir>/listen_port` readiness marker.
+pub fn listen_port_marker_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(LISTEN_PORT_MARKER_FILE)
+}
+
+/// Write the actual bound port to `<data_dir>/listen_port` as `"PORT\n"`. A missing data dir is a
+/// normal `io::Error`; main treats any failure as non-fatal (warn only).
+pub fn write_listen_port_marker(data_dir: &Path, port: u16) -> std::io::Result<PathBuf> {
+    let path = listen_port_marker_path(data_dir);
+    std::fs::write(&path, format!("{port}\n"))?;
+    Ok(path)
+}
+
 #[derive(Debug, Clone)]
 pub struct AppConfig {
-    /// `MODL_LISTEN` — defaults to `0.0.0.0:16800` (fnOS LAN deployment per design §5.5).
+    /// `MODL_LISTEN` — initial/default bind address (default `0.0.0.0:16800`, fnOS LAN deployment
+    /// per design §5.5). It only seeds the first-run default; once a settings row exists, the saved
+    /// `settings.listen_port` wins on startup.
     pub listen: SocketAddr,
     /// `MODL_DATA_DIR` — defaults to `./data` (relative to the process working directory).
     pub data_dir: PathBuf,
@@ -232,5 +251,26 @@ mod tests {
             env_seconds("MODL_TEST_TTL_UNUSED", 900, 1, 1000).unwrap(),
             900
         );
+    }
+
+    #[test]
+    fn listen_port_marker_is_single_line_and_requires_data_dir() {
+        let dir = tempfile::tempdir().expect("temp data dir");
+        let path = write_listen_port_marker(dir.path(), 18443).expect("write marker");
+        assert_eq!(path, listen_port_marker_path(dir.path()));
+        assert_eq!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some(LISTEN_PORT_MARKER_FILE)
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "18443\n");
+
+        // Overwriting replaces the previous port, still exactly one line.
+        write_listen_port_marker(dir.path(), 19001).expect("overwrite marker");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "19001\n");
+
+        // A missing data directory is an error (main treats it as a non-fatal warn).
+        let missing = dir.path().join("no-such-data-dir");
+        let error = write_listen_port_marker(&missing, 16800).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     }
 }

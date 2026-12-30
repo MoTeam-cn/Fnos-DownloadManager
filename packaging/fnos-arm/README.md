@@ -2,7 +2,7 @@
 
 状态（2026-12-30）：**S3c**。`packaging/fnos-arm` 已包含真实的 Linux aarch64 `modl-server`（不再占位）与 Aria2 Next v2.8.6 aarch64；前端快照已刷新为 `web/dist` 的生产构建（`js/app.a86d0b33.js`）。`fnpack 1.3.4 build --nosign` 通过，产出 `packaging/fnos-arm/modl.fpk`。
 
-**未完成 / 不可宣称**：该包**尚未在 Linux 或 fnOS 真机上运行过**（server 二进制只做了大小/SHA-256/ELF/内嵌校验，从未启动；16800 监听、SQLite 迁移、aria2 sidecar、SPA/CSP、授权目录、安装/升级/卸载流程均未实测）。也未签名、仅 arm64。
+**未完成 / 不可宣称**：该包**尚未在 Linux 或 fnOS 真机上运行过**（server 二进制只做了大小/SHA-256/ELF/内嵌校验，从未启动；端口监听（默认 16800 / 设置后的 listen_port）、SQLite 迁移、aria2 sidecar、SPA/CSP、授权目录、安装/升级/卸载流程均未实测）。也未签名、仅 arm64。
 
 字段与生命周期依据：`docs/design-v0.3.md` §3.3 / §8 / §11，以及官方 developer.fnnas.com 文档（Manifest、应用框架、环境变量、应用入口、应用权限、应用资源、用户向导、图标、fnpack）。模板 `E:\Workbench\.local\fnpack-scaffold\modlprobe` 只作结构参考，未复制其代码或文案。
 
@@ -10,7 +10,7 @@
 
 ```text
 packaging/fnos-arm/
-├── manifest                  # 应用元数据（固定端口 16800，arm）
+├── manifest                  # 应用元数据（service_port=16800，arm）
 ├── ICON.PNG / ICON_256.PNG   # 64x64 / 256x256 包图标（MoDL 下载箭头，teal 圆角）
 ├── app/
 │   ├── aria2/aria2-next      # Aria2 Next v2.8.6 官方 linux-aarch64 二进制（sha256 c72d3bc6…）
@@ -36,11 +36,13 @@ packaging/fnos-arm/
 ## manifest / 入口 / 权限 / 资源
 
 - `manifest`：`appname=modl`、`display_name=MoDL`、`version=0.1.0`、`platform=arm`、`source=thirdparty`、`service_port=16800`、`checkport=true`、`desktop_uidir=ui`、`desktop_applaunchname=modl.main`、`micro_app=true`、`ctl_stop=true`、`disable_authorization_path=false`（`desc` 以当前文件为准）。
-- 固定端口 **16800**：没有安装端口向导，也不使用 `${wizard_port}`；`app/ui/config` 的 `port` 也是字面量 `16800`。未声明 `os_min_version`（没有真机实测，不虚报兼容范围）。
+- **端口（Round 7 更新）**：`manifest.service_port` 与 `app/ui/config` 的 `port` 仍固定为 **16800**；没有安装端口向导，也不使用 `${wizard_port}`。server 默认绑定 16800；登录后在「设置 → 网络」保存新的 `listen_port` 并重启应用后，server 优先使用 DB 里保存的端口，绑定成功后把实际端口写到 `<TRIM_PKGVAR>/listen_port`（一行数字）。`cmd/main` 的启动就绪探测读取该 marker（缺失或非法时回退 `TRIM_SERVICE_PORT`）。
+- **改端口后的限制（未真机验证）**：`app/ui/config` 的 iframe `port` 与 `manifest.service_port` 仍写死 16800，所以飞牛桌面图标入口与 fnOS 应用中心/启动前的端口检查可能仍指向/检查 16800；修改端口后请直接访问 `http://<NAS>:<新端口>/`，桌面图标可能打不开。
+- 未声明 `os_min_version`（没有真机实测，不虚报兼容范围）。
 - `app/ui/config`：`modl.main` = `type: iframe`、`protocol: http`、`port: 16800`、`url: /`、`allUsers: false`、`control.accessPerm: readonly`；`icon: images/icon_{0}.png` → `app/ui/images/icon_64.png` / `icon_256.png`。`feature.app` 只设了 `backgroundColor: auto`（跟随 App 主题），其余容器字段用默认值。
 - `config/privilege`：仅 `{"defaults":{"run-as":"package"}}`，不加 root、不加 `join-groups`。
 - `config/resource`：`{}`。v1 不声明 `data-share`，不声明 `api-scope`；下载目录只认 fnOS 授权目录（`TRIM_DATA_ACCESSIBLE_PATHS`），由 `disable_authorization_path=false` 在应用设置里显示授权目录入口。
-- `wizard/install`：两个 `type: tips` 的提示（去应用设置添加授权目录；固定端口 16800 / 首次设置管理员密码）。不含任何字段，不产生向导变量。
+- `wizard/install`：三个 `type: tips` 的提示（去应用设置添加授权目录；默认 16800 / 首次设置管理员密码，可在登录后「设置 → 网络」改端口并重启；改端口后桌面图标/端口检查仍指向 16800，需直接 URL 访问）。不含任何字段，不产生向导变量。
 - 图标：自绘 MoDL 下载箭头（teal 圆角方块 + 白色箭头/托盘），sRGB ICC，超采样后缩小；根目录与 `app/ui/images/` 两套一致；全部小于 1024 KB。
 
 ## 生命周期（`cmd/main`）
@@ -55,8 +57,9 @@ packaging/fnos-arm/
   RUST_LOG=${RUST_LOG:-modl_server=info}
   ```
 
-  PID 写 `${TRIM_PKGVAR}/modl.pid`，stdout/stderr 追写 `${TRIM_PKGVAR}/modl.log`。启动后最多等 30 秒：PID 必须存活，且（Linux 有 procfs 时）`/proc/net/tcp` 里 `16800` 必须进入 `0A` LISTEN 状态；超时会 TERM→KILL 本次拉起的进程并返回 1。**全程不调用 curl/wget，也没有任何 HTTP 健康检查**（`grep -nE 'curl|wget|health' cmd/*` 无命中）。
-- `stop`：读 PID 文件，`kill -TERM`，最多等 20 秒；仍存活则 `kill -KILL`；清理 PID 文件。没有运行时返回 0。数据（DB / token / 下载文件 / aria2 session）都由 server 自己按优雅关闭处理，不由脚本删除。
+  `MODL_LISTEN` 只作为首次启动默认；已保存的 `settings.listen_port` 由 server 优先采用。
+  PID 写 `${TRIM_PKGVAR}/modl.pid`，stdout/stderr 追写 `${TRIM_PKGVAR}/modl.log`。启动前 `cmd/main` 用 `rm -f $TRIM_PKGVAR/listen_port` 清掉上次遗留的 marker；启动后最多等 30 秒：每轮重新读 `effective_port`（`<TRIM_PKGVAR>/listen_port` 内容为 1..65535 的纯数字则采用，否则回退 `$TRIM_SERVICE_PORT`），并探测该端口在 `/proc/net/tcp` 里是否处于 `0A` LISTEN 状态（marker 尚未出现时先探测 16800 / `TRIM_SERVICE_PORT` 等待）。PID 必须存活且实际探测端口进入 LISTEN；超时会 TERM→KILL 本次拉起的进程并返回 1，就绪/超时日志与错误使用实际探测端口。无 procfs 时退化为 PID 存活确认。**全程不调用 curl/wget，也没有任何 HTTP 健康检查**（`grep -nE 'curl|wget|health' cmd/*` 无命中）。
+- `stop`：读 PID 文件，`kill -TERM`，最多等 20 秒；仍存活则 `kill -KILL`；清理 PID 文件与 `listen_port` marker。没有运行时返回 0。数据（DB / token / 下载文件 / aria2 session）都由 server 自己按优雅关闭处理，不由脚本删除。
 - `status`：**只看 PID**。PID 文件缺失/内容非数字/进程不存在 → 清理过期 PID 并 `exit 3`；`kill -0` 成功（且 `/proc/$pid/stat` 非僵尸）→ `exit 0`。没有任何 HTTP 请求。
 - `install_init`：只 `mkdir -p $TRIM_PKGVAR`，可重复执行。`install_callback`：不写用户数据，只对 `aria2-next` / `modl-server` 做一次 `chmod 0755` 兜底（见「Windows 构建与 mode」）。`upgrade_*`、`config_*`、`uninstall_*`：无操作 `exit 0`；升级迁移由 server 启动时执行；卸载**不删除**任何用户数据。
 - `cmd/main` 对缺少环境变量有本地干跑兜底（`$SCRIPT_DIR/../target`、`../var`）；fnOS 运行时以 `TRIM_APPDEST` / `TRIM_PKGVAR` / `TRIM_SERVICE_PORT` 为准。
@@ -102,7 +105,7 @@ packaging/fnos-arm/
 
 ## 缺口 / 待办
 
-- **没有在 Linux / fnOS 上运行验证**（最重要）：`server/modl-server` 从未启动过；`cmd/main` 的 LISTEN 就绪分支、真实 server + aria2 sidecar 的启动/停止、SQLite 迁移、SPA/CSP 与 16800 访问、授权目录、卸载数据保留、升级流程、glibc 兼容性均未实测。本 README 的所有「通过」只指 Windows 上的静态/打包/假 server 校验。
+- **没有在 Linux / fnOS 上运行验证**（最重要）：`server/modl-server` 从未启动过；`cmd/main` 的 LISTEN 就绪分支、真实 server + aria2 sidecar 的启动/停止、SQLite 迁移、SPA/CSP 与端口访问（默认 16800 / 设置后的 listen_port）、授权目录、卸载数据保留、升级流程、glibc 兼容性均未实测。本 README 的所有「通过」只指 Windows 上的静态/打包/假 server 校验。
 - **Windows 构建丢可执行位**：fnpack Windows 输出 tar 一律 0666，本次用 `packaging/tools/normalize_fpk_modes.py` 后处理修成 0755/0644 并重算 manifest checksum（详见上节）。git index 中 `cmd/*`、`app/aria2/aria2-next`、`app/server/modl-server` 应为 100755（本次已 `git add --chmod=+x`）。在 Windows 重新打包后需重跑归一化；Linux/CI 构建更稳。
 - **未签名**：`--nosign` 产物只供本地调试，不能上架；签名需要开发者证书。
 - **仅 arm64**：本包只含 aarch64 二进制；x86_64 包见 `packaging/fnos/`（`platform=x86`），两个架构包不可混用。
