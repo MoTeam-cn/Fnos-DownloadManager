@@ -437,8 +437,8 @@ Final combined run after the pre-migration backup merge + task-scale test + RPC-
 test and 1 max_concurrent default/range/clamp unit test) + **19 auth_flow** + **10 auto_migrate** +
 **3 db_backup** + **1 listen_port** + **1 max_concurrent** + **2 rpc_settings_persist** + **7 s1_flow** +
 **6 static_spa** + **1 task_scale** = **104 passed, 0 failed**;
-`cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` are clean. A 64-check real-aria2 e2e
-(including 12 single-port SPA checks) also passed; see the final section below for details.
+`cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` are clean. A **64-check real-aria2 e2e**
+(including 12 single-port SPA checks) passes against **aria2-next 3.1.5** and still passes with aria2 1.37; see the final section below for details.
 Tests use an injected `ManualClock` (expiry boundaries are exact; fake aria2 serves S1 integration tests
 without real subprocesses).
 
@@ -484,7 +484,7 @@ dir: setup → login → me → system → refresh → replay revoke → passwor
 | `TRIM_DATA_ACCESSIBLE_PATHS` | fnOS authorized roots. Colon-separated; Windows drive colons are preserved; `;` is accepted on Windows. Only these roots may be written. |
 | `MODL_WEB_DIR` | Static SPA build dir (`index.html` + assets). Defaults to `../web/dist` or `web/dist` when present. Unset or no `index.html` → API-only behaviour. |
 | `MODL_FRAME_ANCESTORS` | Optional override for the CSP `frame-ancestors` source list on static responses (default: `'self'` + `http(s)://<request Host hostname>:*`, any port, for fnOS iframe embedding). |
-| `MODL_DATA_DIR` | Also holds `aria2.conf` (runtime, 0600 on Unix), `aria2.session`, and `aria2-state/` (0700; aria2-next resume/stream-recovery state). |
+| `MODL_DATA_DIR` | Also holds `aria2.conf` (runtime, 0600 on Unix), `aria2.session`, and `aria2-state/` (0700; aria2-next 3.x resume/stream-recovery state). |
 
 ### Engine sidecar (`src/engine/`)
 
@@ -495,10 +495,14 @@ dir: setup → login → me → system → refresh → replay revoke → passwor
   allowed range 1–5; legacy stored values >5 clamp to 5 on load), `max-overall-download-limit`,
   `split`, `max-connection-per-server`, `dir`, plus `max-download-result=1000`,
   `auto-file-renaming=false`, `max-tries=0`, `retry-wait=10`, `max-file-not-found=10`.
-  Aria2 Next 2.8.x keeps resume and stream-recovery state under `state-dir`, not `.aria2` files
+  Aria2 Next 3.x keeps resume and stream-recovery state under `state-dir`, not `.aria2` files
   next to the payload; without it the default falls under `$HOME` (often unset/read-only for the
   fnOS app user), causing file I/O error 17 `Unable to remove stream recovery state`. Keeping
   `aria2-state/` inside `MODL_DATA_DIR` makes it app-user owned and persistent across restarts.
+- **Round 12（commit 536ac5b）**：内置 aria2-next 升级到 **3.1.5**（x86_64 19,248,656 B sha
+  `628dc97a…64f119`；aarch64 18,295,512 B sha `726910b2…779416`，均与上游 checksum 对应行一致；
+  GLIBC 符号最高 2.35，静态检查）。3.x 对 HTTP 429/503 自动降速/退避；Round-11 的 503 重试配置
+  （`max-tries=0`、`retry-wait=10`、`max-file-not-found=10`）保留，`state-dir` 仍固定在 `MODL_DATA_DIR/aria2-state`。
 - 503 retry profile (Round-11 root-cause fix for `HTTP 503` / aria2 error 29): `max-tries=0` removes
   aria2-next's default 5-attempt cap, `retry-wait=10` retries every 10s, and `max-file-not-found=10`
   keeps missing-file (404) retries bounded — matching Motrix's `aria2.conf`. `connect-timeout`/`timeout`
@@ -708,9 +712,10 @@ Final run after the auto-migration + static SPA + backup merge + task-scale test
 1 RPC-settings mapping unit test, 1 listen_port marker unit test and 1 max_concurrent default/range/clamp unit
 test), **19 auth_flow**, **10 auto_migrate**, **3 db_backup**, **1 listen_port**, **1 max_concurrent**,
 **2 rpc_settings_persist**, **7 s1_flow**, **6 static_spa**, **1 task_scale** — **104 passed, 0 failed**.
-`cargo fmt --all -- --check` clean; `cargo clippy --all-targets -- -D warnings` clean. Lead also ran a
-49-check real-aria2 e2e against the S1 build (engine 1.37.0, settings live, tokens, RPC scope/dir,
-add/pause/unpause/remove, snapshot, SSE, CORS) — all passed.
+`cargo fmt --all -- --check` clean; `cargo clippy --all-targets -- -D warnings` clean. The real-aria2 e2e later
+grew to 64 checks (single-port SPA/CSP, setup/login, engine, settings, tokens, RPC scope/dir,
+add/pause/unpause/remove, snapshot, SSE, CORS): **64/64 pass** with aria2-next 3.1.5 (Round 12) and
+still 64/64 with aria2 1.37.0.
 
 ## Gaps / next slices
 

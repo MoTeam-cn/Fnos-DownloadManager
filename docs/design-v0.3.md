@@ -4,7 +4,7 @@
 - 日期：2026-12-30
 - 工作名：**MoDL**（Mo Downloader，名字可改）
 - 参考：Motrix FNOS（RockerHX/motrix-fnos @ 2e45e83，v2.0.8）。只读参考；该仓库**没有 LICENSE**，不复制它的代码、文案和界面。
-- 引擎：Aria2 Next 2.8.6（GPL-2.0）
+- 引擎：Aria2 Next 3.1.5（GPL-2.0）
 - 前端：Vue 3 + TypeScript + Vuetify 3 + webpack 5
 - 后端：Rust（Axum + Tokio + SQLite）
 - 修订：v0.2（2026-12-30）按 fnOS 官方开发文档补正：目录只认官方授权目录；删除未鉴权探活接口；补充 WebUI 与飞牛 Web 面板两种打开方式。
@@ -22,7 +22,7 @@
 | 入口 | ① 直接 WebUI：`http://<NAS>:16800/`；② fnOS Web 桌面应用图标 → `type: iframe` 在 fnOS 面板内加载同一个 SPA |
 | 前端 | Vue 3 + TypeScript + **Vuetify 3** + **webpack 5** + Pinia + Vue Router |
 | 后端 | **Rust**（Axum / Tokio / SQLx-SQLite）；不是必须，但推荐 |
-| 引擎 | Aria2 Next 2.8.6 作 sidecar，只监听 127.0.0.1 随机端口，外部完全不可见 |
+| 引擎 | Aria2 Next 3.1.5 作 sidecar，只监听 127.0.0.1 随机端口，外部完全不可见 |
 | 端口 | **一个**对外端口（默认 16800），同时挂 Web UI、`/api`、`/api/events`、`/jsonrpc` |
 | RPC 权限 | aria2 JSON-RPC 兼容；**同一端口，不同 token 不同权限**（scope + 目录白名单） |
 | 管理端登录 | **零 Cookie**：access JWT（HS256，15 分钟）+ 可轮换 refresh token（30 天）；`Authorization: Bearer` |
@@ -88,7 +88,7 @@ Motrix FNOS 的毛病已经被验证清楚了：
                    │ 127.0.0.1:随机端口 + 随机 secret
                    ▼
    ┌──────────────────────────────────────────────┐
-   │  Aria2 Next 2.8.6 sidecar（真正的下载引擎）    │
+   │  Aria2 Next 3.1.5 sidecar（真正的下载引擎）    │
    └──────────────────────────────────────────────┘
 ~~~
 
@@ -178,10 +178,11 @@ Motrix FNOS 的毛病已经被验证清楚了：
 
 不引入 Electron/Tauri：我们是 Web 应用；浏览器就是 UI。也不引入 Node 后端：FPK 里只带静态资源与 Rust 二进制。
 
-### 4.3 引擎：Aria2 Next 2.8.6
+### 4.3 引擎：Aria2 Next 3.1.5
 
-- 直接用上游 Aria2 Next 2.8.6 的 Linux x86_64 / aarch64 二进制，随 FPK 分发；校验 sha256。它是 GPL-2.0：关于页和发布包附 `COPYING` 与源码链接，发布时保留 GPL 合规。
-- 启动参数（内部）：`--enable-rpc=true`、`--rpc-listen-all=false`、`--rpc-listen-port=<随机空闲端口>`、`--rpc-secret=<每次启动随机>`、`--save-session=<data>/aria2.session`、`--input-file=<data>/aria2.session`、`--save-session-interval=30`、`--state-dir=<data>/aria2-state`（必须位于 MODL_DATA_DIR 且目录 0700，避免 aria2-next 2.8.x 默认落到不可写的 HOME 导致 error 17）、`--continue=true`、`--max-concurrent-downloads=<设置，默认 2、范围 1–5>`、`--max-download-result=1000`、`--max-tries=0`、`--retry-wait=10`、`--max-file-not-found=10`（对齐 Motrix 的 503 重试：503 每 10s 无限重试，404 最多 10 次；避免 aria2-next 默认 max-tries=5 连续 503 快速失败 error 29）。
+- 直接用上游 Aria2 Next 3.1.5 的 Linux x86_64 / aarch64 二进制，随 FPK 分发；校验 sha256。它是 GPL-2.0：关于页和发布包附 `COPYING` 与源码链接，发布时保留 GPL 合规。
+- Round 12（commit 536ac5b）：内置 Aria2 Next 升级到 3.1.5 官方预编译二进制（x86_64 / aarch64；与上游 checksum 对应行一致）；3.x 对 HTTP 429/503 会自动降速/退避，而不是直接失败；GLIBC 符号最高 2.35（静态检查，真机未验证）。
+- 启动参数（内部）：`--enable-rpc=true`、`--rpc-listen-all=false`、`--rpc-listen-port=<随机空闲端口>`、`--rpc-secret=<每次启动随机>`、`--save-session=<data>/aria2.session`、`--input-file=<data>/aria2.session`、`--save-session-interval=30`、`--state-dir=<data>/aria2-state`（必须位于 MODL_DATA_DIR 且目录 0700，避免 aria2-next 3.x 默认落到不可写的 HOME 导致 error 17）、`--continue=true`、`--max-concurrent-downloads=<设置，默认 2、范围 1–5>`、`--max-download-result=1000`、`--max-tries=0`、`--retry-wait=10`、`--max-file-not-found=10`（对齐 Motrix 的 503 重试：503 每 10s 无限重试，404 最多 10 次；避免 aria2-next 默认 max-tries=5 连续 503 快速失败 error 29）。
 - secret 不放进命令行（`ps` 可见）——写进私有 data 目录、权限 0600 的运行时配置文件。
 - 生命周期：start → 轮询 `getVersion` 就绪 → ready；stop 时先 `aria2.saveSession` 再 `aria2.shutdown`，超时后 kill；崩溃时指数退避重启，UI 顶部提示“引擎异常，正在重启（第 N 次）”。
 - 引擎的完整 RPC 只给 modl-server 用；UI 和 PikPakWeb 永远只对 16800 说话。
@@ -543,7 +544,7 @@ task_meta(gid TEXT PRIMARY KEY, added_at TEXT NOT NULL, source TEXT, options_jso
 - 无开发者账号前：先产出**未签名 FPK** 在 fnOS 的“允许第三方应用”模式里真机验证；账号下来后用 fnpack 官方签名，再走发布。
 - 构建：GitHub Actions 矩阵 x86_64 + aarch64（Rust 交叉/原生 ARM runner、webpack build、打包 = fpk、校验 sha256），产物挂在 release；本地可 `cargo run` + `webpack serve` 迭代前端，不需要整个 FPK 才能看效果。
 - 可选（S2+）：接入应用内授权选择——`config/resource` 声明 `api-scope: ["trim.file.sharedAccess"]`，后端用 `TRIM_API_TOKEN` 调 `trim.file.getSharedAccessibleFolders` 刷新；前端在微应用环境用 `@trimjs/web-app` 的 `pickSharedFile`。官方要求 JS SDK 必须 `micro_app=true`。v1 先用手动授权目录，不阻塞。
-- 依赖：Aria2 Next 2.8.6 的 glibc 要求需在目标 fnOS 上实测（我们放 v2.8.6，和已验证组合一致；以后可升 3.x）。
+- 依赖：Aria2 Next 3.1.5 的 GLIBC 符号最高 2.35（静态检查已确认；fnOS 真机仍待实测）。Round 12 已按用户要求把内置引擎从 2.8.x 升级到 3.1.5：3.x 对 HTTP 429/503 自动降速/退避；`state-dir` 仍须位于 `MODL_DATA_DIR`（目录 0700），用于恢复/流恢复状态；Motrix 对齐的 503 重试配置（`max-tries=0`、`retry-wait=10`、`max-file-not-found=10`）保留。
 
 ---
 
