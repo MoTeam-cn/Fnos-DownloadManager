@@ -18,6 +18,8 @@ pub enum StartupError {
     Database(#[from] sqlx::Error),
     #[error("database migration error: {0}")]
     Migration(#[from] crate::schema::SchemaError),
+    #[error("pre-migration database backup failed: {0}")]
+    Backup(String),
 }
 
 const WWW_AUTH_INVALID: &str =

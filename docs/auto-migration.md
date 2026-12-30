@@ -186,9 +186,12 @@ pub struct ApiToken {
 
 ## 7. 启动接线
 
-- `src/db.rs::connect_and_migrate`：建父目录 → 打开 pool（WAL、NORMAL、`foreign_keys=ON`、busy_timeout 5s、
-  最多 8 连接）→ `schema::auto_migrate(&pool, models::all()).await?` → 记录 report（0 变更时记一条 info）。
-- `src/error.rs::StartupError::Migration` 现在包裹 `crate::schema::SchemaError`（不再引用 `sqlx::migrate`）。
+- `src/db.rs::connect_and_migrate`：记下 DB 文件此前是否存在 → 建父目录 → 打开 pool（WAL、NORMAL、
+  `foreign_keys=ON`、busy_timeout 5s、最多 8 连接）→ **若 DB 已存在，先 `VACUUM INTO` 备份**（失败即中止启动，
+  不跑迁移）→ `schema::auto_migrate(&pool, models::all()).await?` → 记录 report（0 变更时记一条 info）→
+  迁移成功后按同前缀清理旧备份（保留最新 5 份；清理失败只 warn）。
+- `src/error.rs::StartupError::Migration` 现在包裹 `crate::schema::SchemaError`（不再引用 `sqlx::migrate`）；
+  新增 `StartupError::Backup(String)` 表示迁移前备份失败（startup 直接失败，迁移不会执行）。
 - `src/lib.rs` 增加 `pub mod models; pub mod schema;` 和 `extern crate self as modl_server;`
   （让 crate 内 `#[derive(Model)]` 的展开能引用 `::modl_server::schema`）。
 - `Cargo.toml`：新增 path 依赖 `modl-macro = { path = "modl-macro" }`；移除 sqlx 的 `migrate` feature。
@@ -213,11 +216,52 @@ pub struct ApiToken {
 9. `missing_not_null_column_without_default_is_a_clear_error`：非空表加 NOT NULL 无默认列报 `MissingDefault`
    且不改库，空表则走 rebuild。
 
-## 9. 已知限制
+## 9. 迁移前自动备份（`VACUUM INTO`）
+
+数据安全要求：**升级前必须自动备份 DB 文件**。实现在 `server/src/db.rs`，`auto_migrate` 之前完成。
+
+- **何时备份**：`connect_and_migrate` 在连接前检查 `db_path.exists()`。文件已存在（旧库/已有数据）→ 备份；
+  文件不存在（全新库）→ 不备份，直接建表。即使 schema 无变化，已有库的每次启动都会留一份快照。
+- **怎么备份**：在已打开的 pool 上执行 `VACUUM INTO ?`（路径作为绑定参数，不拼 SQL，无引号/注入问题）。
+  `VACUUM INTO` 在 WAL 模式下读取一个一致性快照（包含已提交但还在 `-wal` 里的数据）并写出独立数据库，
+  不会只拷主文件漏 WAL，也不需要停写；输出文件是普通可读的 SQLite 库（`PRAGMA integrity_check` = ok）。
+- **命名**：与 DB 同目录，`<db 文件名>.bak-<unix-ms>`，如 `modl.db.bak-1767090000000`。`VACUUM INTO` 的
+  目标不能已存在，因此分配名字时会从当前 unix-ms 起遇到已存在名字就 +1ms（`next_free_backup_path`），
+  同毫秒连续启动也不会撞名；`VACUUM INTO` 返回“已存在”时最多重试 8 次。
+- **保留策略**：同目录、同前缀（`<db 文件名>.bak-`）最多保留最近 5 份（`db::BACKUP_RETENTION = 5`）。
+  清理发生在 `auto_migrate` 成功之后；按文件名（固定宽度 unix-ms）排序删最旧的。清理的读目录/删除失败只
+  `tracing::warn!`，不影响启动成功。
+- **失败语义**：备份创建失败（目录不可写、`VACUUM INTO` 报错、分配不到名字）→ 返回
+  `StartupError::Backup("VACUUM INTO `...` failed for database `...`: ...")`，`connect_and_migrate` 关闭 pool
+  并返回 Err，`auto_migrate` **不会执行**，不会出现“没备份就迁移”。
+- **实现入口**：`connect_and_migrate(db_path)` → `connect_and_migrate_with_backup_dir(db_path, backup_dir)`；
+  后者是私有的，测试可注入一个不存在的 `backup_dir` 强制备份失败而不动文件系统 ACL。
+- **不做**：不压缩、不异地/云备份、不备份 `-wal`/`-shm`（`VACUUM INTO` 已含其内容）；备份文件不会被自动
+  升级或删除（除 5 份保留策略）。
+
+### 备份测试
+
+- `server/tests/db_backup.rs`（3 个 integration test）：
+  1. `fresh_database_has_no_backup_and_existing_database_gets_a_wal_consistent_snapshot`：新库无备份；
+     已有库第二次 `connect_and_migrate` 生成 1 份 `modl.db.bak-<ms>`，`PRAGMA integrity_check=ok`，
+     且在第一个 pool 仍打开（数据可能在 WAL）时写入的行也在备份里；
+  2. `retention_keeps_the_latest_five_backups`：连续 1+6 次启动，第 6 次后只剩 5 份；最新一份是新生成的，
+     最旧一份被删；剩余 5 份内容依次是 v1..v5（gen6 备份在写 v6 前拍下 v5），live DB 是 v6；
+  3. `legacy_database_backup_is_taken_before_migration_and_stays_readable`：构造只有 `settings` + 旧 `admins`
+     （无 `auth_version`）的旧库 → 启动后备份仍是迁移前 schema（无 S1 表、旧 `admins` 列、旧行在、
+     `integrity_check=ok`），live 库已迁移（7 表、旧 admin 回填 `auth_version=1`、旧数据保留）；
+     备份在迁移后仍存在可读；再启动一次会多一份“已迁移”快照；
+- `src/db.rs` 单元测试（2 个）：
+  `backup_failure_aborts_startup_before_migration`（注入不存在的备份目录 → `StartupError::Backup`，
+  只有旧 `settings` 表、无迁移痕迹、无备份文件）；`backup_names_avoid_same_millisecond_collisions`
+  （同一 unix-ms 下已存在 `...bak-1000` → 依次选到 `...bak-1001`、`...bak-1002`）。
+
+## 10. 已知限制
 
 - 一次启动的迁移不是全局单事务（每个 rebuild 各自事务；CREATE/ADD COLUMN 逐条执行）。中途失败可能留下已完成的
   前几步——重跑幂等，再跑一次会继续补齐。
 - rebuild 对未知列只重建 type / NOT NULL / DEFAULT，不重建未知列上的 UNIQUE/CHECK（当前 schema 不含这种列）。
 - DEFAULT 表达式原样拼接，模型属性是编译期常量（非用户输入），不存在注入面。
 - 删除列/删表不是 AutoMigrate 的职责（GORM 也不删）；如需清理请手工处理。
-- 无自动备份；rebuild 是事务内的 temp→copy→rename，失败回滚保留原表。
+- 备份是整库全量快照（大小≈DB 体积），不压缩、不异地存放；每次已有库启动都会新增一份（最多 5 份）。
+- rebuild 是事务内的 temp→copy→rename，失败回滚保留原表。

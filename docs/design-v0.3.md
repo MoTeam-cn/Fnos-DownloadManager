@@ -523,7 +523,7 @@ task_meta(gid TEXT PRIMARY KEY, added_at TEXT NOT NULL, source TEXT, options_jso
 ~~~
 
 - `settings` 里存 JSON：默认目录、root 列表、并发、限速、端口、主题、allowed_origins 等。
-- 迁移：GORM AutoMigrate 风格的声明式模型迁移（`server/src/models.rs` 声明 schema，启动时 `schema::auto_migrate` 按现状自动对齐；2026-12-30 决定，取代 SQLx migrations / 手写 SQL；见 [auto-migration.md](auto-migration.md)）。升级前仍应自动备份 DB 文件（待做）。
+- 迁移：GORM AutoMigrate 风格的声明式模型迁移（`server/src/models.rs` 声明 schema，启动时 `schema::auto_migrate` 按现状自动对齐；2026-12-30 决定，取代 SQLx migrations / 手写 SQL；见 [auto-migration.md](auto-migration.md)）。升级前自动备份 DB 文件已实现：`VACUUM INTO` 一致性快照、同目录保留最新 5 份、备份失败则中止启动且不迁移（见 auto-migration.md §9）。
 - 哈希：refresh token、RPC token 都是高熵随机串，用 SHA-256 足够（存哈希、比较常量时间）；只有管理员密码用 Argon2id。
 - access JWT 的 HS256 签名密钥 = 32 字节 CSPRNG，首次安装生成，存应用私有数据（不入库日志）；`auth_sessions` 是一次登录会话，`refresh_tokens` 只存 refresh 哈希。
 - task_meta 只做“我们知道的额外信息”（添加时间/来源）；任务是否存在与状态以 aria2 为准。

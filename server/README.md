@@ -375,7 +375,7 @@ second run is a no-op. Design + GORM references: `docs/auto-migration.md`. SQLit
 | `auth_sessions` | `sid TEXT PRIMARY KEY, created_at, expires_at, revoked_at, last_used_at, ip` |
 | `refresh_tokens` | `id TEXT PRIMARY KEY, sid TEXT NOT NULL REFERENCES auth_sessions(sid) ON DELETE CASCADE, token_hash BLOB NOT NULL UNIQUE, created_at, expires_at, used_at, replaced_by` |
 
-S1 adds `api_tokens` (token_hash BLOB UNIQUE, scopes, allowed_dirs, expires_at, last_used_at, last_used_ip, created_at, revoked_at), `audit_log` (id AUTOINCREMENT, at, kind, token_id, token_name, ip, method, outcome, note) and `task_meta` (gid, added_at, source, options_json); all seven tables are declared as models in `src/models.rs`. Schema reconciliation runs automatically at startup; there is no automatic DB backup before a rebuild yet.
+S1 adds `api_tokens` (token_hash BLOB UNIQUE, scopes, allowed_dirs, expires_at, last_used_at, last_used_ip, created_at, revoked_at), `audit_log` (id AUTOINCREMENT, at, kind, token_id, token_name, ip, method, outcome, note) and `task_meta` (gid, added_at, source, options_json); all seven tables are declared as models in `src/models.rs`. Schema reconciliation runs automatically at startup. **Before an existing database is migrated, `db::connect_and_migrate` takes a consistent `VACUUM INTO` snapshot next to it (`<db-file>.bak-<unix-ms>`, WAL content included), keeps the latest 5 and prunes older ones after a successful migration; a failed backup aborts startup before any schema change.** New databases get no backup on first start. See `docs/auto-migration.md` §9.
 
 ## Source layout
 
@@ -391,7 +391,7 @@ server/
     clock.rs                Clock trait, SystemClock, ManualClock, RFC 3339 helpers
     error.rs                StartupError + unified AppError -> JSON envelope
     extract.rs              ApiJson (unified rejections, 64 KiB cap), ClientIp (ConnectInfo)
-    db.rs                   SQLite pool + declarative auto_migrate at startup
+    db.rs                   SQLite pool + VACUUM INTO pre-migration backup + declarative auto_migrate
     models.rs               declarative table models (single source of truth for the schema)
     schema/
       mod.rs                ModelDef/ColumnDef/IndexDef, MigrationReport, SchemaError
@@ -411,6 +411,7 @@ server/
     common/mod.rs           isolated TestApp (temp DB, manual clock, oneshot requests)
     auth_flow.rs            19 end-to-end API tests
     auto_migrate.rs         10 declarative schema auto-migration tests
+    db_backup.rs            3 pre-migration VACUUM INTO backup tests (snapshot, WAL, retention 5)
 ```
 
 ## Tests
@@ -422,8 +423,9 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Final combined run after the static SPA merge (lead, 2026-12-30): **48 unit** (incl. 5 SPA unit tests) +
-**19 auth_flow** + **10 auto_migrate** + **7 s1_flow** + **6 static_spa** = **90 passed, 0 failed**;
+Final combined run after the pre-migration backup merge (lead, 2026-12-30): **50 unit** (incl. 5 SPA unit
+tests and 2 backup unit tests) + **19 auth_flow** + **10 auto_migrate** + **3 db_backup** + **7 s1_flow**
++ **6 static_spa** = **95 passed, 0 failed**;
 `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` are clean. A 64-check real-aria2 e2e
 (including 12 single-port SPA checks) also passed; see the final section below for details.
 Tests use an injected `ManualClock` (expiry boundaries are exact; fake aria2 serves S1 integration tests
@@ -628,9 +630,16 @@ removed. Handlers use parameterized DML only, never DDL.
   `/api%2fnope`); traversal/double-encoding/backslash/NUL/symlink escape; API-only fallback when
   web_dir/index.html is absent; real `web/dist` smoke.
 
-Final run after the auto-migration + static SPA merge (rustc 1.94.1, Windows): **48 unit tests**
-(paths/settings/tokens/tasks/engine/config/auth/clock/router/state incl. 5 SPA unit tests),
-**19 auth_flow**, **10 auto_migrate**, **7 s1_flow**, **6 static_spa** — **90 passed, 0 failed**.
+- `tests/db_backup.rs` (3 tests) + `src/db.rs` unit tests (2): new DB creates no backup; an existing DB
+  gets one consistent `VACUUM INTO` snapshot incl. WAL-resident rows (`integrity_check=ok`); retention keeps
+  the latest 5 (oldest pruned, newest present with the right data); a legacy DB's pre-migration snapshot
+  still has the old schema/data after auto_migrate; a failed backup returns `StartupError::Backup` and
+  aborts before any migration; same-ms backup names bump to the next free timestamp.
+
+Final run after the auto-migration + static SPA + backup merge (rustc 1.94.1, Windows): **50 unit tests**
+(paths/settings/tokens/tasks/engine/config/auth/clock/router/state incl. 5 SPA unit tests and 2 backup
+unit tests), **19 auth_flow**, **10 auto_migrate**, **3 db_backup**, **7 s1_flow**, **6 static_spa** —
+**95 passed, 0 failed**.
 `cargo fmt --all -- --check` clean; `cargo clippy --all-targets -- -D warnings` clean. Lead also ran a
 49-check real-aria2 e2e against the S1 build (engine 1.37.0, settings live, tokens, RPC scope/dir,
 add/pause/unpause/remove, snapshot, SSE, CORS) — all passed.
@@ -647,7 +656,7 @@ add/pause/unpause/remove, snapshot, SSE, CORS) — all passed.
   `audit_log` (only latest 100 are returned) or `task_meta` for tasks removed outside MoDL.
 - Single admin only; no username/e-mail/multi-user; no password reset API; sliding 30-day sessions and
   in-memory per-IP login backoff (not shared across instances; `X-Forwarded-For` ignored).
-- No auth-check cache (one SQLite read per protected request); no automatic DB backup before auto-migration.
+- No auth-check cache (one SQLite read per protected request). Pre-migration SQLite backups are automatic (`VACUUM INTO`, latest 5 per DB in the same directory); they are local-only, uncompressed full snapshots (≈DB size) and are not uploaded anywhere.
 - No `/api/auth/refresh` rate limit; no account lockout beyond per-IP backoff.
 
 Design references: `docs/design-v0.3.md` §5.2–5.5, §6.9–6.10, §7.2–7.5; `docs/auto-migration.md`.

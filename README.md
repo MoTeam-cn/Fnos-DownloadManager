@@ -44,8 +44,9 @@ cargo test
 ## 已验证（2026-12-30）
 
 - `web`: `npm run typecheck` 通过，`npm run build` 通过（仅 1 条 CSS order warning）；dev server `/downloads` 可访问；production bundle 默认 `http`。
-- `server`: `cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 通过（48 unit + 19 auth_flow + 10 auto_migrate + 7 s1_flow + 6 static_spa = **90**）；真实 Windows aria2 1.37 的 **64 项** e2e 全过（含 12 项单端口 SPA/CSP/Cache/fallback 检查；setup/login、engine、settings→getGlobalOption、token 生命周期、RPC scope/dir 越权、addUri、pause/unpause/remove、snapshot、SSE、CORS）。
+- `server`: `cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 通过（50 unit + 19 auth_flow + 10 auto_migrate + 3 db_backup + 7 s1_flow + 6 static_spa = **95**）；真实 Windows aria2 1.37 的 **64 项** e2e 全过（含 12 项单端口 SPA/CSP/Cache/fallback 检查；setup/login、engine、settings→getGlobalOption、token 生命周期、RPC scope/dir 越权、addUri、pause/unpause/remove、snapshot、SSE、CORS）。
 - 自动迁移：10 项测试覆盖空库建表/幂等、旧 0001+0002 schema 零变更接管、缺列/索引、NOT NULL 回填、可空/类型/FK 变化 rebuild 保数据；旧 DB 用真实 server 启动复验（0 changes，登录/设置/token 仍在）。`server/migrations/*.sql` 与 `sqlx::migrate!` 已删除。
+- 迁移前自动备份：已有库启动时先 `VACUUM INTO` 生成 WAL 一致快照（同目录 `modl.db.bak-<unix-ms>`，保留最新 5 份）；备份失败中止启动、不执行迁移。新增 5 项测试；**升级前不再裸迁移**。
 - FPK S3c（未签名，双架构，`fnpack 1.3.4 build --nosign`）：
   - x86_64 [packaging/fnos/modl.fpk](packaging/fnos/modl.fpk)：12,541,096 B，SHA-256 `5ff08fea…c7fc00ad`；内含 x86_64 `modl-server`（9,196,712 B，`a56322a3…8f12b0`）与 Aria2 Next 2.8.6（`51a053d0…9020c`）。
   - aarch64 [packaging/fnos-arm/modl.fpk](packaging/fnos-arm/modl.fpk)：12,611,237 B，SHA-256 `092692d2…517b7b26`；内含 aarch64 `modl-server`（8,493,472 B，`a4312b73…7477af`）与 Aria2 Next 2.8.6（`c72d3bc6…e9694ad`）。
