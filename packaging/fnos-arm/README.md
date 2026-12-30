@@ -17,7 +17,7 @@ packaging/fnos-arm/
 │   ├── aria2/README.md       # 版本 / 来源 / sha256 / 许可证说明
 │   ├── aria2/COPYING         # Aria2 Next GPL-2.0 许可证文本
 │   ├── LICENSE               # MoDL GPL-2.0-only 许可证文本（同仓库根 LICENSE）
-│   ├── server/modl-server    # S3c：真实 Linux aarch64 release 后端（8,636,360 B，sha256 6753c656…）
+│   ├── server/modl-server    # S3c：真实 Linux aarch64 release 后端（8,642,136 B，sha256 9e3eab62…）
 │   ├── server/README.md      # 后端构建信息 / 验证边界
 │   ├── ui/config             # modl.main iframe 入口
 │   ├── ui/images/icon_{64,256}.png
@@ -91,9 +91,9 @@ packaging/fnos-arm/
    copy /Y modl-fixed.fpk E:\Code\MoTeam-cn\MoDL\packaging\fnos-arm\modl.fpk
    ```
 
-   fnpack 原始输出（未归一化）：13,271,718 字节，SHA-256 `b6fb31962bcd6628c8e42badadfce59e04733d98c751164c0eb0ddc484f107b7`（每次打包时间戳不同，hash 会变）。归一化后的最终产物见下一条。
-4. 最终 `packaging/fnos-arm/modl.fpk`：**12,674,629 字节**，SHA-256 `ee78afed872f117aff270a1b007d7719099e63d2801718f81f178d092a495b27`。解包核对：外层 19 项（16 文件 + 3 目录，含 9 个 cmd 均为 755）；`app.tgz` 40 项（32 文件 + 8 目录，含 `server/modl-server` 与 `aria2/aria2-next` 均 755、`web/` 21 文件、`ui/`、`config`、`server/README.md`、`LICENSE`、`aria2/COPYING`）；`manifest.checksum == md5(app.tgz)`；`app.tgz` 内所有文件与源文件逐字节一致（sha256 比对 0 差异）。
-5. **`server/modl-server`**：8,636,360 字节，SHA-256 `6753c65632f0a60aae312597f16e7a48c04b6e4d17959a5f01961457bf9e3e39`；ELF64 little-endian aarch64（e_machine=183，`7f 45 4c 46 02 01 01 03 … b7 00`）；外层 `app.tgz` 内 `server/modl-server` 的 size/sha 与源二进制及任务给定值一致。构建信息见 `app/server/README.md`（cargo-zigbuild 0.25.1 + Zig 0.15.2，rustc 1.94.1，`aarch64-unknown-linux-gnu`，含静态 SPA/CSP）。
+   fnpack 原始输出（未归一化）：13,272,388 字节，SHA-256 `3a409dc090e4f94f1f208c331a7bef5095dfa110fabdec25863a35bca217d681`（每次打包时间戳不同，hash 会变）。归一化后的最终产物见下一条。
+4. 最终 `packaging/fnos-arm/modl.fpk`：**12,677,059 字节**，SHA-256 `8810aacc31ff860923bf5f4431d8d3446b02c712f5feafa6892544dd14f32df2`。解包核对：外层 19 项（16 文件 + 3 目录，含 9 个 cmd 均为 755）；`app.tgz` 40 项（32 文件 + 8 目录，含 `server/modl-server` 与 `aria2/aria2-next` 均 755、`web/` 21 文件、`ui/`、`config`、`server/README.md`、`LICENSE`、`aria2/COPYING`）；`manifest.checksum == md5(app.tgz)`；`app.tgz` 内所有文件与源文件逐字节一致（sha256 比对 0 差异）。
+5. **`server/modl-server`**：8,642,136 字节，SHA-256 `9e3eab62d3ff63fab081bcb8e7ad64fd9738fff33329cf4ec696110a6306f75d`；ELF64 little-endian aarch64（e_machine=183，`7f 45 4c 46 02 01 01 03 … b7 00`）；外层 `app.tgz` 内 `server/modl-server` 的 size/sha 与源二进制及任务给定值一致。构建信息见 `app/server/README.md`（cargo-zigbuild 0.25.1 + Zig 0.15.2，rustc 1.94.1，`aarch64-unknown-linux-gnu`，含静态 SPA/CSP）。
 6. **`aria2-next`**：官方 v2.8.6 `aria2-next-2.8.6-linux-aarch64`，18,317,056 字节，SHA-256 `c72d3bc670aa3ede1ba1964109397c388b3b6bd85ca5d269370b87652e9694ad`；与官方 `aria2-next-2.8.6-checksums.sha256` 对应行及 GitHub release asset digest 一致；ELF aarch64。
 7. **刷新后的前端（最终 web/dist）**：`app/web/` 21 文件、943,034 字节；`js/app.a86d0b33.js` 124,611 字节，SHA-256 `ee9db7932219fb13f21bee00e5e4ebaf999840cf35088e796b5bb1998e5c4cea`；`web/index.html` 870 字节，SHA-256 `46136c4f4ef6241cd61dc05ae7a75cd2b7923a7fa957111d8a3209384497814e`；本轮变更的 hash 文件为 `js/app.a86d0b33.js`、`js/runtime.8f9bae35.js`、`js/540.7f51e557.chunk.js`、`css/app.a6891673.css`、`css/540.a758788c.css`；旧 hash 已清除。生产 bundle 默认走 http API。
 8. 图标：`ICON.PNG`/`icon_64.png` = 3756 字节，SHA-256 `c02ca3c59d81d9ec07d0e593801e2ffbb0df024d4d311c9598425b83c5ab9565`；`ICON_256.PNG`/`icon_256.png` = 11822 字节，SHA-256 `6c6a2b3bab112cc50c1fa0b34511e423936d4ac720ff09b7c712b809f165a9b7`。

@@ -8,10 +8,10 @@ MoDL 的 fnOS 应用包按架构分成两个独立 FPK 源目录：`fnos/`（x86
 | --- | --- | --- |
 | 源目录 | `packaging/fnos/` | `packaging/fnos-arm/` |
 | `manifest.platform` | `x86` | `arm` |
-| `app/server/modl-server` | 9,341,912 B · `96ab417dea94a7a2f9ede986a852ddc83267bfe99d186d03d6e8ae697e01bc6e` | 8,636,360 B · `6753c65632f0a60aae312597f16e7a48c04b6e4d17959a5f01961457bf9e3e39` |
+| `app/server/modl-server` | 9,344,408 B · `105999972f80bc6cc7e9bed152a8e501b1ddce7b3d5ec6d9500b20fc7d9c3da4` | 8,642,136 B · `9e3eab62d3ff63fab081bcb8e7ad64fd9738fff33329cf4ec696110a6306f75d` |
 | ELF `e_machine` | 62 (`0x3e`, x86_64) | 183 (`0xb7`, aarch64) |
 | `app/aria2/aria2-next` | 19,252,656 B · `51a053d0b4d63a33425ed757a4acbc2a5d479bbd811b82d9a68c7d7f7fe9020c` | 18,317,056 B · `c72d3bc670aa3ede1ba1964109397c388b3b6bd85ca5d269370b87652e9694ad` |
-| 未签名 FPK 产物 | `fnos/modl.fpk`：12,597,307 B · `ddb3a492c2a38db05231020803daecf4994ae878ef2a0d5f44fb69954344bec6` | `fnos-arm/modl.fpk`：12,674,629 B · `ee78afed872f117aff270a1b007d7719099e63d2801718f81f178d092a495b27` |
+| 未签名 FPK 产物 | `fnos/modl.fpk`：12,597,240 B · `c69b34c63624863382f0f8572f6d00ccccf014ee518c16a6c6e03a487bd7b22a` | `fnos-arm/modl.fpk`：12,677,059 B · `8810aacc31ff860923bf5f4431d8d3446b02c712f5feafa6892544dd14f32df2` |
 | 状态 | S3b → 本轮刷新（最终 web + 许可文本） | S3c（新增；最终 web + 许可文本） |
 
 - 两个 `modl.fpk` 均在各自目录下并被 `.gitignore` 忽略（不入库）；每次 fnpack 构建的 tar 时间戳不同，重打后 SHA-256 会变（上表为当前磁盘产物）。
@@ -56,8 +56,8 @@ packaging/
 `packaging/tools/verify_fpk.py` 可在不装 fnOS 的情况下校验 `.fpk`：`manifest.checksum == md5(app.tgz)`、platform x86/arm、service_port 16800、外层/内层必需文件与 mode（cmd/* 与两个二进制 0755、其它 0644）、ELF e_machine、web index 的 app chunk 引用、以及 `cmd/install_init` 不得含非注释 `mkdir`（防止再次在 fnOS 创建应用目录前预创建数据目录导致安装失败）。
 
 ```text
-python packaging/tools/verify_fpk.py packaging/fnos/modl.fpk --build-sha 442d365
-python packaging/tools/verify_fpk.py packaging/fnos-arm/modl.fpk --build-sha 442d365
+python packaging/tools/verify_fpk.py packaging/fnos/modl.fpk --build-sha df7238c
+python packaging/tools/verify_fpk.py packaging/fnos-arm/modl.fpk --build-sha df7238c
 ```
 
 两包当前均输出 `OK ... members=19/40 fpk_sha256=<hash>`。`--build-sha` 可省略（省略时不检查内嵌构建 SHA）。
