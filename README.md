@@ -47,8 +47,8 @@ cargo test
 - `server`: `cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 通过（48 unit + 19 auth_flow + 10 auto_migrate + 7 s1_flow + 6 static_spa = **90**）；真实 Windows aria2 1.37 的 **64 项** e2e 全过（含 12 项单端口 SPA/CSP/Cache/fallback 检查；setup/login、engine、settings→getGlobalOption、token 生命周期、RPC scope/dir 越权、addUri、pause/unpause/remove、snapshot、SSE、CORS）。
 - 自动迁移：10 项测试覆盖空库建表/幂等、旧 0001+0002 schema 零变更接管、缺列/索引、NOT NULL 回填、可空/类型/FK 变化 rebuild 保数据；旧 DB 用真实 server 启动复验（0 changes，登录/设置/token 仍在）。`server/migrations/*.sql` 与 `sqlx::migrate!` 已删除。
 - FPK S3c（未签名，双架构，`fnpack 1.3.4 build --nosign`）：
-  - x86_64 [packaging/fnos/modl.fpk](packaging/fnos/modl.fpk)：12,541,769 B，SHA-256 `edd5b6ce…5e2ff6`；内含 x86_64 `modl-server`（9,200,232 B，`148a7ffe…955ab`）与 Aria2 Next 2.8.6（`51a053d0…9020c`）。
-  - aarch64 [packaging/fnos-arm/modl.fpk](packaging/fnos-arm/modl.fpk)：12,611,764 B，SHA-256 `4277fabe…e256d073`；内含 aarch64 `modl-server`（8,492,288 B，`af5bee6c…a37d34`）与 Aria2 Next 2.8.6（`c72d3bc6…e9694ad`）。
+  - x86_64 [packaging/fnos/modl.fpk](packaging/fnos/modl.fpk)：12,541,096 B，SHA-256 `5ff08fea…c7fc00ad`；内含 x86_64 `modl-server`（9,196,712 B，`a56322a3…8f12b0`）与 Aria2 Next 2.8.6（`51a053d0…9020c`）。
+  - aarch64 [packaging/fnos-arm/modl.fpk](packaging/fnos-arm/modl.fpk)：12,611,237 B，SHA-256 `092692d2…517b7b26`；内含 aarch64 `modl-server`（8,493,472 B，`a4312b73…7477af`）与 Aria2 Next 2.8.6（`c72d3bc6…e9694ad`）。
   - 两包均含 `app/LICENSE`、`app/aria2/COPYING` 与最终 web 构建；二进制经 ELF 头/sha/内嵌校验，`manifest.checksum == md5(app.tgz)`。**尚未在 Linux/fnOS 上实际运行或真机安装**；未签名。静态检查二进制 glibc 符号上限：server ≥2.30、Aria2 Next ≥2.35。
 - 没有 `/healthz` 等未鉴权探活路由；响应无 `Set-Cookie`；`/api/*` 只认 Bearer JWT。
 
