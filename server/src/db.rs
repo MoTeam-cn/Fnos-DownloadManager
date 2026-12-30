@@ -1,4 +1,8 @@
-//! SQLite pool + embedded SQLx migrations.
+//! SQLite pool + declarative schema auto-migration (GORM `AutoMigrate` style).
+//!
+//! There are no hand-written SQL migration files anymore: the schema is declared by the
+//! models in [`crate::models`] and reconciled with the database at startup by
+//! [`crate::schema::auto_migrate`].
 
 use std::path::Path;
 use std::time::Duration;
@@ -8,7 +12,11 @@ use sqlx::SqlitePool;
 
 use crate::error::StartupError;
 
-/// Open (creating if missing) the SQLite database and run all embedded migrations.
+/// Open (creating if missing) the SQLite database and run the declarative auto-migration.
+///
+/// Signature is kept from the SQLx-migrations era: callers still get a ready-to-use pool.
+/// The migration plan/result is logged; use [`crate::schema::auto_migrate`] directly when
+/// the structured report is needed (tests do).
 pub async fn connect_and_migrate(db_path: &Path) -> Result<SqlitePool, StartupError> {
     if let Some(parent) = db_path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -27,6 +35,18 @@ pub async fn connect_and_migrate(db_path: &Path) -> Result<SqlitePool, StartupEr
         .acquire_timeout(Duration::from_secs(10))
         .connect_with(options)
         .await?;
-    sqlx::migrate!("./migrations").run(&pool).await?;
+    let report = crate::schema::auto_migrate(&pool, crate::models::all()).await?;
+    if report.is_empty() {
+        tracing::info!("database schema is up to date (declarative auto-migrate, 0 changes)");
+    } else {
+        tracing::info!(
+            tables_created = ?report.tables_created,
+            columns_added = report.columns_added.len(),
+            tables_rebuilt = ?report.tables_rebuilt.iter().map(|rebuild| rebuild.table.as_str()).collect::<Vec<_>>(),
+            indexes_created = ?report.indexes_created,
+            changes = report.change_count(),
+            "declarative schema auto-migration applied"
+        );
+    }
     Ok(pool)
 }

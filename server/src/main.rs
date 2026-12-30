@@ -2,7 +2,7 @@
 
 use std::net::SocketAddr;
 
-use modl_server::{build_router, AppConfig, AppState};
+use modl_server::{build_router, settings, AppConfig, AppState};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -31,22 +31,52 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if admin_configured.is_none() {
         tracing::info!("admin password is not configured yet; POST /api/setup to initialize");
     }
+    let engine = state.engine.engine_info();
+    tracing::info!(
+        engine_status = %engine.status,
+        engine_version = engine.version.as_deref().unwrap_or("-"),
+        "aria2 engine state"
+    );
 
-    let app = build_router(state);
-    let listener = tokio::net::TcpListener::bind(config.listen).await?;
+    // Bind the configured address. When MODL_LISTEN is not explicitly set, honor a changed
+    // settings.listen_port after a restart (the UI sets restart_required for live changes).
+    let listen_explicit = std::env::var("MODL_LISTEN")
+        .ok()
+        .map(|value| !value.trim().is_empty())
+        .unwrap_or(false);
+    let mut bind_addr = config.listen;
+    if !listen_explicit {
+        let stored = settings::load_settings(
+            &state.db,
+            &state.config.authorized_dirs,
+            config.listen.port(),
+        )
+        .await;
+        if stored.listen_port != config.listen.port() {
+            bind_addr.set_port(stored.listen_port);
+        }
+    }
+
+    let app = build_router(state.clone());
+    let listener = tokio::net::TcpListener::bind(bind_addr).await?;
     let local_addr = listener.local_addr()?;
+    state.set_listen_port(local_addr.port());
     tracing::info!(
         address = %local_addr,
         db = %config.db_path.display(),
+        authorized_dirs = state.config.authorized_dirs.len(),
         "modl-server listening (no cookies; Bearer access JWT + rotating refresh token)"
     );
 
-    axum::serve(
+    let serve_result = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
-    .await?;
+    .await;
+    // Graceful sidecar shutdown: aria2.saveSession + aria2.shutdown, then wait for exit.
+    state.engine.shutdown().await;
+    serve_result?;
     Ok(())
 }
 

@@ -351,3 +351,6 @@ pub fn decode_jwt_part(part: &str) -> Value {
         .expect("valid base64url JWT part");
     serde_json::from_slice(&bytes).expect("valid JSON JWT part")
 }
+
+pub mod fake_aria2;
+pub mod s1;

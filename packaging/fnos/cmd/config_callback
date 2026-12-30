@@ -1,0 +1,3 @@
+#!/bin/bash
+# MoDL config_callback — 配置变更后无需重写文件或重启服务；授权目录由 fnOS 通过环境变量注入。
+exit 0

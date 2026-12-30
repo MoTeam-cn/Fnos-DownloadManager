@@ -3,7 +3,7 @@ name = "modl-server"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.94"
-description = "MoDL backend foundation: zero-cookie admin JWT auth, setup and system API"
+description = "MoDL backend: zero-cookie admin JWT auth, aria2 gateway, tasks, SSE, settings, RPC tokens"
 license = "MIT"
 publish = false
 
@@ -16,20 +16,23 @@ name = "modl-server"
 path = "src/main.rs"
 
 [dependencies]
-axum = "0.8"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+axum = { version = "0.8", features = ["multipart"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "process"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "macros"] }
 jsonwebtoken = "9.3"
 argon2 = "0.5"
 rand = "0.8"
 sha2 = "0.10"
 base64 = "0.22"
 time = { version = "0.3", features = ["formatting", "parsing"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+modl-macro = { path = "modl-macro" }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

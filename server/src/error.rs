@@ -17,7 +17,7 @@ pub enum StartupError {
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
     #[error("database migration error: {0}")]
-    Migration(#[from] sqlx::migrate::MigrateError),
+    Migration(#[from] crate::schema::SchemaError),
 }
 
 const WWW_AUTH_INVALID: &str =
@@ -166,6 +166,54 @@ impl AppError {
         )
     }
 
+    /// 404 with a domain-specific code (e.g. `task_not_found`, `token_not_found`).
+    pub fn not_found_code(code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, code, message)
+    }
+
+    /// 409 conflict with a domain-specific code (e.g. `task_state_conflict`).
+    pub fn conflict(code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::CONFLICT, code, message)
+    }
+
+    /// 422 with a domain-specific code and optional per-field messages.
+    pub fn unprocessable(
+        code: &'static str,
+        message: impl Into<String>,
+        fields: Vec<(&'static str, String)>,
+    ) -> Self {
+        let mut e = Self::new(StatusCode::UNPROCESSABLE_ENTITY, code, message);
+        if !fields.is_empty() {
+            e.fields = Some(
+                fields
+                    .into_iter()
+                    .map(|(key, message)| (key.to_string(), Value::String(message)))
+                    .collect(),
+            );
+        }
+        e
+    }
+
+    /// 502 upstream engine failure.
+    pub fn bad_gateway(code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_GATEWAY, code, message)
+    }
+
+    /// 503 engine not ready / unavailable.
+    pub fn service_unavailable(code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, code, message)
+    }
+
+    /// 403 with a domain-specific code.
+    pub fn forbidden_code(code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, code, message)
+    }
+
+    /// 500 with a safe, domain-specific message.
+    pub fn server_error(code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, code, message)
+    }
+
     /// 500: log the real cause, never leak it to the client.
     pub fn internal(err: impl std::fmt::Display) -> Self {
         tracing::error!(error = %err, "internal server error");
@@ -180,6 +228,12 @@ impl AppError {
 impl From<PasswordError> for AppError {
     fn from(err: PasswordError) -> Self {
         AppError::internal(err)
+    }
+}
+
+impl std::fmt::Display for AppError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({})", self.message, self.code)
     }
 }
 

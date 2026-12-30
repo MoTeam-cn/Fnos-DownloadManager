@@ -10,6 +10,11 @@
       "allUsers": false,
       "control": {
         "accessPerm": "readonly"
+      },
+      "feature": {
+        "app": {
+          "backgroundColor": "auto"
+        }
       }
     }
   }

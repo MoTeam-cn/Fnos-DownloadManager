@@ -1,0 +1,14 @@
+#!/bin/bash
+# MoDL install_callback — 安装后不创建、不修改也不删除用户数据。
+# 下载目录由用户在 fnOS 应用设置里通过「授权目录」添加；这里只兜底修复可执行位
+# （在 Windows 上构建的 FPK 可能把文件权限降为 0666）。
+set -u
+
+if [ -n "${TRIM_APPDEST:-}" ]; then
+    for f in "${TRIM_APPDEST}/aria2/aria2-next" "${TRIM_APPDEST}/server/modl-server"; do
+        if [ -f "$f" ] && [ ! -x "$f" ]; then
+            chmod 0755 "$f" 2>/dev/null || true
+        fi
+    done
+fi
+exit 0

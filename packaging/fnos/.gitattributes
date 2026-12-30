@@ -1,0 +1,5 @@
+# fnOS lifecycle scripts and config are read on Linux: keep LF in the worktree.
+* text=auto eol=lf
+*.png binary
+app/aria2/aria2-next binary
+*.fpk binary

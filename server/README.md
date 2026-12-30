@@ -1,18 +1,31 @@
-# MoDL server — admin auth foundation (S0/S1)
+# MoDL server — admin auth + S1 aria2 gateway, tasks, SSE, settings, RPC tokens
 
-Rust backend for **MoDL**, the fnOS download manager. This slice implements the single-port
-management authentication foundation from `docs/design-v0.3.md` §5.7, §7.1 and §7.5:
+Rust backend for **MoDL**, the fnOS download manager. The full S1 HTTP surface from
+`docs/design-v0.3.md` is implemented on one port:
 
-- first-run setup, admin login, access JWT + rotating refresh token, logout / logout-all, password change, me, system info;
-- zero cookies: `Authorization: Bearer` access JWT only, opaque refresh token returned in JSON;
-- Argon2id admin password, HS256 access JWT (15 min), 32-byte CSPRNG refresh token (30 days, hashed, single-use rotation, replay revokes the session);
-- `auth_version` invalidation, SQLite storage (SQLx migrations), login-failure backoff, Origin guard on writes;
-- **no `/healthz` or any unauthenticated liveness endpoint**; no CORS headers; no `Set-Cookie` ever.
+- **Admin auth**: first-run setup, login/refresh/logout/logout-all, password change, me/system;
+  zero cookies (Bearer access JWT + rotating opaque refresh token in JSON), Argon2id, HS256,
+  `auth_version` invalidation, login backoff, Origin guard on `/api` writes; **no `/healthz`**.
+- **aria2 sidecar**: `MODL_ARIA2_BIN` → private 0600 runtime conf + random loopback port/secret,
+  ready probe, crash detection with exponential-backoff restart, live `EngineInfo`.
+- **Tasks REST + SSE**: `/api/snapshot`, `/api/tasks/*`, multipart torrent upload, per-item add
+  outcomes, bulk actions, safe `deleteFiles`, `/api/events` snapshot/delta/heartbeat stream.
+- **Settings**: persisted `/api/settings` + live effective values from aria2 `getGlobalOption`
+  (listen_port changes only raise `restart_required`; no hot rebind).
+- **RPC tokens**: create (secret shown once, SHA-256 stored), rotate, disable/enable, delete;
+  audit log; scopes `read`/`add`/`control`/`manage`; allowed dirs ⊆ fnOS authorized dirs.
+- **`/jsonrpc`**: aria2-compatible gateway, token via `params[0]="token:…"` or Bearer, anonymous
+  only `aria2.getVersion`; per-subcall `system.multicall` auth; option scrubbing; hidden
+  shutdown/rpc-* methods; CORS only here (origins from `settings.allowed_origins`).
+- **Authorized dirs** come only from `TRIM_DATA_ACCESSIBLE_PATHS`; every add/change dir and every
+  `deleteFiles` target is checked lexically and after symlink resolution.
 
-Not in this slice: aria2, tasks, settings, RPC tokens, SSE, SPA static files. See "Gaps / next slices" at the end.
+Not implemented: static SPA serving (see Gaps). Database schema is declared as models and reconciled
+at startup by the GORM AutoMigrate-style engine (see `docs/auto-migration.md`).
 
-Toolchain used: **rustc 1.94.1 / cargo 1.94.1**, Axum 0.8, Tokio 1, SQLx 0.8 (SQLite), jsonwebtoken 9.3,
-argon2 0.5, rand 0.8, sha2 0.10, time 0.3. `Cargo.lock` is committed.
+Toolchain: **rustc 1.94.1 / cargo 1.94.1**, Axum 0.8 (+multipart), Tokio 1, SQLx 0.8 (SQLite),
+jsonwebtoken 9.3, argon2 0.5, rand 0.8, sha2 0.10, base64 0.22, reqwest 0.12 (json, no TLS),
+time 0.3, tokio-stream 0.1. `Cargo.lock` is committed.
 
 ## Run
 
@@ -332,19 +345,21 @@ in the `POST /api/auth/refresh` JSON body. `/api/*` does not set CORS headers. N
 
 ## Database
 
-Embedded SQLx migration: `migrations/0001_init.sql` (design §7.5 baseline subset). SQLite pragmas:
-WAL, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5s`; pool of 8 connections.
+Schema is declared by the Rust models in `src/models.rs` (`#[derive(Model)]`, engine in `src/schema/`):
+there are no SQL migration files and no `sqlx::migrate!`. At startup `auto_migrate(&pool, models::all())`
+creates missing tables, adds missing columns/indexes and rebuilds a table when a declared column drifts
+(type/nullability/default/UNIQUE/PK/FK) — GORM `AutoMigrate` style. Unknown tables/columns are kept; a
+second run is a no-op. Design + GORM references: `docs/auto-migration.md`. SQLite pragmas: WAL,
+`synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5s`; pool of 8 connections.
 
 | Table | Columns |
 | --- | --- |
-| `settings` | `key TEXT PRIMARY KEY, value TEXT NOT NULL` (seeded `schema -> {"version":1}`; feature settings arrive with S1) |
+| `settings` | `key TEXT PRIMARY KEY, value TEXT NOT NULL` (`app_settings` JSON etc.) |
 | `admins` | `id INTEGER PRIMARY KEY, password_hash TEXT NOT NULL, auth_version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL` (single row `id=1`) |
 | `auth_sessions` | `sid TEXT PRIMARY KEY, created_at, expires_at, revoked_at, last_used_at, ip` |
 | `refresh_tokens` | `id TEXT PRIMARY KEY, sid TEXT NOT NULL REFERENCES auth_sessions(sid) ON DELETE CASCADE, token_hash BLOB NOT NULL UNIQUE, created_at, expires_at, used_at, replaced_by` |
 
-`api_tokens`, `audit_log` and `task_meta` from the §7.5 skeleton are intentionally not created yet (S1+).
-Migrations run automatically at startup (idempotent; verified by restarting on the same DB).
-There is no automatic DB backup before migration yet.
+S1 adds `api_tokens` (token_hash BLOB UNIQUE, scopes, allowed_dirs, expires_at, last_used_at, last_used_ip, created_at, revoked_at), `audit_log` (id AUTOINCREMENT, at, kind, token_id, token_name, ip, method, outcome, note) and `task_meta` (gid, added_at, source, options_json); all seven tables are declared as models in `src/models.rs`. Schema reconciliation runs automatically at startup; there is no automatic DB backup before a rebuild yet.
 
 ## Source layout
 
@@ -352,7 +367,7 @@ There is no automatic DB backup before migration yet.
 server/
   Cargo.toml / Cargo.lock
   README.md
-  migrations/0001_init.sql
+  modl-macro/               #[derive(Model)] proc-macro: struct fields -> ModelDef
   src/
     main.rs                 binary: env config, tracing, bind, graceful shutdown
     lib.rs                  library exports for tests
@@ -360,7 +375,11 @@ server/
     clock.rs                Clock trait, SystemClock, ManualClock, RFC 3339 helpers
     error.rs                StartupError + unified AppError -> JSON envelope
     extract.rs              ApiJson (unified rejections, 64 KiB cap), ClientIp (ConnectInfo)
-    db.rs                   SQLite pool + sqlx::migrate!
+    db.rs                   SQLite pool + declarative auto_migrate at startup
+    models.rs               declarative table models (single source of truth for the schema)
+    schema/
+      mod.rs                ModelDef/ColumnDef/IndexDef, MigrationReport, SchemaError
+      engine.rs             auto_migrate: PRAGMA diff, ADD COLUMN, index create, SQLite rebuild
     state.rs                AppState + load/create 32-byte HS256 key
     router.rs               route table, Origin guard, security headers, 404/405
     auth/
@@ -375,6 +394,7 @@ server/
   tests/
     common/mod.rs           isolated TestApp (temp DB, manual clock, oneshot requests)
     auth_flow.rs            19 end-to-end API tests
+    auto_migrate.rs         10 declarative schema auto-migration tests
 ```
 
 ## Tests
@@ -386,9 +406,12 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Last run (2026-12-30, Windows, rustc 1.94.1): **22 unit tests + 19 integration tests, all passed, 0 failed**
-(`cargo test`: lib 22 passed; `tests/auth_flow.rs` 19 passed; doc-tests 0). Tests never sleep: a
-`ManualClock` is injected so expiry boundaries are exact; Argon2 uses fast test-only parameters.
+Last full run before the S1 additions (task-2): **22 unit + 19 integration, all passed**. After S1:
+**43 unit tests** passed (`cargo test --lib`), **19 auth_flow** passed, and **7 s1_flow** passed
+(`cargo test --test s1_flow`), and **10 auto_migrate** tests passed (`cargo test --test auto_migrate`);
+the final combined run after the auto-migration merge is by the lead.
+Tests use an injected `ManualClock` (expiry boundaries are exact; fake aria2 serves S1 integration tests
+without real subprocesses).
 
 Coverage highlights:
 
@@ -422,23 +445,157 @@ dir: setup → login → me → system → refresh → replay revoke → passwor
 (access token and refresh token still valid, `needsSetup` false) → logout, plus `/healthz` → 404 and no
 `Set-Cookie` on any auth response.
 
+## S1 reference (aria2 / tasks / SSE / settings / RPC tokens)
+
+### Environment additions
+
+| Variable | Meaning |
+| --- | --- |
+| `MODL_ARIA2_BIN` | aria2c executable. Unset or missing → engine `not_configured` (no crash, no spawn). |
+| `TRIM_DATA_ACCESSIBLE_PATHS` | fnOS authorized roots. Colon-separated; Windows drive colons are preserved; `;` is accepted on Windows. Only these roots may be written. |
+| `MODL_WEB_DIR` | Optional SPA build dir (currently parsed only; static serving is not implemented yet). |
+| `MODL_DATA_DIR` | Also holds `aria2.conf` (runtime, 0600 on Unix) and `aria2.session`. |
+
+### Engine sidecar (`src/engine/`)
+
+- Supervisor writes `MODL_DATA_DIR/aria2.conf` with `enable-rpc=true`, `rpc-listen-all=false`, a random
+  loopback `rpc-listen-port`, a random `rpc-secret`, `save-session`/`input-file` = `aria2.session`,
+  `continue=true`, `save-session-interval=30`, and settings-derived `max-concurrent-downloads`,
+  `max-overall-download-limit`, `split`, `max-connection-per-server`, `dir`.
+- It spawns `aria2c --conf-path <file>` only (secret/port never in argv or logs), probes
+  `aria2.getVersion` for up to 20s, and then supervises the child.
+- Crash → `status: restarting`, `available: false`, `restarting: true`, `restartCount++`,
+  `lastError`; backoff 0.5s → 1s → … → 30s, reset after a healthy start. Graceful shutdown calls
+  `aria2.saveSession` + `aria2.shutdown` then waits/kills.
+- `GET /api/system` and every `Snapshot`/SSE delta carry live `EngineInfo`:
+  `{name, version, available, status, restarting, restartCount, lastError}`.
+
+### REST endpoints (all under protected `/api`, Bearer JWT, no CORS)
+
+| Method & path | Result |
+| --- | --- |
+| `GET /api/settings` | `{settings, effective, authorized_dirs, restart_required}` |
+| `PATCH /api/settings` | persists, calls `aria2.changeGlobalOption` when aria2-related fields change; `listen_port` only flips `restart_required`; 422 `validation_error` with `fields` |
+| `GET /api/snapshot` | `{tasks, engine, serverTime}`; when the engine is not ready returns 200 with `tasks: []` + live engine status |
+| `GET /api/tasks/{gid}` | normalized `Task`; 404 `task_not_found` |
+| `POST /api/tasks/uri` | `{urls, dir?, options?}` → `AddUriOutcome[]`; per-URL failure never rolls back others |
+| `POST /api/tasks/torrent` | multipart `file`, `dir`, `options` (JSON string) → `AddTorrentOutcome`; `.torrent` only, ≤2 MB; invalid files are 200 `{ok:false,error}` |
+| `POST /api/tasks/{gid}/pause` / `unpause` | `{ok:true}`; wrong state → 409 `task_state_conflict` |
+| `POST /api/tasks/{gid}/retry` | only `error` tasks; re-adds original URIs (new GID), drops old result → `{ok:true,gid}` |
+| `DELETE /api/tasks/{gid}?deleteFiles=false` | remove task (keep files by default) |
+| `POST /api/tasks/bulk` | `{action: pause|unpause|retry|remove|delete, gids, deleteFiles?}` → `BulkOutcome[]`; action `delete` always deletes task files, `remove` always keeps them |
+| `POST /api/tasks/pause-all` / `unpause-all` | `{ok:true}` |
+| `GET /api/events` | SSE: first `event: snapshot` then `event: delta {upsert, remove, engine, stats}` at ≤1s (only while subscribers exist); 15s heartbeat; auth via Bearer only |
+
+Task JSON strictly follows `web/src/types/api.ts` (`camelCase`): `gid,name,kind,status,totalBytes,
+completedBytes,downloadSpeed,uploadSpeed,etaSeconds,connections,dir,errorCode,error,filesCount,files,
+queuePosition,addedAt,completedAt,uris,metaPending?`. `removed` tasks are omitted. A magnet with no
+metadata yet is `{kind: "magnet", metaPending: true, name: "", totalBytes: 0, filesCount: 0}`.
+`addedAt` comes from `task_meta`. Files count is `files.length` (0 for pending metadata).
+
+Directory rules: only roots from `TRIM_DATA_ACCESSIBLE_PATHS`; token dirs must be inside them; add/change
+dirs must be inside token allowed dirs; `..`, relative paths, prefix siblings (e.g. `Downloads-evil`),
+symlinks escaping the root are rejected (`dir_not_allowed` / `invalid_dir` / `dir_unavailable`, HTTP 422).
+Missing authorized subdirs are created by the server and re-verified canonical; `addUri` without `dir`
+uses `settings.default_dir`; RPC `addUri` without `dir` uses the token's first allowed dir.
+
+`deleteFiles=true` (and bulk `delete`): file paths are validated before anything is removed — must be
+inside the task dir and authorized root after canonicalization, must not be symlinks or escape; otherwise
+409 `delete_files_unsafe`/`delete_files_failed` and nothing is deleted. Files are removed only after the
+aria2 task is removed. `retry` has no native aria2 equivalent, so it re-adds the URIs with the recorded
+options and gives a new GID (the old result is purged); torrent/magnet tasks with no URIs → 409.
+
+### RPC tokens (`/api/tokens`, Bearer-protected)
+
+- `GET /api/tokens` → `{tokens, activity}` (newest 100 audit entries; `id` is `aud_<rowid>`).
+- `POST /api/tokens` `{name, scopes, allowed_dirs, expires_at}` → `{token, secret}`; secret format
+  `mdl_` + 32 CSPRNG bytes base64url (47 chars), prefix = first 8 chars, only SHA-256 stored; shown once.
+- `POST /api/tokens/{id}/rotate` → `{token, secret}` (new secret; disabled token → 409 `token_disabled`;
+  expired token gets a fresh 30-day window).
+- `PATCH /api/tokens/{id}` supports `{disabled, name?, scopes?, allowed_dirs?, expires_at?}` (null clears).
+- `DELETE /api/tokens/{id}` → 204. Unknown id → 404 `token_not_found`.
+- Validation: name trim 1–40 chars, non-empty subset of `read/add/control/manage`, allowed_dirs non-empty
+  subset of authorized dirs, `expires_at` must be in the future. All token operations are audited
+  (`kind: token`, methods `token.create/rotate/update/disable/enable/delete`, Chinese note, IP).
+- `last_used_at`/`last_used_ip` updated at most once per 30s; disabled/expired/revoked tokens fail.
+
+### `/jsonrpc` gateway (aria2-compatible)
+
+- Accepts `POST` with `Content-Type: text/plain` (PikPakWeb simple request) or `application/json`.
+- Token: `params[0] = "token:<mdl_...>"` (stripped before forwarding) **or** `Authorization: Bearer <mdl_...>`.
+  Anonymous callers may only call `aria2.getVersion`.
+- Scope map:
+  - `read`: `tellActive/tellWaiting/tellStopped/tellStatus/getGlobalStat/getFiles/getUris/getOption/getGlobalOption/getPeers/getServers/getSessionInfo`
+  - `add`: `addUri/addTorrent/addMetalink`
+  - `control`: `pause/unpause/forcePause/pauseAll/unpauseAll/forcePauseAll/remove/forceRemove/removeDownloadResult/changePosition/changeUri`
+  - `manage`: `changeOption/changeGlobalOption/saveSession/purgeDownloadResult`
+  - `aria2.getVersion` requires no scope; `system.multicall` authorizes each subcall separately.
+  - Hidden/unknown methods (e.g. `shutdown`, `forceShutdown`, `rpc-*`) → `-32601 Method not found`.
+- Error codes (JSON-RPC body, HTTP 200; `error.data.requiredScope` for -32003): `-32001` Unauthorized,
+  `-32002` Token expired or disabled, `-32003` Forbidden requires scope, `-32004` Directory not allowed,
+  `-32601` Unknown method, `-32602` invalid params/forbidden option, `-32700` parse error, `-32600` invalid request.
+- Option scrubbing: `getOption`/`getGlobalOption` return a positive allow-list only (`dir`, `out`,
+  `max-concurrent-downloads`, `max-connection-per-server`, `split`, `min-split-size`, `user-agent`,
+  limits, `continue`, retry/timeout, bt/seed basics, …); `rpc-secret`, `rpc-listen-port`, `save-session`,
+  `input-file`, proxy options, `dht-file-path`, `log` are never returned.
+- `changeGlobalOption`/`changeOption` reject `rpc-*`, secrets, proxies, session/input-file/log/cert/DHT
+  paths etc. with `-32602`; `dir` is validated inside token allowed dirs (`-32004`). `changeGlobalOption`
+  `dir` creates a missing authorized subdir after validation.
+- `addUri`: `options.dir` validated (default = token's first allowed dir); `out` must be a single file name
+  (no `/`, `\`, `..`) → `-32602`. `addTorrent`/`addMetalink` likewise validate `dir`. `add*` success
+  records `task_meta` (addedAt/source/options). Unknown/out-of-dir dirs → `-32004` before aria2 is called.
+- `system.multicall`: `params = [[{methodName, params}, …]]`; each subcall may carry its own token in its
+  params or inherit the outer Authorization token; success slot = `[result]`, error slot = `{error}`.
+- CORS: only `/jsonrpc`. `OPTIONS` → 204 with `Access-Control-Allow-Origin` for origins in
+  `settings.allowed_origins` (default `https://pikpak-web-8dq.pages.dev`), `Allow-Methods: POST, OPTIONS`,
+  `Allow-Headers: Authorization, Content-Type`, `Max-Age: 600`, `Vary: Origin`. Actual POSTs from allowed
+  origins also get ACAO; disallowed origins → 403 without CORS headers. `/api/*` never emits CORS.
+- Audit: every RPC call logs `kind: rpc` with outcome `ok`/`denied`/`error`, method, token name/id, IP,
+  and note (`requires scope control · -32003`, `directory not allowed · -32004`, `token disabled`,
+  `unauthorized`, `method not found`, engine errors). Multicall logs each subcall.
+
+### Database
+
+The S1 tables (`api_tokens`, `audit_log`, `task_meta`, plus the pre-existing auth/settings tables) are
+declared in `src/models.rs` and created/reconciled at startup by the GORM AutoMigrate-style engine in
+`src/schema/` (see `docs/auto-migration.md`); the old `migrations/*.sql` files and `sqlx::migrate!` are
+removed. Handlers use parameterized DML only, never DDL.
+
+### Tests added for S1
+
+- `tests/common/fake_aria2.rs`: in-process fake aria2 JSON-RPC server that requires the internal
+  `rpc-secret` on every call, keeps a tiny task list, records calls and exposes fault injection.
+- `tests/common/s1.rs`: S1 harness (TestApp + authorized temp root + fake engine + admin login).
+- `tests/s1_flow.rs` (7 tests): settings GET/PATCH/effective/restart_required + 422 fields; no-authorized-dir
+  settings and 422; token lifecycle (create/rotate/disable/audit/delete, hash only, one-time secret);
+  JSON-RPC CORS/OPTIONS/anonymous/parse errors; scopes, dir allow-list + traversal, option scrub, hidden
+  methods, multicall per-subcall auth, audit; full task REST flow (mixed add outcomes, magnet metadata,
+  options mapping, snapshot/detail, pause/unpause conflicts, pause-all/unpause-all, retry, multipart
+  torrent, deleteFiles safety incl. escaping-file refusal, bulk remove/delete); SSE auth + snapshot +
+  delta upsert/remove + subscriber cleanup.
+
+Last green run before the auto-migration integration (rustc 1.94.1, Windows): **43 unit tests**
+(paths/settings/tokens/tasks/engine/config/auth/clock/router/state), **19 auth_flow**, **7 s1_flow** —
+all passed. `cargo fmt --all -- --check` clean; the 6 clippy `-D warnings` findings were fixed
+(engine OpenOptions truncate, rpc `result_large_err`, tokens `type_complexity`, test lints). Lead also ran a
+49-check real-aria2 e2e against this build (engine 1.37.0, settings live, tokens, RPC scope/dir, add/pause/
+unpause/remove, snapshot, SSE, CORS) — all passed. Final `cargo fmt/clippy/test` + e2e after the
+auto-migration merge are run by the lead.
+
 ## Gaps / next slices
 
-- **No aria2 integration yet**: `GET /api/system` returns the placeholder engine block; task/snapshot/settings/
-  token/SSE endpoints do not exist yet (S1+). `/api/snapshot`, `/api/settings`, `/api/tokens*`, `/api/events`,
-  `/jsonrpc` all currently 404.
-- No SPA static serving (single-port UI hosting) in this slice; no TLS; no CORS (by design).
-- Single admin only (`id=1`, `username "admin"`); no username/e-mail/multi-user; `allUsers=false` per design.
-- No password reset API; host-side reset only. No "invalidate all sessions" button beyond `logout-all`.
-- `auth_sessions`/`refresh_tokens` are not pruned; expired rows remain (harmless). `logout-all` counts them if
-  not yet revoked. No background cleanup job yet.
-- Rate limiting is in-memory, per-process, TCP-peer-IP keyed; not shared across instances, reset on restart;
-  no trusted-proxy handling (`X-Forwarded-For` ignored). Failed `current_password` attempts on
-  `/api/auth/password` are not rate-limited (they require a valid 15-min access token and pay Argon2 cost).
-- Session lifetime is sliding (30 days since last rotation), no absolute maximum. Reuse detection is
-  per-session (not a global token-family history).
-- No auth-check cache (one SQLite join read per protected request); no pre-migration automatic DB backup;
-  no `api_tokens`/`audit_log`/`task_meta` tables yet; `settings` has only the `schema` seed row.
-- No `/api/auth/refresh` rate limit; no account lockout beyond the per-IP backoff.
+- **Static SPA serving is not implemented**: `MODL_WEB_DIR` is parsed but no static files are served yet;
+  the SPA is still served separately. No TLS; `/api/*` CORS stays disabled by design.
+- `retry` creates a new GID and cannot retry torrents/magnets without URIs; no persisted torrent payload.
+- Torrent upload cap is 2 MB; larger torrents get an inline outcome error. No metalink upload REST route
+  (metalink works only through `/jsonrpc`).
+- No REST `purgeDownloadResult`/`changeGlobalOption` proxies; those are available via `/jsonrpc` manage tokens.
+- No SSE `Last-Event-ID` replay; clients refetch `/api/snapshot` on reconnect. No background pruning of
+  `audit_log` (only latest 100 are returned) or `task_meta` for tasks removed outside MoDL.
+- Single admin only; no username/e-mail/multi-user; no password reset API; sliding 30-day sessions and
+  in-memory per-IP login backoff (not shared across instances; `X-Forwarded-For` ignored).
+- No auth-check cache (one SQLite read per protected request); no automatic DB backup before auto-migration.
+- No `/api/auth/refresh` rate limit; no account lockout beyond per-IP backoff.
+- Static SPA/CSP iframe hosting for fnOS (frame-ancestors) remains for a later slice.
 
-Design references: `docs/design-v0.3.md` §5.7 (management JWT), §7.1 (auth & entry), §7.5 (DB skeleton).
+Design references: `docs/design-v0.3.md` §5.2–5.5, §6.9–6.10, §7.2–7.5; `docs/auto-migration.md`.

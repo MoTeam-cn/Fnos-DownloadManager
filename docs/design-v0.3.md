@@ -173,7 +173,7 @@ Motrix FNOS 的毛病已经被验证清楚了：
 - 子进程/信号/超时/优雅退出这套东西，Tokio 写起来稳；失败后重启 Aria2 sidecar 也安全。
 - Axum + tower-http 做单一监听器、静态资源、SSE、CORS 都成熟。
 - 这个项目的核心是**鉴权网关 + 权限判断 + 生命周期**，是 Rust 擅长的类型严谨场景。
-备选：Go 能更快写，但需要重搭子进程/SSE 和习惯。综合选 **Rust 1.x 稳定版 + Axum 0.8 + Tokio + SQLx(SQLite) + Serde + reqwest**；数据库访问全部 compile-time 或迁移脚本管理。
+备选：Go 能更快写，但需要重搭子进程/SSE 和习惯。综合选 **Rust 1.x 稳定版 + Axum 0.8 + Tokio + SQLx(SQLite) + Serde + reqwest**；数据库访问用参数化 SQLx 查询，schema 迁移采用 GORM AutoMigrate 风格的声明式模型迁移（2026-12-30 决定，见 [auto-migration.md](auto-migration.md)），不再手写 SQL 迁移文件。
 密码哈希用 Argon2id；access JWT 用 HS256 签名；refresh token / RPC token 用 CSPRNG 生成、库里存哈希；不手写加密。
 
 不引入 Electron/Tauri：我们是 Web 应用；浏览器就是 UI。也不引入 Node 后端：FPK 里只带静态资源与 Rust 二进制。
@@ -523,7 +523,7 @@ task_meta(gid TEXT PRIMARY KEY, added_at TEXT NOT NULL, source TEXT, options_jso
 ~~~
 
 - `settings` 里存 JSON：默认目录、root 列表、并发、限速、端口、主题、allowed_origins 等。
-- 迁移：用 SQLx migrations；版本号随应用走；升级前必须自动备份 DB 文件。
+- 迁移：GORM AutoMigrate 风格的声明式模型迁移（`server/src/models.rs` 声明 schema，启动时 `schema::auto_migrate` 按现状自动对齐；2026-12-30 决定，取代 SQLx migrations / 手写 SQL；见 [auto-migration.md](auto-migration.md)）。升级前仍应自动备份 DB 文件（待做）。
 - 哈希：refresh token、RPC token 都是高熵随机串，用 SHA-256 足够（存哈希、比较常量时间）；只有管理员密码用 Argon2id。
 - access JWT 的 HS256 签名密钥 = 32 字节 CSPRNG，首次安装生成，存应用私有数据（不入库日志）；`auth_sessions` 是一次登录会话，`refresh_tokens` 只存 refresh 哈希。
 - task_meta 只做“我们知道的额外信息”（添加时间/来源）；任务是否存在与状态以 aria2 为准。

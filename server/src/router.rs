@@ -13,9 +13,12 @@ use axum::Router;
 use crate::auth;
 use crate::auth::middleware::require_auth;
 use crate::error::AppError;
-use crate::extract::MAX_JSON_BODY_BYTES;
-use crate::handlers::{setup, system};
+use crate::handlers::{events, rpc, settings, setup, system, tasks, tokens};
 use crate::state::AppState;
+
+/// Raised global body cap (torrent multipart + base64 JSON-RPC addTorrent). JSON API bodies
+/// are still capped at `MAX_JSON_BODY_BYTES` (64 KiB) by the `ApiJson` extractor itself.
+const MAX_REQUEST_BODY_BYTES: usize = 16 * 1024 * 1024;
 
 /// Build the complete application router (state already attached).
 pub fn build_router(state: AppState) -> Router {
@@ -32,16 +35,45 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/password", post(auth::change_password))
         .route("/api/auth/me", get(auth::me))
         .route("/api/system", get(system::system))
+        .route(
+            "/api/settings",
+            get(settings::get_settings).patch(settings::patch_settings),
+        )
+        .route("/api/snapshot", get(tasks::get_snapshot))
+        .route("/api/events", get(events::events))
+        .route("/api/tasks/uri", post(tasks::add_uri))
+        .route("/api/tasks/torrent", post(tasks::add_torrent))
+        .route("/api/tasks/bulk", post(tasks::bulk_tasks))
+        .route("/api/tasks/pause-all", post(tasks::pause_all))
+        .route("/api/tasks/unpause-all", post(tasks::unpause_all))
+        .route(
+            "/api/tasks/{gid}",
+            get(tasks::get_task).delete(tasks::delete_task),
+        )
+        .route("/api/tasks/{gid}/pause", post(tasks::pause_task))
+        .route("/api/tasks/{gid}/unpause", post(tasks::unpause_task))
+        .route("/api/tasks/{gid}/retry", post(tasks::retry_task))
+        .route(
+            "/api/tokens",
+            get(tokens::list_tokens).post(tokens::create_token),
+        )
+        .route(
+            "/api/tokens/{id}",
+            axum::routing::patch(tokens::patch_token).delete(tokens::delete_token),
+        )
+        .route("/api/tokens/{id}/rotate", post(tokens::rotate_token))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_auth));
 
     Router::new()
         .merge(public)
         .merge(protected)
+        // aria2-compatible JSON-RPC gateway: its own token auth + CORS (not the admin JWT).
+        .route("/jsonrpc", post(rpc::rpc_post).options(rpc::rpc_options))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), origin_guard))
         .layer(middleware::from_fn(security_headers))
-        .layer(DefaultBodyLimit::max(MAX_JSON_BODY_BYTES))
+        .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
         .with_state(state)
 }
 
@@ -60,7 +92,9 @@ async fn origin_guard(
     request: Request,
     next: Next,
 ) -> Result<Response, AppError> {
-    if is_write_method(request.method()) {
+    // Only the admin API is guarded here. `/jsonrpc` handles Origin itself against
+    // settings.allowed_origins (it is a cross-origin API by design).
+    if request.uri().path().starts_with("/api/") && is_write_method(request.method()) {
         if let Some(origin_header) = request.headers().get(header::ORIGIN) {
             let origin = origin_header
                 .to_str()

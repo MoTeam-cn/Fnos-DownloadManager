@@ -3,6 +3,7 @@
 use std::fs;
 use std::ops::Deref;
 use std::path::Path;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Arc;
 
 use rand::rngs::OsRng;
@@ -15,7 +16,9 @@ use crate::auth::password::PasswordService;
 use crate::clock::{Clock, SystemClock};
 use crate::config::AppConfig;
 use crate::db;
+use crate::engine::Aria2Manager;
 use crate::error::StartupError;
+use crate::hub::Hub;
 
 /// Cloneable handle shared by all Axum handlers (cheap: one `Arc`).
 #[derive(Clone)]
@@ -31,6 +34,10 @@ pub struct AppInner {
     pub passwords: PasswordService,
     pub limiter: LoginLimiter,
     pub started_at_unix: i64,
+    pub engine: Arc<Aria2Manager>,
+    pub hub: Arc<Hub>,
+    /// The port this process actually listens on (set from the bound listener in main).
+    pub listen_port: AtomicU16,
 }
 
 impl Deref for AppState {
@@ -56,13 +63,10 @@ impl AppState {
         let signing_secret = load_or_create_signing_key(&config.jwt_key_path)?;
         let db = db::connect_and_migrate(&config.db_path).await?;
         let started_at_unix = clock.now_unix();
-        Ok(Self::from_parts(
-            config,
-            db,
-            signing_secret,
-            clock,
-            started_at_unix,
-        ))
+        let state = Self::from_parts(config, db, signing_secret, clock, started_at_unix);
+        state.engine.start();
+        state.hub.start(state.clone());
+        Ok(state)
     }
 
     /// Assemble state from already-initialized parts.
@@ -76,6 +80,9 @@ impl AppState {
         let jwt = JwtService::new(signing_secret, config.access_ttl_seconds);
         let passwords = PasswordService::new(config.argon2);
         let limiter = LoginLimiter::new(config.login_limit);
+        let engine = Aria2Manager::new(&config, db.clone());
+        let hub = Hub::new();
+        let listen_port = config.listen.port();
         Self {
             inner: Arc::new(AppInner {
                 config,
@@ -85,8 +92,21 @@ impl AppState {
                 passwords,
                 limiter,
                 started_at_unix,
+                engine,
+                hub,
+                listen_port: AtomicU16::new(listen_port),
             }),
         }
+    }
+
+    /// Port this process is actually listening on (updated after bind in `main`).
+    pub fn listen_port(&self) -> u16 {
+        self.inner.listen_port.load(Ordering::SeqCst)
+    }
+
+    /// Called by `main` once the TCP listener is bound (resolves `:0` to the real port).
+    pub fn set_listen_port(&self, port: u16) {
+        self.inner.listen_port.store(port, Ordering::SeqCst);
     }
 }
 

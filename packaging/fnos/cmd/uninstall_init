@@ -1,0 +1,4 @@
+#!/bin/bash
+# MoDL uninstall_init — 默认保留用户数据：不删除 TRIM_PKGVAR、TRIM_PKGHOME、下载文件或 aria2 session。
+# 当前没有卸载向导；不提供“删除数据”选项，也不做任何删除操作。
+exit 0

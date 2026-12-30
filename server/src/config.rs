@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use crate::auth::limiter::LoginLimitConfig;
 use crate::auth::password::Argon2Config;
 use crate::error::StartupError;
+use crate::paths;
 
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:16800";
 pub const DEFAULT_ACCESS_TTL_SECONDS: i64 = 15 * 60;
@@ -25,9 +26,15 @@ pub struct AppConfig {
     pub access_ttl_seconds: i64,
     /// `MODL_REFRESH_TTL_SECONDS` — defaults to 2_592_000 (30 days).
     pub refresh_ttl_seconds: i64,
-    /// `MODL_ALLOWED_ORIGINS` — extra exact origins allowed on state-changing requests
-    /// (for a dev proxy / reverse proxy). Same-origin requests are always allowed.
+    /// `MODL_ALLOWED_ORIGINS` — extra exact origins allowed on admin API writes
+    /// (for a dev proxy / reverse proxy). `/jsonrpc` CORS uses `settings.allowed_origins` instead.
     pub allowed_origins: Vec<String>,
+    /// `TRIM_DATA_ACCESSIBLE_PATHS` — fnOS authorized roots (the ONLY writable download dirs).
+    pub authorized_dirs: Vec<PathBuf>,
+    /// `MODL_ARIA2_BIN` — aria2c binary. `None` / missing file => engine status `not_configured`.
+    pub aria2_bin: Option<PathBuf>,
+    /// `MODL_WEB_DIR` — optional static SPA build directory (`index.html` + assets).
+    pub web_dir: Option<PathBuf>,
     /// Argon2id parameters (production defaults: 19 MiB, 2 iterations, 1 lane).
     pub argon2: Argon2Config,
     /// Failed-login backoff parameters.
@@ -66,6 +73,14 @@ impl AppConfig {
             366 * 24 * 60 * 60,
         )?;
         let allowed_origins = parse_allowed_origins(env_string("MODL_ALLOWED_ORIGINS"))?;
+        let authorized_dirs = match std::env::var("TRIM_DATA_ACCESSIBLE_PATHS") {
+            Ok(raw) => paths::parse_authorized_paths(&raw),
+            Err(_) => Vec::new(),
+        };
+        let aria2_bin = env_string("MODL_ARIA2_BIN").map(PathBuf::from);
+        let web_dir = env_string("MODL_WEB_DIR")
+            .map(PathBuf::from)
+            .or_else(default_web_dir);
 
         Ok(Self {
             listen,
@@ -75,6 +90,9 @@ impl AppConfig {
             access_ttl_seconds,
             refresh_ttl_seconds,
             allowed_origins,
+            authorized_dirs,
+            aria2_bin,
+            web_dir,
             argon2: Argon2Config::default(),
             login_limit: LoginLimitConfig::default(),
         })
@@ -85,17 +103,34 @@ impl AppConfig {
         let db_path = data_dir.join("modl.db");
         let jwt_key_path = data_dir.join("jwt-signing.key");
         Self {
-            listen: "127.0.0.1:0".parse().expect("valid test listen address"),
+            listen: "127.0.0.1:16800"
+                .parse()
+                .expect("valid test listen address"),
             data_dir,
             db_path,
             jwt_key_path,
             access_ttl_seconds: DEFAULT_ACCESS_TTL_SECONDS,
             refresh_ttl_seconds: DEFAULT_REFRESH_TTL_SECONDS,
             allowed_origins: Vec::new(),
+            authorized_dirs: Vec::new(),
+            aria2_bin: None,
+            web_dir: None,
             argon2: Argon2Config::for_tests(),
             login_limit: LoginLimitConfig::default(),
         }
     }
+}
+
+/// Default SPA location when `MODL_WEB_DIR` is unset: prefer `../web/dist`, then `web/dist`.
+/// Returns `None` when neither exists so no static handler is installed.
+fn default_web_dir() -> Option<PathBuf> {
+    for candidate in ["../web/dist", "web/dist"] {
+        let path = PathBuf::from(candidate);
+        if path.join("index.html").is_file() {
+            return Some(path);
+        }
+    }
+    None
 }
 
 fn env_string(name: &str) -> Option<String> {

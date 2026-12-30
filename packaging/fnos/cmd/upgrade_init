@@ -1,0 +1,4 @@
+#!/bin/bash
+# MoDL upgrade_init — 升级前不改动数据。
+# SQLite 迁移由 modl-server 启动时执行；DB / settings / tokens / session / 下载文件 / aria2 session 全部保留。
+exit 0

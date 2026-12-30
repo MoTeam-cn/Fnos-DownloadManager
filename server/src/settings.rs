@@ -1,0 +1,510 @@
+//! Persistent app settings (SQLite `settings` row) and aria2 global-option mapping.
+//! Shape matches web/src/types/api.ts AppSettings / SettingsPayload.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::SqlitePool;
+
+use crate::paths;
+
+pub const SETTINGS_KEY: &str = "app_settings";
+pub const PIKPAK_DEFAULT_ORIGIN: &str = "https://pikpak-web-8dq.pages.dev";
+
+pub const MAX_CONCURRENT_MIN: i64 = 1;
+pub const MAX_CONCURRENT_MAX: i64 = 20;
+pub const SPLIT_MIN: i64 = 1;
+pub const SPLIT_MAX: i64 = 16;
+pub const MAX_CONN_MIN: i64 = 1;
+pub const MAX_CONN_MAX: i64 = 16;
+pub const LISTEN_PORT_MIN: i64 = 1024;
+pub const LISTEN_PORT_MAX: i64 = 65535;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppSettings {
+    #[serde(default)]
+    pub default_dir: String,
+    #[serde(default = "default_max_concurrent")]
+    pub max_concurrent: u32,
+    #[serde(default)]
+    pub global_download_limit: u64,
+    #[serde(default = "default_split")]
+    pub split: u32,
+    #[serde(default = "default_max_connection_per_server")]
+    pub max_connection_per_server: u32,
+    #[serde(default = "default_listen_port")]
+    pub listen_port: u16,
+    #[serde(default = "default_allowed_origins")]
+    pub allowed_origins: Vec<String>,
+}
+
+fn default_max_concurrent() -> u32 {
+    5
+}
+fn default_split() -> u32 {
+    5
+}
+fn default_max_connection_per_server() -> u32 {
+    5
+}
+fn default_listen_port() -> u16 {
+    16800
+}
+fn default_allowed_origins() -> Vec<String> {
+    vec![PIKPAK_DEFAULT_ORIGIN.to_string()]
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            default_dir: String::new(),
+            max_concurrent: default_max_concurrent(),
+            global_download_limit: 0,
+            split: default_split(),
+            max_connection_per_server: default_max_connection_per_server(),
+            listen_port: default_listen_port(),
+            allowed_origins: default_allowed_origins(),
+        }
+    }
+}
+
+impl AppSettings {
+    /// Defaults for a fresh DB: default_dir = first authorized dir (or empty), listen port
+    /// = the port this process is actually configured to listen on.
+    pub fn initial(authorized: &[PathBuf], listen_port: u16) -> Self {
+        Self {
+            default_dir: authorized
+                .first()
+                .map(|p| paths::display_path(p))
+                .unwrap_or_default(),
+            listen_port,
+            ..Self::default()
+        }
+    }
+}
+
+/// Partial PATCH body; numeric fields use i64 so range errors become 422 fields (not 400s).
+#[derive(Debug, Default, Deserialize)]
+pub struct SettingsPatch {
+    pub default_dir: Option<String>,
+    pub max_concurrent: Option<i64>,
+    pub global_download_limit: Option<i64>,
+    pub split: Option<i64>,
+    pub max_connection_per_server: Option<i64>,
+    pub listen_port: Option<i64>,
+    pub allowed_origins: Option<Vec<String>>,
+}
+
+impl SettingsPatch {
+    pub fn is_empty(&self) -> bool {
+        self.default_dir.is_none()
+            && self.max_concurrent.is_none()
+            && self.global_download_limit.is_none()
+            && self.split.is_none()
+            && self.max_connection_per_server.is_none()
+            && self.listen_port.is_none()
+            && self.allowed_origins.is_none()
+    }
+}
+
+/// Load persisted settings. Missing row -> initial defaults. Values are sanitized against the
+/// authorized dirs currently present in the environment (a removed root falls back to the first
+/// remaining root; no roots -> empty default_dir).
+pub async fn load_settings(
+    db: &SqlitePool,
+    authorized: &[PathBuf],
+    listen_port: u16,
+) -> AppSettings {
+    let stored: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+        .bind(SETTINGS_KEY)
+        .fetch_optional(db)
+        .await
+        .ok()
+        .flatten();
+    let mut value = match stored {
+        Some(raw) => match serde_json::from_str::<AppSettings>(&raw) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                tracing::warn!(%error, "stored app_settings JSON is invalid; using defaults");
+                AppSettings::initial(authorized, listen_port)
+            }
+        },
+        None => AppSettings::initial(authorized, listen_port),
+    };
+    sanitize_default_dir(&mut value, authorized);
+    value
+}
+
+pub fn sanitize_default_dir(settings: &mut AppSettings, authorized: &[PathBuf]) {
+    if authorized.is_empty() {
+        settings.default_dir.clear();
+        return;
+    }
+    let still_allowed = paths::clean_absolute(&settings.default_dir)
+        .map(|candidate| {
+            let roots = paths::clean_roots(authorized);
+            roots.iter().any(|root| candidate.starts_with(root))
+        })
+        .unwrap_or(false);
+    if !still_allowed {
+        settings.default_dir = paths::display_path(&authorized[0]);
+    }
+}
+
+pub async fn save_settings(db: &SqlitePool, settings: &AppSettings) -> Result<(), sqlx::Error> {
+    let value = serde_json::to_string(settings).expect("AppSettings serializes");
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES (?, ?) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(SETTINGS_KEY)
+    .bind(value)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Normalize an Origin string for the settings allow-list; `None` = invalid.
+pub fn normalize_origin(raw: &str) -> Option<String> {
+    let origin = raw.trim().trim_end_matches('/').to_ascii_lowercase();
+    if origin.is_empty() {
+        return None;
+    }
+    let rest = origin
+        .strip_prefix("https://")
+        .or_else(|| origin.strip_prefix("http://"))?;
+    if rest.is_empty()
+        || rest
+            .chars()
+            .any(|c| c.is_whitespace() || c == '/' || c == '?' || c == '#' || c == '@')
+    {
+        return None;
+    }
+    Some(origin)
+}
+
+/// Apply a PATCH to the current settings, validating every supplied field.
+/// Returns field errors (for 422 validation_error) without mutating `current`.
+pub fn apply_patch(
+    current: &AppSettings,
+    patch: &SettingsPatch,
+    authorized: &[PathBuf],
+) -> Result<AppSettings, Vec<(&'static str, String)>> {
+    let mut next = current.clone();
+    let mut fields: Vec<(&'static str, String)> = Vec::new();
+
+    if let Some(value) = patch.max_concurrent {
+        if !(MAX_CONCURRENT_MIN..=MAX_CONCURRENT_MAX).contains(&value) {
+            fields.push(("max_concurrent", "并发下载数需为 1–20 的整数。".to_string()));
+        } else {
+            next.max_concurrent = value as u32;
+        }
+    }
+    if let Some(value) = patch.global_download_limit {
+        if value < 0 {
+            fields.push((
+                "global_download_limit",
+                "全局限速不能为负数（KiB/s，0 = 不限）。".to_string(),
+            ));
+        } else {
+            next.global_download_limit = value as u64;
+        }
+    }
+    if let Some(value) = patch.split {
+        if !(SPLIT_MIN..=SPLIT_MAX).contains(&value) {
+            fields.push(("split", "每任务连接数需为 1–16 的整数。".to_string()));
+        } else {
+            next.split = value as u32;
+        }
+    }
+    if let Some(value) = patch.max_connection_per_server {
+        if !(MAX_CONN_MIN..=MAX_CONN_MAX).contains(&value) {
+            fields.push((
+                "max_connection_per_server",
+                "每服务器连接数需为 1–16 的整数。".to_string(),
+            ));
+        } else {
+            next.max_connection_per_server = value as u32;
+        }
+    }
+    if let Some(value) = patch.listen_port {
+        if !(LISTEN_PORT_MIN..=LISTEN_PORT_MAX).contains(&value) {
+            fields.push(("listen_port", "监听端口需在 1024–65535 之间。".to_string()));
+        } else {
+            next.listen_port = value as u16;
+        }
+    }
+    if let Some(dir) = &patch.default_dir {
+        if authorized.is_empty() {
+            if !dir.trim().is_empty() {
+                fields.push((
+                    "default_dir",
+                    "当前没有 fnOS 授权目录，default_dir 只能为空。".to_string(),
+                ));
+            } else {
+                next.default_dir = String::new();
+            }
+        } else {
+            match paths::resolve_dir_in_roots(dir, authorized, false) {
+                Ok(cleaned) => next.default_dir = paths::display_path(&cleaned),
+                Err(error) => fields.push(("default_dir", error.message())),
+            }
+        }
+    }
+    if let Some(origins) = &patch.allowed_origins {
+        let mut normalized: Vec<String> = Vec::new();
+        let mut invalid: Option<String> = None;
+        for raw in origins {
+            match normalize_origin(raw) {
+                Some(origin) => {
+                    if !normalized.iter().any(|existing| existing == &origin) {
+                        normalized.push(origin);
+                    }
+                }
+                None => {
+                    invalid = Some(format!(
+                        "来源格式不正确：{raw}。请填写完整的 http(s)://主机[:端口]。"
+                    ));
+                    break;
+                }
+            }
+        }
+        if let Some(message) = invalid {
+            fields.push(("allowed_origins", message));
+        } else {
+            next.allowed_origins = normalized;
+        }
+    }
+
+    if fields.is_empty() {
+        Ok(next)
+    } else {
+        Err(fields)
+    }
+}
+
+/// Global options pushed into aria2 for the settings we own.
+pub fn aria2_global_options(settings: &AppSettings) -> serde_json::Map<String, Value> {
+    let mut options = serde_json::Map::new();
+    options.insert(
+        "max-concurrent-downloads".to_string(),
+        Value::String(settings.max_concurrent.to_string()),
+    );
+    options.insert(
+        "max-overall-download-limit".to_string(),
+        Value::String(
+            settings
+                .global_download_limit
+                .saturating_mul(1024)
+                .to_string(),
+        ),
+    );
+    options.insert(
+        "split".to_string(),
+        Value::String(settings.split.to_string()),
+    );
+    options.insert(
+        "max-connection-per-server".to_string(),
+        Value::String(settings.max_connection_per_server.to_string()),
+    );
+    if !settings.default_dir.is_empty() {
+        options.insert(
+            "dir".to_string(),
+            Value::String(settings.default_dir.clone()),
+        );
+    }
+    options
+}
+
+/// Settings fields that require a call to aria2.changeGlobalOption when changed.
+pub fn aria2_related_change(old: &AppSettings, new: &AppSettings) -> bool {
+    old.default_dir != new.default_dir
+        || old.max_concurrent != new.max_concurrent
+        || old.global_download_limit != new.global_download_limit
+        || old.split != new.split
+        || old.max_connection_per_server != new.max_connection_per_server
+}
+
+/// Build the "effective" settings from aria2 getGlobalOption output (fallback: saved values).
+pub fn effective_from_global_option(
+    saved: &AppSettings,
+    global: &serde_json::Map<String, Value>,
+    actual_listen_port: u16,
+) -> AppSettings {
+    let read_str = |key: &str| -> Option<&str> { global.get(key).and_then(|value| value.as_str()) };
+    let mut effective = saved.clone();
+    effective.listen_port = actual_listen_port;
+    if let Some(value) = read_str("max-concurrent-downloads").and_then(|s| s.parse::<u32>().ok()) {
+        effective.max_concurrent = value;
+    }
+    if let Some(value) = read_str("max-overall-download-limit").and_then(|s| s.parse::<u64>().ok())
+    {
+        effective.global_download_limit = value / 1024;
+    }
+    if let Some(value) = read_str("split").and_then(|s| s.parse::<u32>().ok()) {
+        effective.split = value;
+    }
+    if let Some(value) = read_str("max-connection-per-server").and_then(|s| s.parse::<u32>().ok()) {
+        effective.max_connection_per_server = value;
+    }
+    if let Some(value) = read_str("dir") {
+        if !value.is_empty() {
+            effective.default_dir = value.to_string();
+        }
+    }
+    effective
+}
+
+/// Build the effective payload when no aria2 global options are available.
+pub fn effective_without_engine(saved: &AppSettings, actual_listen_port: u16) -> AppSettings {
+    let mut effective = saved.clone();
+    effective.listen_port = actual_listen_port;
+    effective
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn root() -> PathBuf {
+        PathBuf::from("/vol1/1000/Downloads")
+    }
+
+    #[test]
+    fn patch_validates_ranges_and_origins() {
+        let authorized = vec![root()];
+        let current = AppSettings::initial(&authorized, 16800);
+        let patch = SettingsPatch {
+            max_concurrent: Some(21),
+            split: Some(0),
+            max_connection_per_server: Some(17),
+            listen_port: Some(80),
+            allowed_origins: Some(vec!["not-an-origin".to_string()]),
+            ..Default::default()
+        };
+        let errors = apply_patch(&current, &patch, &authorized).unwrap_err();
+        let keys: Vec<&str> = errors.iter().map(|(key, _)| *key).collect();
+        for expected in [
+            "max_concurrent",
+            "split",
+            "max_connection_per_server",
+            "listen_port",
+            "allowed_origins",
+        ] {
+            assert!(
+                keys.contains(&expected),
+                "missing field error {expected}: {keys:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn patch_normalizes_and_validates_dirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let authorized_root = dir.path().join("Downloads");
+        std::fs::create_dir_all(&authorized_root).unwrap();
+        let authorized = vec![authorized_root.clone()];
+        let current = AppSettings::initial(&authorized, 16800);
+
+        let patch = SettingsPatch {
+            default_dir: Some(
+                authorized_root
+                    .join("movies")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            ..Default::default()
+        };
+        let next = apply_patch(&current, &patch, &authorized).unwrap();
+        assert!(next.default_dir.ends_with("movies"));
+
+        let outside = dir.path().join("elsewhere");
+        let patch = SettingsPatch {
+            default_dir: Some(outside.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let errors = apply_patch(&current, &patch, &authorized).unwrap_err();
+        assert_eq!(errors[0].0, "default_dir");
+
+        // No authorized dirs: empty default_dir is allowed, non-empty is rejected.
+        let current = AppSettings::initial(&[], 16800);
+        let ok = apply_patch(
+            &current,
+            &SettingsPatch {
+                default_dir: Some(String::new()),
+                ..Default::default()
+            },
+            &[],
+        )
+        .unwrap();
+        assert_eq!(ok.default_dir, "");
+        assert!(apply_patch(
+            &current,
+            &SettingsPatch {
+                default_dir: Some("/vol1/x".to_string()),
+                ..Default::default()
+            },
+            &[],
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn aria2_option_mapping_round_trips() {
+        let settings = AppSettings {
+            default_dir: "/vol1/1000/Downloads".to_string(),
+            max_concurrent: 7,
+            global_download_limit: 100,
+            split: 8,
+            max_connection_per_server: 6,
+            listen_port: 16800,
+            allowed_origins: vec![PIKPAK_DEFAULT_ORIGIN.to_string()],
+        };
+        let options = aria2_global_options(&settings);
+        assert_eq!(options["max-concurrent-downloads"], "7");
+        assert_eq!(options["max-overall-download-limit"], "102400");
+        assert_eq!(options["split"], "8");
+        assert_eq!(options["max-connection-per-server"], "6");
+        assert_eq!(options["dir"], "/vol1/1000/Downloads");
+
+        let mut global = serde_json::Map::new();
+        global.insert("max-concurrent-downloads".into(), Value::String("3".into()));
+        global.insert(
+            "max-overall-download-limit".into(),
+            Value::String("2048".into()),
+        );
+        global.insert("split".into(), Value::String("2".into()));
+        global.insert(
+            "max-connection-per-server".into(),
+            Value::String("4".into()),
+        );
+        global.insert(
+            "dir".into(),
+            Value::String("/vol1/1000/Downloads/actual".into()),
+        );
+        let effective = effective_from_global_option(&settings, &global, 16999);
+        assert_eq!(effective.max_concurrent, 3);
+        assert_eq!(effective.global_download_limit, 2);
+        assert_eq!(effective.split, 2);
+        assert_eq!(effective.max_connection_per_server, 4);
+        assert_eq!(effective.default_dir, "/vol1/1000/Downloads/actual");
+        assert_eq!(effective.listen_port, 16999);
+        assert_eq!(effective.allowed_origins, settings.allowed_origins);
+    }
+
+    #[test]
+    fn origin_normalization_matches_web_validation() {
+        assert_eq!(
+            normalize_origin(" HTTPS://PikPak-Web-8dq.pages.dev/ "),
+            Some("https://pikpak-web-8dq.pages.dev".to_string())
+        );
+        assert_eq!(
+            normalize_origin("http://localhost:5173"),
+            Some("http://localhost:5173".to_string())
+        );
+        assert_eq!(normalize_origin("https://example.com/path"), None);
+        assert_eq!(normalize_origin("ftp://example.com"), None);
+        assert_eq!(normalize_origin(""), None);
+    }
+}
