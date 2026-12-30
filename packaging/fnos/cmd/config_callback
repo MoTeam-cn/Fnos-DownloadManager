@@ -1,3 +1,25 @@
 #!/bin/bash
-# MoDL config_callback — 配置变更后无需重写文件或重启服务；授权目录由 fnOS 通过环境变量注入。
+# MoDL config_callback — fnOS 更新环境变量后（如「可访问文件」增删授权目录），
+# 重启正在运行的 server，让新的 TRIM_DATA_ACCESSIBLE_PATHS 生效。
+# 应用未运行时不要擅自启动；下次 start 自然读取新环境。
+# 官方文档：配置变更流程 config_init → 更新配置变量 → config_callback；
+# 需要“重启服务或通知应用进程”时在这里处理。
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)"
+MAIN="$SCRIPT_DIR/main"
+
+if [ ! -f "$MAIN" ]; then
+    exit 0
+fi
+
+if bash "$MAIN" status >/dev/null 2>&1; then
+    if bash "$MAIN" stop >/dev/null 2>&1 && bash "$MAIN" start >/dev/null 2>&1; then
+        exit 0
+    fi
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        printf 'MoDL: 授权目录已保存，但自动重启服务失败，请在应用中心手动停止后重新启动应用。\n' >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    fi
+    exit 1
+fi
 exit 0
