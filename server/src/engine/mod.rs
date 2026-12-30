@@ -33,6 +33,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 const RESTART_BASE_MS: u64 = 500;
 const RESTART_MAX_MS: u64 = 30_000;
+#[cfg(windows)]
 const WINDOWS_CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Matches web/src/types/api.ts EngineInfo (extra UI fields are camelCase).

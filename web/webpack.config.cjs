@@ -55,6 +55,8 @@ module.exports = {
       __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
       __VUE_I18N_FULL_INSTALL__: 'true',
       __VUE_I18N_LEGACY_API__: 'false',
+      // Production bundle served by modl-server defaults to the real API; dev server stays mock-first.
+      __MODL_DEFAULT_API_MODE__: JSON.stringify(isDev ? 'mock' : 'http'),
     }),
     ...(isDev ? [] : [new MiniCssExtractPlugin({ filename: 'css/[name].[contenthash:8].css' })]),
   ],

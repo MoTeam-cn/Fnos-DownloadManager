@@ -6,6 +6,8 @@ declare module '*.vue' {
   export default component;
 }
 
+declare const __MODL_DEFAULT_API_MODE__: 'mock' | 'http';
+
 interface Window {
   __MODL_API_MODE__?: 'mock' | 'http';
 }

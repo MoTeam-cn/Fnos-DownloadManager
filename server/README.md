@@ -19,9 +19,13 @@ Rust backend for **MoDL**, the fnOS download manager. The full S1 HTTP surface f
   shutdown/rpc-* methods; CORS only here (origins from `settings.allowed_origins`).
 - **Authorized dirs** come only from `TRIM_DATA_ACCESSIBLE_PATHS`; every add/change dir and every
   `deleteFiles` target is checked lexically and after symlink resolution.
+- **Static SPA** (`MODL_WEB_DIR`): single-port hosting of the built `web/dist` on non-API GET/HEAD paths
+  (history fallback to `index.html`); missing extension assets 404; `/api*` and `/jsonrpc*` are never
+  hijacked; CSP includes `frame-ancestors` for `'self'` plus the same Host on any port (fnOS iframe,
+  no X-Frame-Options DENY); index is no-store, hashed assets are immutable.
 
-Not implemented: static SPA serving (see Gaps). Database schema is declared as models and reconciled
-at startup by the GORM AutoMigrate-style engine (see `docs/auto-migration.md`).
+Database schema is declared as models and reconciled at startup by the GORM AutoMigrate-style engine
+(see `docs/auto-migration.md`).
 
 Toolchain: **rustc 1.94.1 / cargo 1.94.1**, Axum 0.8 (+multipart), Tokio 1, SQLx 0.8 (SQLite),
 jsonwebtoken 9.3, argon2 0.5, rand 0.8, sha2 0.10, base64 0.22, reqwest 0.12 (json, no TLS),
@@ -406,10 +410,10 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Last full run before the S1 additions (task-2): **22 unit + 19 integration, all passed**. After S1:
-**43 unit tests** passed (`cargo test --lib`), **19 auth_flow** passed, and **7 s1_flow** passed
-(`cargo test --test s1_flow`), and **10 auto_migrate** tests passed (`cargo test --test auto_migrate`);
-the final combined run after the auto-migration merge is by the lead.
+Final combined run after the static SPA merge (lead, 2026-12-30): **48 unit** (incl. 5 SPA unit tests) +
+**19 auth_flow** + **10 auto_migrate** + **7 s1_flow** + **6 static_spa** = **90 passed, 0 failed**;
+`cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` are clean. A 64-check real-aria2 e2e
+(including 12 single-port SPA checks) also passed; see the final section below for details.
 Tests use an injected `ManualClock` (expiry boundaries are exact; fake aria2 serves S1 integration tests
 without real subprocesses).
 
@@ -453,7 +457,8 @@ dir: setup → login → me → system → refresh → replay revoke → passwor
 | --- | --- |
 | `MODL_ARIA2_BIN` | aria2c executable. Unset or missing → engine `not_configured` (no crash, no spawn). |
 | `TRIM_DATA_ACCESSIBLE_PATHS` | fnOS authorized roots. Colon-separated; Windows drive colons are preserved; `;` is accepted on Windows. Only these roots may be written. |
-| `MODL_WEB_DIR` | Optional SPA build dir (currently parsed only; static serving is not implemented yet). |
+| `MODL_WEB_DIR` | Static SPA build dir (`index.html` + assets). Defaults to `../web/dist` or `web/dist` when present. Unset or no `index.html` → API-only behaviour. |
+| `MODL_FRAME_ANCESTORS` | Optional override for the CSP `frame-ancestors` source list on static responses (default: `'self'` + `http(s)://<request Host hostname>:*`, any port, for fnOS iframe embedding). |
 | `MODL_DATA_DIR` | Also holds `aria2.conf` (runtime, 0600 on Unix) and `aria2.session`. |
 
 ### Engine sidecar (`src/engine/`)
@@ -554,6 +559,37 @@ options and gives a new GID (the old result is purged); torrent/magnet tasks wit
   and note (`requires scope control · -32003`, `directory not allowed · -32004`, `token disabled`,
   `unauthorized`, `method not found`, engine errors). Multicall logs each subcall.
 
+### Static SPA hosting (`src/handlers/spa.rs`)
+
+- Active only when `config.web_dir` (or default `../web/dist` / `web/dist`) contains `index.html`;
+  otherwise the server is API-only exactly as before (non-API paths get the same JSON 404).
+- Router fallback: `/api`, `/api/...`, `/jsonrpc`, `/jsonrpc/...` always go to the API 404/405 path
+  (also after percent-decoding, so `/api%2fnope` is never the SPA). Everything else, for GET/HEAD only:
+  an existing regular file is served; an extension-less path (`/`, `/downloads`, `/settings/xyz`)
+  falls back to `index.html`; a missing path with an extension (`/js/missing.js`, `/favicon.ico`) is a
+  JSON 404. Other methods on static paths return 405 JSON with `Allow: GET, HEAD`.
+- Path safety: percent-decoded up to 4 rounds until stable; rejects `..`/`.` segments, NUL, backslashes,
+  drive/ADS colons, absolute (`/%2f...`) and UNC paths. The file is canonicalized and must still be a
+  regular file whose canonical path is inside the canonical web root; symlinks outside the root are
+  rejected (symlinks inside are allowed).
+- MIME by extension: html, js/mjs, css, json/map, svg, png/jpg/jpeg/gif/webp/avif, ico, woff2/woff/ttf/otf/eot,
+  txt, xml, wasm, webmanifest, csv, pdf; fallback application/octet-stream. HEAD returns the same headers
+  and Content-Length with an empty body.
+- Cache: `index.html`/HTML → `no-cache, no-store, must-revalidate`; hashed asset names (Vite-style
+  8+ alphanumeric token with a digit, e.g. `app.5973b82f.js`, `index-9f8e7d6c.js`) →
+  `public, max-age=31536000, immutable`; other static files → `no-cache`. API responses remain
+  `Cache-Control: no-store` (middleware only fills the header when the handler did not set one).
+- Security headers on static responses (also static 404/405): CSP
+  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;
+  font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';
+  frame-ancestors <sources>`, plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+  **No `X-Frame-Options`** is ever set. `<sources>` = `'self' http://<hostname>:* https://<hostname>:*`
+  derived from the request Host (port stripped; IPv6 bracketed; invalid Host → `'self'` only), so a fnOS
+  panel page on the same host can embed the app from any port. `MODL_FRAME_ANCESTORS` overrides only the
+  frame-ancestors source list. No cookies, no CORS headers on static responses.
+- Static files are read into memory (web/dist bundles are small). No ETag/Last-Modified/Range support yet
+  (cache busting relies on Vite content hashes).
+
 ### Database
 
 The S1 tables (`api_tokens`, `audit_log`, `task_meta`, plus the pre-existing auth/settings tables) are
@@ -574,18 +610,23 @@ removed. Handlers use parameterized DML only, never DDL.
   torrent, deleteFiles safety incl. escaping-file refusal, bulk remove/delete); SSE auth + snapshot +
   delta upsert/remove + subscriber cleanup.
 
-Last green run before the auto-migration integration (rustc 1.94.1, Windows): **43 unit tests**
-(paths/settings/tokens/tasks/engine/config/auth/clock/router/state), **19 auth_flow**, **7 s1_flow** —
-all passed. `cargo fmt --all -- --check` clean; the 6 clippy `-D warnings` findings were fixed
-(engine OpenOptions truncate, rpc `result_large_err`, tokens `type_complexity`, test lints). Lead also ran a
-49-check real-aria2 e2e against this build (engine 1.37.0, settings live, tokens, RPC scope/dir, add/pause/
-unpause/remove, snapshot, SSE, CORS) — all passed. Final `cargo fmt/clippy/test` + e2e after the
-auto-migration merge are run by the lead.
+- `tests/static_spa.rs` (6 tests): index + history fallback + CSP directives/frame-ancestors for
+  host:port, IPv6, bare hostname, missing Host and MODL_FRAME_ANCESTORS override; no XFO/cookie/CORS;
+  MIME + immutable/no-cache + HEAD semantics; missing-asset 404 vs API 404/405 non-hijack (incl. encoded
+  `/api%2fnope`); traversal/double-encoding/backslash/NUL/symlink escape; API-only fallback when
+  web_dir/index.html is absent; real `web/dist` smoke.
+
+Final run after the auto-migration + static SPA merge (rustc 1.94.1, Windows): **48 unit tests**
+(paths/settings/tokens/tasks/engine/config/auth/clock/router/state incl. 5 SPA unit tests),
+**19 auth_flow**, **10 auto_migrate**, **7 s1_flow**, **6 static_spa** — **90 passed, 0 failed**.
+`cargo fmt --all -- --check` clean; `cargo clippy --all-targets -- -D warnings` clean. Lead also ran a
+49-check real-aria2 e2e against the S1 build (engine 1.37.0, settings live, tokens, RPC scope/dir,
+add/pause/unpause/remove, snapshot, SSE, CORS) — all passed.
 
 ## Gaps / next slices
 
-- **Static SPA serving is not implemented**: `MODL_WEB_DIR` is parsed but no static files are served yet;
-  the SPA is still served separately. No TLS; `/api/*` CORS stays disabled by design.
+- Static SPA covers GET/HEAD with Vite-hashed assets; no ETag/Last-Modified/Range and no precompressed
+  (br/gzip) negotiation. No TLS (terminate at a reverse proxy); `/api/*` CORS stays disabled by design.
 - `retry` creates a new GID and cannot retry torrents/magnets without URIs; no persisted torrent payload.
 - Torrent upload cap is 2 MB; larger torrents get an inline outcome error. No metalink upload REST route
   (metalink works only through `/jsonrpc`).
@@ -596,6 +637,5 @@ auto-migration merge are run by the lead.
   in-memory per-IP login backoff (not shared across instances; `X-Forwarded-For` ignored).
 - No auth-check cache (one SQLite read per protected request); no automatic DB backup before auto-migration.
 - No `/api/auth/refresh` rate limit; no account lockout beyond per-IP backoff.
-- Static SPA/CSP iframe hosting for fnOS (frame-ancestors) remains for a later slice.
 
 Design references: `docs/design-v0.3.md` §5.2–5.5, §6.9–6.10, §7.2–7.5; `docs/auto-migration.md`.

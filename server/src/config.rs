@@ -35,6 +35,9 @@ pub struct AppConfig {
     pub aria2_bin: Option<PathBuf>,
     /// `MODL_WEB_DIR` — optional static SPA build directory (`index.html` + assets).
     pub web_dir: Option<PathBuf>,
+    /// `MODL_FRAME_ANCESTORS` — optional CSP `frame-ancestors` source list for static responses.
+    /// When unset, static responses allow `'self'` plus the request Host on any port (fnOS iframe).
+    pub frame_ancestors: Option<String>,
     /// Argon2id parameters (production defaults: 19 MiB, 2 iterations, 1 lane).
     pub argon2: Argon2Config,
     /// Failed-login backoff parameters.
@@ -81,6 +84,7 @@ impl AppConfig {
         let web_dir = env_string("MODL_WEB_DIR")
             .map(PathBuf::from)
             .or_else(default_web_dir);
+        let frame_ancestors = env_string("MODL_FRAME_ANCESTORS");
 
         Ok(Self {
             listen,
@@ -93,6 +97,7 @@ impl AppConfig {
             authorized_dirs,
             aria2_bin,
             web_dir,
+            frame_ancestors,
             argon2: Argon2Config::default(),
             login_limit: LoginLimitConfig::default(),
         })
@@ -115,6 +120,7 @@ impl AppConfig {
             authorized_dirs: Vec::new(),
             aria2_bin: None,
             web_dir: None,
+            frame_ancestors: None,
             argon2: Argon2Config::for_tests(),
             login_limit: LoginLimitConfig::default(),
         }

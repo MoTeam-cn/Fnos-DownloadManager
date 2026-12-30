@@ -13,7 +13,7 @@ use axum::Router;
 use crate::auth;
 use crate::auth::middleware::require_auth;
 use crate::error::AppError;
-use crate::handlers::{events, rpc, settings, setup, system, tasks, tokens};
+use crate::handlers::{events, rpc, settings, setup, spa, system, tasks, tokens};
 use crate::state::AppState;
 
 /// Raised global body cap (torrent multipart + base64 JSON-RPC addTorrent). JSON API bodies
@@ -69,7 +69,9 @@ pub fn build_router(state: AppState) -> Router {
         .merge(protected)
         // aria2-compatible JSON-RPC gateway: its own token auth + CORS (not the admin JWT).
         .route("/jsonrpc", post(rpc::rpc_post).options(rpc::rpc_options))
-        .fallback(not_found)
+        // Unknown API routes stay JSON 404s; other paths are served by the SPA (when
+        // MODL_WEB_DIR holds an index.html) or fall back to the same JSON 404.
+        .fallback(spa::fallback)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state.clone(), origin_guard))
         .layer(middleware::from_fn(security_headers))
@@ -160,11 +162,15 @@ pub fn origin_is_allowed(allowed_origins: &[String], origin: &str, host: Option<
     origin_port == host_port
 }
 
-/// Cache-Control: no-store + nosniff on every API response. Never sets any cookie.
+/// API responses get Cache-Control: no-store; static SPA handlers set their own cache policy
+/// (index no-store/no-cache, hashed assets immutable) which this middleware preserves.
+/// Always adds nosniff + no-referrer and never sets any cookie.
 async fn security_headers(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if !headers.contains_key(header::CACHE_CONTROL) {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
@@ -174,10 +180,6 @@ async fn security_headers(request: Request, next: Next) -> Response {
         HeaderValue::from_static("no-referrer"),
     );
     response
-}
-
-async fn not_found() -> AppError {
-    AppError::not_found()
 }
 
 async fn method_not_allowed() -> AppError {
