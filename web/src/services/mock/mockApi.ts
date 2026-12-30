@@ -552,8 +552,8 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
       return withDelta(() => {
         const next: AppSettings = { ...db.settings, ...patch, allowed_origins: [...(patch.allowed_origins ?? db.settings.allowed_origins)] };
         const fields: Record<string, string> = {};
-        if ('max_concurrent' in patch && (!Number.isInteger(next.max_concurrent) || next.max_concurrent < 1 || next.max_concurrent > 20)) {
-          fields.max_concurrent = '并发下载数需为 1–20 的整数。';
+        if ('max_concurrent' in patch && (!Number.isInteger(next.max_concurrent) || next.max_concurrent < 1 || next.max_concurrent > 5)) {
+          fields.max_concurrent = '并发下载数需为 1–5 的整数。';
         }
         if ('global_download_limit' in patch && (!Number.isFinite(next.global_download_limit) || next.global_download_limit < 0)) {
           fields.global_download_limit = '全局限速不能为负数。';

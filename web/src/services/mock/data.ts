@@ -10,7 +10,7 @@ export const AUTHORIZED_DIRS: string[] = ['/vol1/1000/Downloads', '/vol1/1000/Me
 
 export const DEFAULT_SETTINGS: AppSettings = {
   default_dir: '/vol1/1000/Downloads',
-  max_concurrent: 5,
+  max_concurrent: 2,
   global_download_limit: 0,
   split: 5,
   max_connection_per_server: 5,
@@ -191,6 +191,26 @@ export function createSeedTasks(now = Date.now()): Task[] {
     });
   }
 
+  // 让种子数据遵守默认并发上限：默认 2 时，多出的 active 种子任务排到等待队列末尾，
+  // 避免 mock 初始就出现「并发 5 / 上限 2」的矛盾；排队序号按加入时间重排。
+  const maxActive = Math.max(1, DEFAULT_SETTINGS.max_concurrent);
+  const seedActive = tasks
+    .filter((t) => t.status === 'active')
+    .sort((a, b) => new Date(a.addedAt ?? 0).getTime() - new Date(b.addedAt ?? 0).getTime());
+  const keepActive = new Set(seedActive.slice(0, maxActive).map((t) => t.gid));
+  for (const t of seedActive) {
+    if (keepActive.has(t.gid)) continue;
+    t.status = 'waiting';
+    t.queuePosition = null;
+    t.connections = 0;
+    t.downloadSpeed = 0;
+    t.etaSeconds = null;
+  }
+  const seedWaiting = tasks
+    .filter((t) => t.status === 'waiting')
+    .sort((a, b) => new Date(a.addedAt ?? 0).getTime() - new Date(b.addedAt ?? 0).getTime());
+  seedWaiting.forEach((t, index) => { t.queuePosition = index + 1; });
+
   return tasks;
 }
 
@@ -240,5 +260,5 @@ export function createSeedActivity(now = Date.now()): AuditEntry[] {
   }));
 }
 
-export const MOCK_DB_VERSION = 1;
+export const MOCK_DB_VERSION = 2;
 

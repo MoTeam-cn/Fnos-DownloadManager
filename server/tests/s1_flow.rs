@@ -20,7 +20,7 @@ async fn settings_patch_effective_and_restart_required() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(r.body["authorized_dirs"], json!([root]));
     assert_eq!(r.body["settings"]["default_dir"], root.as_str());
-    assert_eq!(r.body["settings"]["max_concurrent"], 5);
+    assert_eq!(r.body["settings"]["max_concurrent"], 2);
     assert_eq!(r.body["settings"]["listen_port"], 16800);
     assert_eq!(
         r.body["settings"]["allowed_origins"],
@@ -41,7 +41,7 @@ async fn settings_patch_effective_and_restart_required() {
     let r = h
         .patch("/api/settings")
         .json(json!({
-            "default_dir": sub_text, "max_concurrent": 8, "global_download_limit": 100,
+            "default_dir": sub_text, "max_concurrent": 4, "global_download_limit": 100,
             "split": 3, "max_connection_per_server": 4, "listen_port": 17000,
             "allowed_origins": [" HTTPS://PikPak-Web-8dq.pages.dev/ ", "http://localhost:5173"]
         }))
@@ -50,7 +50,7 @@ async fn settings_patch_effective_and_restart_required() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let s = &r.body["settings"];
     assert_eq!(s["default_dir"], sub_text.as_str());
-    assert_eq!(s["max_concurrent"], 8);
+    assert_eq!(s["max_concurrent"], 4);
     assert_eq!(s["global_download_limit"], 100);
     assert_eq!(s["listen_port"], 17000);
     assert_eq!(
@@ -59,7 +59,7 @@ async fn settings_patch_effective_and_restart_required() {
     );
     let e = &r.body["effective"];
     assert_eq!(e["default_dir"], sub_text.as_str());
-    assert_eq!(e["max_concurrent"], 8);
+    assert_eq!(e["max_concurrent"], 4);
     assert_eq!(e["global_download_limit"], 100);
     assert_eq!(e["split"], 3);
     assert_eq!(e["max_connection_per_server"], 4);
@@ -70,7 +70,7 @@ async fn settings_patch_effective_and_restart_required() {
         .last_call("aria2.changeGlobalOption")
         .expect("changeGlobalOption")
         .remove(0);
-    assert_eq!(opts["max-concurrent-downloads"], "8");
+    assert_eq!(opts["max-concurrent-downloads"], "4");
     assert_eq!(opts["max-overall-download-limit"], "102400");
     assert_eq!(opts["split"], "3");
     assert_eq!(opts["max-connection-per-server"], "4");
@@ -78,7 +78,7 @@ async fn settings_patch_effective_and_restart_required() {
 
     let outside = h.root_dir.path().join("outside");
     let r = h.patch("/api/settings").json(json!({
-        "max_concurrent": 21, "split": 0, "listen_port": 80, "default_dir": outside.to_string_lossy()
+        "max_concurrent": 6, "split": 0, "listen_port": 80, "default_dir": outside.to_string_lossy()
     })).send().await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
     assert_eq!(r.error_code(), "validation_error");
@@ -90,7 +90,7 @@ async fn settings_patch_effective_and_restart_required() {
         );
     }
     let after = h.get("/api/settings").send().await;
-    assert_eq!(after.body["settings"]["max_concurrent"], 8);
+    assert_eq!(after.body["settings"]["max_concurrent"], 4);
     assert_eq!(after.body["settings"]["default_dir"], sub_text.as_str());
 }
 

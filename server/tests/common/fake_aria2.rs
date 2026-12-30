@@ -36,7 +36,7 @@ impl FakeAria2 {
     pub async fn spawn(default_dir: &str) -> Self {
         let mut global = Map::new();
         global.insert("dir".into(), Value::String(default_dir.to_string()));
-        global.insert("max-concurrent-downloads".into(), Value::String("5".into()));
+        global.insert("max-concurrent-downloads".into(), Value::String("2".into()));
         global.insert(
             "max-overall-download-limit".into(),
             Value::String("0".into()),

@@ -54,9 +54,11 @@
   --font-sans: 'Inter', 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
   --font-mono: 'JetBrains Mono', 'SFMono-Regular', 'Cascadia Code', 'Consolas', 'Liberation Mono', monospace;
   --sidebar-w: 228px;
-  --row-h: 64px;
-  --task-cols: 40px 34px minmax(0, 1fr) 104px 74px;
-  --task-pad: 0 8px 0 2px;
+  --row-h: 54px;
+  --task-head-h: 36px;
+  /* 任务表：表头 / TaskRow / 骨架共用同一列网格；断点隐藏规则见文件末尾（表头与行必须同步）。 */
+  --task-cols: 32px minmax(120px, 1fr) 74px 108px 96px 88px 74px 62px 100px 64px;
+  --task-pad: 0 8px 0 4px;
 }
 
 [data-theme='dark'] {
@@ -113,15 +115,27 @@
   --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
-[data-density='compact'] { --row-h: 52px; }
+[data-density='compact'] { --row-h: 46px; }
 
+/* 任务面板响应式列：表头 .list-head、TaskRow、骨架 .skeleton-row 的子元素都带 task-col-* 类，
+   隐藏规则写在这里保证三处完全同步；--task-cols 的列数必须与可见列一致。 */
 @media (max-width: 1200px) {
-  :root { --sidebar-w: 212px; }
+  :root {
+    --sidebar-w: 212px;
+    --task-cols: 32px minmax(120px, 1fr) 74px 108px 96px 88px 74px 62px 64px;
+  }
+  .task-col-time { display: none !important; }
+}
+@media (max-width: 1100px) {
+  :root { --task-cols: 32px minmax(120px, 1fr) 74px 108px 96px 88px 74px 64px; }
+  .task-col-conn { display: none !important; }
 }
 @media (max-width: 860px) {
-  :root { --task-cols: 40px 32px minmax(0, 1fr) 74px; }
+  :root { --task-cols: 32px minmax(120px, 1fr) 104px 92px 80px 64px; }
+  .task-col-size, .task-col-eta { display: none !important; }
 }
 @media (max-width: 640px) {
-  :root { --task-cols: 38px 30px minmax(0, 1fr) 42px; --task-pad: 0 0 0 0; }
+  :root { --task-cols: 30px minmax(0, 1fr) 84px 76px 44px; --task-pad: 0 6px 0 2px; }
+  .task-col-speed { display: none !important; }
 }
 

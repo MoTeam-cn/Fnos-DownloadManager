@@ -181,7 +181,7 @@ Motrix FNOS 的毛病已经被验证清楚了：
 ### 4.3 引擎：Aria2 Next 2.8.6
 
 - 直接用上游 Aria2 Next 2.8.6 的 Linux x86_64 / aarch64 二进制，随 FPK 分发；校验 sha256。它是 GPL-2.0：关于页和发布包附 `COPYING` 与源码链接，发布时保留 GPL 合规。
-- 启动参数（内部）：`--enable-rpc=true`、`--rpc-listen-all=false`、`--rpc-listen-port=<随机空闲端口>`、`--rpc-secret=<每次启动随机>`、`--save-session=<data>/aria2.session`、`--input-file=<data>/aria2.session`、`--save-session-interval=30`、`--state-dir=<data>/aria2-state`（必须位于 MODL_DATA_DIR 且目录 0700，避免 aria2-next 2.8.x 默认落到不可写的 HOME 导致 error 17）、`--continue=true`、`--max-concurrent-downloads=<设置>`、`--max-download-result=1000`。
+- 启动参数（内部）：`--enable-rpc=true`、`--rpc-listen-all=false`、`--rpc-listen-port=<随机空闲端口>`、`--rpc-secret=<每次启动随机>`、`--save-session=<data>/aria2.session`、`--input-file=<data>/aria2.session`、`--save-session-interval=30`、`--state-dir=<data>/aria2-state`（必须位于 MODL_DATA_DIR 且目录 0700，避免 aria2-next 2.8.x 默认落到不可写的 HOME 导致 error 17）、`--continue=true`、`--max-concurrent-downloads=<设置，默认 2、范围 1–5>`、`--max-download-result=1000`、`--max-tries=0`、`--retry-wait=10`、`--max-file-not-found=10`（对齐 Motrix 的 503 重试：503 每 10s 无限重试，404 最多 10 次；避免 aria2-next 默认 max-tries=5 连续 503 快速失败 error 29）。
 - secret 不放进命令行（`ps` 可见）——写进私有 data 目录、权限 0600 的运行时配置文件。
 - 生命周期：start → 轮询 `getVersion` 就绪 → ready；stop 时先 `aria2.saveSession` 再 `aria2.shutdown`，超时后 kill；崩溃时指数退避重启，UI 顶部提示“引擎异常，正在重启（第 N 次）”。
 - 引擎的完整 RPC 只给 modl-server 用；UI 和 PikPakWeb 永远只对 16800 说话。
@@ -406,7 +406,7 @@ Motrix FNOS 的毛病已经被验证清楚了：
 
 | 分组 | 内容 | 交互 |
 | --- | --- | --- |
-| 下载 | 默认下载目录（**只能从 fnOS 已授权目录里选**）；并发下载数（1–20，默认 5）；全局限速（不限 / KB/s）；连接设置（每任务连接数、每服务器连接数，可先放“高级”） | 表单；保存时底部出现 `有未保存更改`，[放弃]/[应用]；应用成功 toast，失败保留输入并在字段下显示原因 |
+| 下载 | 默认下载目录（**只能从 fnOS 已授权目录里选**）；并发下载数（1–5，默认 2；旧库 >5 读取时 clamp 到 5）；全局限速（不限 / KB/s）；连接设置（每任务连接数、每服务器连接数，可先放“高级”） | 表单；保存时底部出现 `有未保存更改`，[放弃]/[应用]；应用成功 toast，失败保留输入并在字段下显示原因 |
 | 网络 | 监听端口；允许的 CORS 来源列表 | 端口改动提示“保存后需要重启应用”；来源可增删；提示 PikPakWeb 地址 |
 | 外观 | 主题：跟随系统/浅色/深色；密度：舒适/紧凑 | 立即生效，无需保存 |
 | 关于 | 版本、构建 SHA、Aria2 Next 版本、GPL 声明与源码链接、日志导出 | 只读 |

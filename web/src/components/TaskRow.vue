@@ -35,6 +35,37 @@ const percent = computed(() => {
   if (props.task.status === 'complete') return 100;
   return Math.min(99, Math.floor(percentOf(props.task.completedBytes, props.task.totalBytes)));
 });
+const statusInfo = computed<{ label: string; tone: 'active' | 'waiting' | 'paused' | 'complete' | 'error' | 'removing' | 'meta' }>(() => {
+  if (isMeta.value) return { label: '获取元数据', tone: 'meta' };
+  switch (props.task.status) {
+    case 'active': return { label: '下载中', tone: 'active' };
+    case 'waiting': return { label: '等待中', tone: 'waiting' };
+    case 'paused': return { label: '已暂停', tone: 'paused' };
+    case 'complete': return { label: '已完成', tone: 'complete' };
+    case 'error': return { label: '失败', tone: 'error' };
+    case 'removing': return { label: '移除中', tone: 'removing' };
+    default: return { label: '未知', tone: 'waiting' };
+  }
+});
+const sizeText = computed(() => (props.task.totalBytes > 0 ? formatBytes(props.task.totalBytes) : '—'));
+const sizeTitle = computed(() => (props.task.totalBytes > 0
+  ? '已完成 ' + formatBytes(props.task.completedBytes) + ' / 共 ' + formatBytes(props.task.totalBytes)
+  : '大小未知'));
+const etaText = computed(() => {
+  if (props.task.status !== 'active' || isMeta.value) return '—';
+  return formatEta(props.task.etaSeconds).replace(/^剩余\s*/, '') || '—';
+});
+const connText = computed(() => (props.task.status === 'active' && !isMeta.value ? String(props.task.connections ?? 0) : '—'));
+const timeValue = computed(() => (props.view === 'completed' ? props.task.completedAt : props.task.addedAt));
+const timeText = computed(() => formatSmartDateTime(timeValue.value ?? null));
+const timeTitle = computed(() => (props.view === 'completed' ? '完成时间：' : '添加时间：') + (timeValue.value ?? '—'));
+const sublineText = computed(() => {
+  const dir = props.task.dir?.trim();
+  if (props.task.status === 'waiting' && props.task.queuePosition != null) {
+    return '排队第 ' + props.task.queuePosition + ' 位' + (dir ? ' · ' + dir : '');
+  }
+  return dir ? '保存到 ' + dir : '';
+});
 const errorText = computed(() => describeTaskError(props.task));
 const speedText = computed(() => (props.task.status === 'active' && !isMeta.value ? formatSpeed(props.task.downloadSpeed) : ''));
 const completedLabel = computed(() => formatSmartDateTime(props.task.completedAt));
@@ -121,104 +152,75 @@ void mdiContentCopy;
     class="task-row" :class="{ 'is-selected': selected, 'is-highlight': highlighted, 'is-menu-open': menuOpen, 'is-error': task.status === 'error' }"
     :data-task-gid="task.gid" tabindex="0" @click="onRowClick" @keydown="onRowKeydown" @focusin="onFocusIn"
   >
-    <div class="cell-check" @click.stop>
+    <div class="cell cell-check task-col-check" @click.stop>
       <button
         type="button" class="check" role="checkbox" :aria-checked="selected ? 'true' : 'false'"
-        :aria-label="`选择 ${name}`" @click="onCheckClick"
+        :aria-label="'选择 ' + name" @click="onCheckClick"
       >
         <AppIcon v-if="selected" :path="mdiCheck" :size="13" />
       </button>
     </div>
 
-    <span class="file-icon" :class="`cat-${category}`" aria-hidden="true"><AppIcon :path="icon" :size="19" /></span>
-
-    <div class="row-main">
-      <div class="row-title">
-        <VTooltip v-if="!isMeta" :text="name" location="top" :open-delay="500">
-          <template #activator="{ props: tipProps }">
-            <span class="task-name" v-bind="tipProps">{{ name }}</span>
-          </template>
-        </VTooltip>
-        <span v-else class="task-name is-meta">{{ name }}</span>
-      </div>
-
-      <div class="row-meta">
-        <!-- 下载中 -->
-        <template v-if="task.status === 'active' && !isMeta">
-          <div class="progress" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100" :aria-label="`${name} 下载进度`">
-            <div class="progress-fill" :style="{ width: `${percent}%` }" />
-          </div>
-          <span class="pct">{{ percent }}%</span>
-          <span class="sizes">{{ formatBytes(task.completedBytes) }} / {{ formatBytes(task.totalBytes) }}</span>
-          <span class="row-eta">{{ formatEta(task.etaSeconds) }}</span>
-        </template>
-
-        <!-- 磁力：正在获取元数据，不显示假进度 -->
-        <template v-else-if="isMeta">
-          <span class="state-label is-meta">
-            <AppIcon :path="mdiLoading" :size="15" class="icon-spin" /> 正在获取元数据…
-          </span>
-          <span class="row-eta">不占用下载连接</span>
-        </template>
-
-        <!-- 等待中 -->
-        <template v-else-if="task.status === 'waiting'">
-          <span class="state-label is-muted">
-            <AppIcon :path="mdiClockOutline" :size="15" /> 排队中 · 第 {{ task.queuePosition ?? '—' }} 位
-          </span>
-          <span class="sizes">{{ formatBytes(task.totalBytes) }}</span>
-        </template>
-
-        <!-- 已暂停 -->
-        <template v-else-if="task.status === 'paused'">
-          <div class="progress is-muted" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100" :aria-label="`${name} 下载进度`">
-            <div class="progress-fill" :style="{ width: `${percent}%` }" />
-          </div>
-          <span class="state-label is-muted"><AppIcon :path="mdiPause" :size="15" /> 已暂停 · {{ percent }}%</span>
-          <span class="sizes">{{ formatBytes(task.completedBytes) }} / {{ formatBytes(task.totalBytes) }}</span>
-        </template>
-
-        <!-- 已完成 -->
-        <template v-else-if="task.status === 'complete'">
-          <span class="state-label is-done"><AppIcon :path="mdiCheckCircleOutline" :size="15" /> 已完成</span>
-          <span class="sizes">{{ formatBytes(task.totalBytes) }}</span>
-          <span class="row-eta">{{ completedLabel }}</span>
-        </template>
-
-        <!-- 失败 -->
-        <template v-else-if="task.status === 'error'">
-          <span class="state-label is-error">
-            <AppIcon :path="mdiAlertOutline" :size="15" />
-            <span class="error-text" :title="errorText">{{ errorText }}</span>
-          </span>
+    <div class="cell cell-name task-col-name">
+      <span class="file-icon" :class="'cat-' + category" aria-hidden="true"><AppIcon :path="icon" :size="17" /></span>
+      <div class="name-main">
+        <div class="name-line">
+          <VTooltip v-if="!isMeta" :text="name" location="top" :open-delay="500">
+            <template #activator="{ props: tipProps }">
+              <span class="task-name" v-bind="tipProps">{{ name }}</span>
+            </template>
+          </VTooltip>
+          <span v-else class="task-name is-meta">{{ name }}</span>
+        </div>
+        <div v-if="task.status === 'error'" class="name-sub is-error">
+          <span class="error-text" :title="errorText">{{ errorText }}</span>
           <button type="button" class="inline-retry" :disabled="blocked || pending" @click.stop="actions.retry(task)">
-            <AppIcon v-if="pending" :path="mdiLoading" :size="14" class="icon-spin" />
+            <AppIcon v-if="pending" :path="mdiLoading" :size="12" class="icon-spin" />
             {{ pending ? '重试中…' : '重试' }}
           </button>
-        </template>
-
-        <template v-else>
-          <span class="state-label is-muted">正在移除…</span>
-        </template>
+        </div>
+        <div v-else class="name-sub">
+          <span class="sub-text" :title="sublineText">{{ sublineText }}</span>
+        </div>
       </div>
     </div>
 
-    <div class="cell-speed">
-      <span v-if="speedText" class="speed-text">{{ speedText }}</span>
+    <div class="cell cell-size num task-col-size" :title="sizeTitle">{{ sizeText }}</div>
+
+    <div
+      class="cell cell-progress task-col-progress"
+      :role="isMeta ? undefined : 'progressbar'" :aria-valuenow="isMeta ? undefined : percent"
+      aria-valuemin="0" aria-valuemax="100" :aria-label="name + ' 下载进度'"
+    >
+      <div class="progress" :class="'tone-' + statusInfo.tone">
+        <div class="progress-fill" :style="{ width: percent + '%' }" />
+      </div>
+      <span class="pct">{{ isMeta ? '—' : percent + '%' }}</span>
     </div>
 
-    <div class="row-actions" @click.stop>
+    <div class="cell cell-status task-col-status">
+      <span class="status-pill" :class="'tone-' + statusInfo.tone" :title="statusInfo.label">
+        <span class="status-dot" aria-hidden="true" />{{ statusInfo.label }}
+      </span>
+    </div>
+
+    <div class="cell cell-speed num task-col-speed" :class="{ 'is-empty': !speedText }">{{ speedText || '—' }}</div>
+    <div class="cell cell-eta num task-col-eta" :class="{ 'is-empty': etaText === '—' }">{{ etaText }}</div>
+    <div class="cell cell-conn num task-col-conn" :class="{ 'is-empty': connText === '—' }">{{ connText }}</div>
+    <div class="cell cell-time task-col-time" :title="timeTitle">{{ timeText }}</div>
+
+    <div class="cell cell-actions task-col-actions" @click.stop>
       <button
         v-if="canToggle" type="button" class="icon-btn row-act row-pause"
-        :aria-label="`${pauseLabel} ${name}`" :title="blocked ? '下载引擎暂不可用，无法操作' : pauseLabel"
+        :aria-label="pauseLabel + ' ' + name" :title="blocked ? '下载引擎暂不可用，无法操作' : pauseLabel"
         :disabled="blocked || pending" @click="actions.togglePause(task)"
       >
-        <AppIcon :path="pending ? mdiLoading : task.status === 'paused' ? mdiPlay : mdiPause" :size="18" :class="{ 'icon-spin': pending }" />
+        <AppIcon :path="pending ? mdiLoading : task.status === 'paused' ? mdiPlay : mdiPause" :size="17" :class="{ 'icon-spin': pending }" />
       </button>
       <VMenu content-class="app-menu" location="bottom end" :offset="[0, 4]" @update:model-value="onMenuModel">
         <template #activator="{ props: menuProps }">
-          <button type="button" class="icon-btn row-act" v-bind="menuProps" :aria-label="`更多操作：${name}`" title="更多操作">
-            <AppIcon :path="mdiDotsVertical" :size="18" />
+          <button type="button" class="icon-btn row-act" v-bind="menuProps" :aria-label="'更多操作：' + name" title="更多操作">
+            <AppIcon :path="mdiDotsVertical" :size="17" />
           </button>
         </template>
         <VList density="compact" class="row-menu" role="menu">
@@ -252,10 +254,14 @@ void mdiContentCopy;
 }
 .task-row:hover { background: var(--row-hover); }
 .task-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; z-index: 1; }
-.task-row.is-selected { background: var(--selected-bg); }
+.task-row.is-selected { background: var(--selected-bg); box-shadow: inset 2px 0 0 var(--primary); }
 .task-row.is-selected:hover { background: var(--selected-bg-hover); }
 .task-row.is-highlight { animation: row-highlight 3s ease-out; }
-.task-row.is-error:hover { background: var(--row-hover); }
+
+.cell { min-width: 0; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.is-empty { color: var(--text-3); opacity: 0.55; }
+
 .cell-check { display: flex; align-items: center; justify-content: center; height: 100%; }
 .check {
   width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
@@ -270,8 +276,10 @@ void mdiContentCopy;
 .check:hover::before { border-color: var(--primary); }
 .check:hover[aria-checked='true'] { background: var(--primary-strong); }
 .check:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.cell-name { display: flex; align-items: center; gap: 8px; overflow: hidden; }
 .file-icon {
-  width: 30px; height: 30px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center;
+  flex: none; width: 28px; height: 28px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center;
   background: var(--icon-bg); color: var(--text-2);
 }
 .file-icon.cat-video { color: var(--icon-video); }
@@ -280,61 +288,80 @@ void mdiContentCopy;
 .file-icon.cat-disc { color: var(--icon-disc); }
 .file-icon.cat-document { color: var(--icon-doc); }
 .file-icon.cat-magnet, .file-icon.cat-torrent { color: var(--primary-strong); }
-.row-main { min-width: 0; padding-left: 4px; display: flex; flex-direction: column; justify-content: center; gap: 4px; height: 100%; }
-.row-title { display: flex; align-items: center; gap: 6px; min-width: 0; height: 20px; }
+.name-main { min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 1px; height: 100%; }
+.name-line { display: flex; align-items: center; gap: 6px; min-width: 0; height: 19px; }
 .task-name {
-  font-size: 13.5px; font-weight: 540; color: var(--text-1); line-height: 20px; letter-spacing: -0.003em;
+  font-size: 13px; font-weight: 560; color: var(--text-1); line-height: 19px; letter-spacing: -0.003em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; display: inline-block;
 }
 .task-name.is-meta { color: var(--text-2); font-weight: 500; }
-.row-meta { display: flex; align-items: center; gap: 10px; min-width: 0; height: 18px; font-size: 12px; color: var(--text-3); line-height: 18px; }
-.progress { flex: 1 1 100px; max-width: 400px; min-width: 46px; height: 4px; border-radius: 99px; background: var(--progress-track); overflow: hidden; }
-.progress-fill { height: 100%; border-radius: 99px; background: var(--primary); transition: width 900ms linear; }
-.progress.is-muted .progress-fill { background: var(--progress-muted); }
-.pct { flex: none; width: 32px; text-align: right; color: var(--text-2); font-weight: 560; font-variant-numeric: tabular-nums; }
-.sizes { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-3); }
-.row-eta { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-3); }
-.state-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.state-label.is-muted { color: var(--text-2); font-weight: 500; }
-.state-label.is-done { color: var(--success-text); font-weight: 550; }
-.state-label.is-error { color: var(--danger); font-weight: 500; min-width: 0; flex: 0 1 auto; }
-.state-label.is-meta { color: var(--text-2); }
-.error-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.name-sub { display: flex; align-items: center; gap: 6px; min-width: 0; height: 16px; font-size: 11px; line-height: 16px; color: var(--text-3); }
+.name-sub.is-error { color: var(--danger); font-weight: 500; gap: 4px; }
+.sub-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.error-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .inline-retry {
-  flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; margin-left: 2px;
-  border: 1px solid var(--border-strong); border-radius: 5px; background: var(--surface); color: var(--text-1);
-  font-size: 12px; font-weight: 550; cursor: pointer; font-family: inherit; white-space: nowrap;
+  flex: none; display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px;
+  border: 1px solid var(--danger-border); border-radius: 4px; background: var(--surface); color: var(--danger-text);
+  font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit; white-space: nowrap;
 }
-.inline-retry:hover { border-color: var(--primary); color: var(--primary-strong); }
+.inline-retry:hover { border-color: var(--danger); }
 .inline-retry:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .inline-retry:disabled { opacity: 0.55; cursor: default; }
-.cell-speed { text-align: right; padding-right: 2px; min-width: 0; }
-.speed-text { font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0; opacity: 0; visibility: hidden; transition: opacity 120ms ease, visibility 120ms ease; }
-.task-row:hover .row-actions, .task-row:focus-within .row-actions, .task-row.is-menu-open .row-actions, .task-row.is-selected .row-actions { opacity: 1; visibility: visible; }
-.row-act { width: 32px; height: 32px; color: var(--text-2); border-radius: 5px; }
+
+.cell-size { font-size: 12px; font-weight: 500; color: var(--text-2); }
+.cell-speed { font-size: 12px; font-weight: 560; color: var(--text-2); }
+.cell-eta, .cell-conn { font-size: 12px; color: var(--text-3); }
+.cell-time { font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+
+.cell-progress { display: flex; align-items: center; gap: 7px; }
+.progress { flex: 1; min-width: 18px; height: 4px; border-radius: 99px; background: var(--progress-track); overflow: hidden; }
+.progress-fill { height: 100%; border-radius: 99px; background: var(--primary); transition: width 900ms linear; }
+.progress.tone-complete .progress-fill { background: var(--success); }
+.progress.tone-error .progress-fill { background: var(--danger); }
+.progress.tone-waiting .progress-fill, .progress.tone-paused .progress-fill, .progress.tone-removing .progress-fill, .progress.tone-meta .progress-fill { background: var(--progress-muted); }
+.pct { flex: none; width: 34px; text-align: right; font-size: 11.5px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+.cell-status { display: flex; align-items: center; }
+.status-pill {
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; max-width: 100%; padding: 0 7px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface-subtle); color: var(--text-2);
+  font-size: 11.5px; font-weight: 600; line-height: 1; white-space: nowrap; overflow: hidden;
+}
+.status-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; }
+.status-pill.tone-active, .status-pill.tone-meta { color: var(--primary-strong); background: var(--primary-tint); border-color: var(--primary-border); }
+.status-pill.tone-complete { color: var(--success-text); background: var(--success-bg); border-color: var(--success-border); }
+.status-pill.tone-error { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
+.status-pill.tone-waiting { color: var(--warn-text); background: var(--warn-bg); border-color: var(--warn-border); }
+.status-pill.tone-paused { color: var(--text-2); background: var(--surface-subtle); border-color: var(--border); }
+.status-pill.tone-removing { color: var(--text-3); background: var(--surface-subtle); border-color: var(--border); }
+
+.cell-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0; opacity: 0; visibility: hidden; transition: opacity 120ms ease, visibility 120ms ease; }
+.task-row:hover .cell-actions, .task-row:focus-within .cell-actions, .task-row.is-menu-open .cell-actions, .task-row.is-selected .cell-actions { opacity: 1; visibility: visible; }
+.row-act { width: 30px; height: 30px; color: var(--text-2); border-radius: 5px; }
 .row-act:hover { background: var(--hover-strong); color: var(--text-1); }
 .row-act:disabled { opacity: 0.4; cursor: default; }
+
 @media (hover: none), (pointer: coarse) {
-  .row-actions { opacity: 1; visibility: visible; }
-  .check { width: 36px; height: 36px; }
-  .row-act { width: 38px; height: 38px; }
-}
-@media (max-width: 1180px) { .row-eta { display: none; } }
-@media (max-width: 860px) {
-  .cell-speed { display: none; }
-  .row-main { padding-left: 2px; }
+  .cell-actions { opacity: 1; visibility: visible; }
+  .check { width: 30px; height: 30px; }
+  .row-act { width: 32px; height: 32px; }
 }
 @media (max-width: 640px) {
-  .task-row { column-gap: 0; }
+  .task-name { font-size: 12.5px; }
+  .name-sub:not(.is-error) { display: none; }
+  .name-sub.is-error { height: 18px; }
+  .inline-retry { height: 20px; padding: 0 5px; }
+  .cell-progress { gap: 5px; }
+  .pct { width: 28px; font-size: 11px; }
+  .status-pill { padding: 0 5px; gap: 3px; font-size: 10.5px; }
+  .row-act { width: 36px; height: 36px; }
   .row-pause { display: none; }
-  .row-actions { gap: 0; }
-  .row-act { width: 40px; height: 40px; }
-  .file-icon { width: 28px; height: 28px; }
-  .task-name { font-size: 13px; }
-  .row-meta { gap: 8px; }
-  .progress { min-width: 36px; }
-  .check { width: 38px; height: 38px; }
+  .cell-check { justify-content: flex-start; }
+  .check { width: 30px; height: 30px; }
+}
+@media (max-width: 480px) {
+  .file-icon { display: none; }
+  .cell-name { gap: 0; }
 }
 @keyframes row-highlight {
   0% { background: var(--highlight-bg); }
@@ -342,7 +369,7 @@ void mdiContentCopy;
   100% { background: transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .task-row, .progress-fill, .row-actions, .check::before { transition: none; }
+  .task-row, .progress-fill, .cell-actions, .check::before { transition: none; }
   .task-row.is-highlight { animation: none; background: var(--highlight-bg); }
 }
 </style>

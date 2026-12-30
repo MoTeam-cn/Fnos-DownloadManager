@@ -420,6 +420,7 @@ server/
     task_scale.rs           1 fake-aria2 600-task snapshot/SSE first-frame scale test
     rpc_settings_persist.rs 2 RPC changeGlobalOption persistence tests (readback, reload, scope denial)
     listen_port.rs          1 real-subprocess test: saved listen_port wins over MODL_LISTEN + marker file
+    max_concurrent.rs       1 max_concurrent default 2 / range 1–5 / legacy >5 clamp test
 ```
 
 ## Tests
@@ -431,10 +432,11 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Final combined run after the pre-migration backup merge + task-scale test + RPC-settings persistence + listen_port fix (lead, 2026-12-30): **53 unit**
-(incl. 5 SPA unit tests, 2 backup unit tests, 1 RPC-settings mapping unit test and 1 listen_port marker unit
-test) + **19 auth_flow** + **10 auto_migrate** + **3 db_backup** + **1 listen_port** +
-**2 rpc_settings_persist** + **7 s1_flow** + **6 static_spa** + **1 task_scale** = **102 passed, 0 failed**;
+Final combined run after the pre-migration backup merge + task-scale test + RPC-settings persistence + listen_port fix + max_concurrent limit (lead, 2026-12-30): **54 unit**
+(incl. 5 SPA unit tests, 2 backup unit tests, 1 RPC-settings mapping unit test, 1 listen_port marker unit
+test and 1 max_concurrent default/range/clamp unit test) + **19 auth_flow** + **10 auto_migrate** +
+**3 db_backup** + **1 listen_port** + **1 max_concurrent** + **2 rpc_settings_persist** + **7 s1_flow** +
+**6 static_spa** + **1 task_scale** = **104 passed, 0 failed**;
 `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` are clean. A 64-check real-aria2 e2e
 (including 12 single-port SPA checks) also passed; see the final section below for details.
 Tests use an injected `ManualClock` (expiry boundaries are exact; fake aria2 serves S1 integration tests
@@ -489,12 +491,19 @@ dir: setup → login → me → system → refresh → replay revoke → passwor
 - Supervisor writes `MODL_DATA_DIR/aria2.conf` with `enable-rpc=true`, `rpc-listen-all=false`, a random
   loopback `rpc-listen-port`, a random `rpc-secret`, `save-session`/`input-file` = `aria2.session`,
   `continue=true`, `save-session-interval=30`, `state-dir=MODL_DATA_DIR/aria2-state` (created 0700
-  before spawn), and settings-derived `max-concurrent-downloads`,
-  `max-overall-download-limit`, `split`, `max-connection-per-server`, `dir`.
+  before spawn), settings-derived `max-concurrent-downloads` (from `settings.max_concurrent`: default 2,
+  allowed range 1–5; legacy stored values >5 clamp to 5 on load), `max-overall-download-limit`,
+  `split`, `max-connection-per-server`, `dir`, plus `max-download-result=1000`,
+  `auto-file-renaming=false`, `max-tries=0`, `retry-wait=10`, `max-file-not-found=10`.
   Aria2 Next 2.8.x keeps resume and stream-recovery state under `state-dir`, not `.aria2` files
   next to the payload; without it the default falls under `$HOME` (often unset/read-only for the
   fnOS app user), causing file I/O error 17 `Unable to remove stream recovery state`. Keeping
   `aria2-state/` inside `MODL_DATA_DIR` makes it app-user owned and persistent across restarts.
+- 503 retry profile (Round-11 root-cause fix for `HTTP 503` / aria2 error 29): `max-tries=0` removes
+  aria2-next's default 5-attempt cap, `retry-wait=10` retries every 10s, and `max-file-not-found=10`
+  keeps missing-file (404) retries bounded — matching Motrix's `aria2.conf`. `connect-timeout`/`timeout`
+  are intentionally left at aria2 defaults (60s) rather than 10s so slow direct links are not cut off.
+  If a task still ends in error 29, check the User-Agent, expired PikPak links, or remote rate limits.
 - It spawns `aria2c --conf-path <file>` only (secret/port never in argv or logs), probes
   `aria2.getVersion` for up to 20s, and then supervises the child.
 - Crash → `status: restarting`, `available: false`, `restarting: true`, `restartCount++`,
@@ -519,6 +528,8 @@ dir: setup → login → me → system → refresh → replay revoke → passwor
 | `POST /api/tasks/bulk` | `{action: pause|unpause|retry|remove|delete, gids, deleteFiles?}` → `BulkOutcome[]`; action `delete` always deletes task files, `remove` always keeps them |
 | `POST /api/tasks/pause-all` / `unpause-all` | `{ok:true}` |
 | `GET /api/events` | SSE: first `event: snapshot` then `event: delta {upsert, remove, engine, stats}` at ≤1s (only while subscribers exist); 15s heartbeat; auth via Bearer only |
+
+Settings limit: `max_concurrent` (simultaneous downloads) defaults to **2** and accepts **1–5**. `PATCH /api/settings` validates the range (`6` → 422 `validation_error` on field `max_concurrent`, message mentions 1–5); the value is written to the engine conf as `max-concurrent-downloads` and pushed live through `aria2.changeGlobalOption`. Legacy `app_settings` rows with a stored value above 5 are clamped to 5 by `load_settings` so an old value cannot bypass the new cap; in-range stored values are kept. (Round-11 audit fix: PikPak direct links can answer HTTP 503 / aria2 error 29 under too much parallelism, so default 5→2 and cap 20→5.)
 
 Task JSON strictly follows `web/src/types/api.ts` (`camelCase`): `gid,name,kind,status,totalBytes,
 completedBytes,downloadSpeed,uploadSpeed,etaSeconds,connections,dir,errorCode,error,filesCount,files,
@@ -663,6 +674,13 @@ removed. Handlers use parameterized DML only, never DDL.
   HTTP answers on the new port, old ephemeral listener gone). `config::write_listen_port_marker` unit test:
   `PORT\n` content, overwrite, missing data dir -> NotFound.
 
+- `tests/max_concurrent.rs` (1 test): default GET `/api/settings` reports `max_concurrent` 2 (saved and
+  effective, fake aria2 seeded with 2); PATCH 5 is valid and the fake engine receives
+  `max-concurrent-downloads=5`; PATCH 6 → 422 `validation_error` (`fields.max_concurrent` mentions 1–5) and
+  stored/effective remain 5; PATCH 1 is valid; a legacy `app_settings` row with `max_concurrent=8` loads as
+  5; an in-range stored value 4 is respected. The `settings` unit test also covers the serde default 2, the
+  1..=5 boundary and `clamp_max_concurrent`.
+
 - `tests/task_scale.rs` (1 test): 600 mixed-state tasks (300 active, 150 waiting, 100 paused, 30 complete,
   20 error) injected into the fake aria2; `GET /api/snapshot` returns all 600 twice (unique gids/names/sizes,
   required camelCase keys, status counts, error/complete consistency) under a loose 5 s bound, printing
@@ -685,10 +703,11 @@ removed. Handlers use parameterized DML only, never DDL.
   aborts before any migration; same-ms backup names bump to the next free timestamp.
 
 Final run after the auto-migration + static SPA + backup merge + task-scale test + RPC-settings persistence
-(rustc 1.94.1, Windows): **53 unit tests** (paths/settings/tokens/tasks/engine/config/auth/clock/router/state
-incl. 5 SPA unit tests, 2 backup unit tests, 1 RPC-settings mapping unit test and 1 listen_port marker unit
-test), **19 auth_flow**, **10 auto_migrate**, **3 db_backup**, **1 listen_port**, **2 rpc_settings_persist**,
-**7 s1_flow**, **6 static_spa**, **1 task_scale** — **102 passed, 0 failed**.
++ max_concurrent limit (rustc 1.94.1, Windows): **54 unit tests**
+(paths/settings/tokens/tasks/engine/config/auth/clock/router/state incl. 5 SPA unit tests, 2 backup unit tests,
+1 RPC-settings mapping unit test, 1 listen_port marker unit test and 1 max_concurrent default/range/clamp unit
+test), **19 auth_flow**, **10 auto_migrate**, **3 db_backup**, **1 listen_port**, **1 max_concurrent**,
+**2 rpc_settings_persist**, **7 s1_flow**, **6 static_spa**, **1 task_scale** — **104 passed, 0 failed**.
 `cargo fmt --all -- --check` clean; `cargo clippy --all-targets -- -D warnings` clean. Lead also ran a
 49-check real-aria2 e2e against the S1 build (engine 1.37.0, settings live, tokens, RPC scope/dir,
 add/pause/unpause/remove, snapshot, SSE, CORS) — all passed.

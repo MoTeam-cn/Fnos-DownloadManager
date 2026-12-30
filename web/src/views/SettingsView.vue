@@ -47,7 +47,7 @@ function setTab(next: Tab): void {
 }
 
 const draft = reactive<DraftForm>({
-  default_dir: '', max_concurrent: 5, global_download_limit: 0, split: 5, max_connection_per_server: 5,
+  default_dir: '', max_concurrent: 2, global_download_limit: 0, split: 5, max_connection_per_server: 5,
   listen_port: 16800, allowed_origins: [],
 });
 const baseline = ref<AppSettings | null>(null);
@@ -107,7 +107,7 @@ const localErrors = computed<Record<string, string>>(() => {
     if (!draft.default_dir) e.default_dir = '请选择一个保存目录。';
     else if (!settings.authorizedDirs.includes(draft.default_dir)) e.default_dir = '该目录不在 fnOS 授权目录中，请重新选择。';
   }
-  if (!isInt(draft.max_concurrent, 1, 20)) e.max_concurrent = '请输入 1–20 的整数。';
+  if (!isInt(draft.max_concurrent, 1, 5)) e.max_concurrent = '请输入 1–5 的整数。';
   if (limitEnabled.value && !isInt(draft.global_download_limit, 1, 1048576)) e.global_download_limit = '请输入 1–1048576 的整数（KiB/s）；不限速请关闭开关。';
   if (!isInt(draft.split, 1, 16)) e.split = '请输入 1–16 的整数。';
   if (!isInt(draft.max_connection_per_server, 1, 16)) e.max_connection_per_server = '请输入 1–16 的整数。';
@@ -331,10 +331,10 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
             </div>
             <div class="form-grid">
               <div class="field">
-                <label for="set-max-concurrent" class="field-label">最大同时下载数</label>
-                <input id="set-max-concurrent" v-model="draft.max_concurrent" class="input" type="text" inputmode="numeric" :aria-invalid="!!errors.max_concurrent" @input="clearErr('max_concurrent')" @blur="touch('max_concurrent')" />
+                <label for="set-max-concurrent" class="field-label">同时下载任务数（队列）</label>
+                <input id="set-max-concurrent" v-model="draft.max_concurrent" class="input" type="text" inputmode="numeric" placeholder="1–5，默认 2" :aria-invalid="!!errors.max_concurrent" @input="clearErr('max_concurrent')" @blur="touch('max_concurrent')" />
                 <p v-if="errors.max_concurrent" class="field-error">{{ errors.max_concurrent }}</p>
-                <p v-else class="field-help">1–20。超出的任务进入「等待中」队列。当前生效：{{ effective?.max_concurrent }}</p>
+                <p v-else class="field-help">1–5，默认 2。超出的任务进入「等待中」队列；PikPak 等限流网盘建议设为 2。当前生效：{{ effective?.max_concurrent }}</p>
               </div>
               <div class="field">
                 <label for="set-split" class="field-label">分片数</label>

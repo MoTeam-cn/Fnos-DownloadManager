@@ -13,7 +13,7 @@ pub const SETTINGS_KEY: &str = "app_settings";
 pub const PIKPAK_DEFAULT_ORIGIN: &str = "https://pikpak-web-8dq.pages.dev";
 
 pub const MAX_CONCURRENT_MIN: i64 = 1;
-pub const MAX_CONCURRENT_MAX: i64 = 20;
+pub const MAX_CONCURRENT_MAX: i64 = 5;
 pub const SPLIT_MIN: i64 = 1;
 pub const SPLIT_MAX: i64 = 16;
 pub const MAX_CONN_MIN: i64 = 1;
@@ -40,7 +40,7 @@ pub struct AppSettings {
 }
 
 fn default_max_concurrent() -> u32 {
-    5
+    2
 }
 fn default_split() -> u32 {
     5
@@ -133,7 +133,16 @@ pub async fn load_settings(
         None => AppSettings::initial(authorized, listen_port),
     };
     sanitize_default_dir(&mut value, authorized);
+    clamp_max_concurrent(&mut value);
     value
+}
+
+/// Clamp legacy stored `max_concurrent` values above the current upper bound (1–5) down to 5.
+/// Values already within 1..=5 are preserved; this only guards old rows after the limit was lowered.
+pub fn clamp_max_concurrent(settings: &mut AppSettings) {
+    if settings.max_concurrent > MAX_CONCURRENT_MAX as u32 {
+        settings.max_concurrent = MAX_CONCURRENT_MAX as u32;
+    }
 }
 
 pub fn sanitize_default_dir(settings: &mut AppSettings, authorized: &[PathBuf]) {
@@ -196,7 +205,7 @@ pub fn apply_patch(
 
     if let Some(value) = patch.max_concurrent {
         if !(MAX_CONCURRENT_MIN..=MAX_CONCURRENT_MAX).contains(&value) {
-            fields.push(("max_concurrent", "并发下载数需为 1–20 的整数。".to_string()));
+            fields.push(("max_concurrent", "并发下载数需为 1–5 的整数。".to_string()));
         } else {
             next.max_concurrent = value as u32;
         }
@@ -387,7 +396,7 @@ pub fn settings_patch_from_rpc_global_options(
         present = true;
         match as_u64(raw).and_then(|value| i64::try_from(value).ok()) {
             Some(value) => patch.max_concurrent = Some(value),
-            None => fields.push(("max_concurrent", "需为 1–20 的整数。".to_string())),
+            None => fields.push(("max_concurrent", "需为 1–5 的整数。".to_string())),
         }
     }
     if let Some(raw) = options.get("max-overall-download-limit") {
@@ -450,11 +459,67 @@ mod tests {
     }
 
     #[test]
+    fn max_concurrent_defaults_to_two_and_range_is_one_to_five() {
+        let authorized = vec![root()];
+        assert_eq!(AppSettings::default().max_concurrent, 2);
+        assert_eq!(AppSettings::initial(&authorized, 16800).max_concurrent, 2);
+
+        let legacy: AppSettings = serde_json::from_str("{}").expect("legacy JSON with defaults");
+        assert_eq!(
+            legacy.max_concurrent, 2,
+            "missing field falls back to the new default"
+        );
+
+        let current = AppSettings::initial(&authorized, 16800);
+        for valid in [1, 5] {
+            let next = apply_patch(
+                &current,
+                &SettingsPatch {
+                    max_concurrent: Some(valid),
+                    ..Default::default()
+                },
+                &authorized,
+            )
+            .expect("1..=5 must be accepted");
+            assert_eq!(next.max_concurrent, valid as u32);
+        }
+        for invalid in [0, 6] {
+            let errors = apply_patch(
+                &current,
+                &SettingsPatch {
+                    max_concurrent: Some(invalid),
+                    ..Default::default()
+                },
+                &authorized,
+            )
+            .expect_err("outside 1..=5 must be rejected");
+            assert_eq!(errors[0].0, "max_concurrent");
+            assert!(errors[0].1.contains("1–5"), "message: {}", errors[0].1);
+        }
+
+        // Legacy rows above the new upper bound clamp on load; in-range values stay untouched.
+        let mut clamped = AppSettings {
+            max_concurrent: 9,
+            ..AppSettings::default()
+        };
+        clamp_max_concurrent(&mut clamped);
+        assert_eq!(clamped.max_concurrent, 5);
+        for kept in [1, 2, 5] {
+            let mut settings = AppSettings {
+                max_concurrent: kept,
+                ..AppSettings::default()
+            };
+            clamp_max_concurrent(&mut settings);
+            assert_eq!(settings.max_concurrent, kept);
+        }
+    }
+
+    #[test]
     fn patch_validates_ranges_and_origins() {
         let authorized = vec![root()];
         let current = AppSettings::initial(&authorized, 16800);
         let patch = SettingsPatch {
-            max_concurrent: Some(21),
+            max_concurrent: Some(6),
             split: Some(0),
             max_connection_per_server: Some(17),
             listen_port: Some(80),
@@ -532,7 +597,7 @@ mod tests {
     fn aria2_option_mapping_round_trips() {
         let settings = AppSettings {
             default_dir: "/vol1/1000/Downloads".to_string(),
-            max_concurrent: 7,
+            max_concurrent: 4,
             global_download_limit: 100,
             split: 8,
             max_connection_per_server: 6,
@@ -540,7 +605,7 @@ mod tests {
             allowed_origins: vec![PIKPAK_DEFAULT_ORIGIN.to_string()],
         };
         let options = aria2_global_options(&settings);
-        assert_eq!(options["max-concurrent-downloads"], "7");
+        assert_eq!(options["max-concurrent-downloads"], "4");
         assert_eq!(options["max-overall-download-limit"], "102400");
         assert_eq!(options["split"], "8");
         assert_eq!(options["max-connection-per-server"], "6");
@@ -574,7 +639,7 @@ mod tests {
     #[test]
     fn rpc_global_options_map_to_settings_patch() {
         let options = serde_json::json!({
-            "max-concurrent-downloads": "9",
+            "max-concurrent-downloads": "5",
             "max-overall-download-limit": "204800",
             "max-connection-per-server": 6,
             "dir": "/vol1/1000/Downloads/rpc",
@@ -583,7 +648,7 @@ mod tests {
         let patch = settings_patch_from_rpc_global_options(options.as_object().unwrap())
             .expect("mapped options")
             .expect("some settings patch");
-        assert_eq!(patch.max_concurrent, Some(9));
+        assert_eq!(patch.max_concurrent, Some(5));
         assert_eq!(patch.global_download_limit, Some(200));
         assert_eq!(patch.split, None);
         assert_eq!(patch.max_connection_per_server, Some(6));

@@ -15,7 +15,7 @@ fn manage_options(root: &str) -> (Value, String) {
         .to_string_lossy()
         .into_owned();
     let options = json!({
-        "max-concurrent-downloads": "9",
+        "max-concurrent-downloads": "4",
         "max-overall-download-limit": "204800",
         "split": "7",
         "max-connection-per-server": "6",
@@ -100,7 +100,7 @@ async fn change_global_option_persists_mapped_settings_and_survives_reload() {
         .last_call("aria2.changeGlobalOption")
         .expect("changeGlobalOption forwarded to engine");
     let sent = sent[0].as_object().expect("options object");
-    assert_eq!(sent["max-concurrent-downloads"], "9");
+    assert_eq!(sent["max-concurrent-downloads"], "4");
     assert_eq!(sent["max-overall-download-limit"], "204800");
     assert_eq!(sent["split"], "7");
     assert_eq!(sent["max-connection-per-server"], "6");
@@ -108,7 +108,7 @@ async fn change_global_option_persists_mapped_settings_and_survives_reload() {
     assert_eq!(sent["max-overall-upload-limit"], "2048");
 
     // The settings API now reflects both saved settings and live effective values.
-    assert_settings(&h, 9, 200, 7, 6, &target).await;
+    assert_settings(&h, 4, 200, 7, 6, &target).await;
 
     // The raw app_settings row has the persisted numbers (limit is KiB/s = bytes / 1024).
     let raw: String = sqlx::query_scalar("SELECT value FROM settings WHERE key = 'app_settings'")
@@ -116,7 +116,7 @@ async fn change_global_option_persists_mapped_settings_and_survives_reload() {
         .await
         .expect("app_settings row after RPC change");
     let stored: Value = serde_json::from_str(&raw).expect("app_settings JSON");
-    assert_eq!(stored["max_concurrent"], 9);
+    assert_eq!(stored["max_concurrent"], 4);
     assert_eq!(stored["global_download_limit"], 200);
     assert_eq!(stored["split"], 7);
     assert_eq!(stored["max_connection_per_server"], 6);
@@ -135,7 +135,7 @@ async fn change_global_option_persists_mapped_settings_and_survives_reload() {
     .expect("fresh pool for restart readback");
     let reloaded = modl_server::settings::load_settings(&fresh_pool, &authorized, 16800).await;
     fresh_pool.close().await;
-    assert_eq!(reloaded.max_concurrent, 9);
+    assert_eq!(reloaded.max_concurrent, 4);
     assert_eq!(reloaded.global_download_limit, 200);
     assert_eq!(reloaded.split, 7);
     assert_eq!(reloaded.max_connection_per_server, 6);
@@ -211,7 +211,7 @@ async fn change_global_option_scope_denial_and_invalid_values_leave_settings_unc
     let baseline_settings = baseline.body["settings"].clone();
     let denied_dir = std::path::Path::new(&root).join("should-not-exist");
     let attempt = json!({
-        "max-concurrent-downloads": "18",
+        "max-concurrent-downloads": "5",
         "max-overall-download-limit": "102400",
         "dir": denied_dir.to_string_lossy()
     });
@@ -246,7 +246,7 @@ async fn change_global_option_scope_denial_and_invalid_values_leave_settings_unc
     let r = rpc_plain(
         &h,
         "aria2.changeGlobalOption",
-        json!([token_param(&manage), {"max-concurrent-downloads": "99"}]),
+        json!([token_param(&manage), {"max-concurrent-downloads": "6"}]),
         None,
         None,
     )
@@ -283,13 +283,13 @@ async fn change_global_option_scope_denial_and_invalid_values_leave_settings_unc
     let r = rpc_plain(
         &h,
         "aria2.changeGlobalOption",
-        json!([token_param(&manage), {"max-concurrent-downloads": "18"}]),
+        json!([token_param(&manage), {"max-concurrent-downloads": "5"}]),
         None,
         None,
     )
     .await;
     assert_eq!(r.body["result"], "OK", "{}", r.text);
     let after = h.get("/api/settings").send().await;
-    assert_eq!(after.body["settings"]["max_concurrent"], 18);
+    assert_eq!(after.body["settings"]["max_concurrent"], 5);
     assert_eq!(after.body["settings"]["default_dir"], root.as_str());
 }

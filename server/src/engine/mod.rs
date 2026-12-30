@@ -635,6 +635,12 @@ fn build_conf(
         ),
         "max-download-result=1000".to_string(),
         "auto-file-renaming=false".to_string(),
+        // 503 retry profile aligned with Motrix's aria2.conf: max-tries=0 removes aria2-next's
+        // default 5-attempt cap so HTTP 503 is retried every 10s until the remote recovers;
+        // max-file-not-found=10 still bounds missing-file (404) retries.
+        "max-tries=0".to_string(),
+        "retry-wait=10".to_string(),
+        "max-file-not-found=10".to_string(),
     ];
     if !settings.default_dir.is_empty() {
         lines.push(format!(
@@ -705,6 +711,11 @@ mod tests {
             "max-overall-download-limit=0",
             "split=5",
             "max-connection-per-server=5",
+            "max-download-result=1000",
+            "auto-file-renaming=false",
+            "max-tries=0",
+            "retry-wait=10",
+            "max-file-not-found=10",
             "dir=/vol1/1000/Downloads",
         ] {
             assert!(

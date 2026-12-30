@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { VList, VListItem, VMenu, VVirtualScroll } from 'vuetify/components';
 import {
-  mdiAlertCircleOutline, mdiAlertOutline, mdiArrowDown, mdiCheckCircleOutline, mdiChevronDown, mdiClose,
+  mdiAlertCircleOutline, mdiAlertOutline, mdiArrowDown, mdiArrowUp, mdiCheckCircleOutline, mdiChevronDown, mdiClose,
   mdiDeleteOutline, mdiDotsVertical, mdiMagnify, mdiPause, mdiPlay, mdiPlus, mdiRefresh, mdiRestart, mdiSort,
   mdiTrashCanOutline, mdiTrayArrowDown,
 } from '@mdi/js';
@@ -53,7 +53,7 @@ tasks.clearSelection();
 ui.clearBatchResult();
 
 const visibleGids = computed(() => tasks.visibleTasks.map((t) => t.gid));
-const rowHeight = computed(() => (ui.density === 'compact' ? 52 : 64));
+const rowHeight = computed(() => (ui.density === 'compact' ? 46 : 54));
 const viewTitle = computed(() => (view.value === 'downloads' ? '下载' : view.value === 'completed' ? '已完成' : '失败'));
 const showCounts = computed(() => tasks.status === 'ready' || tasks.status === 'error');
 const titleCount = computed(() => tasks.counts[view.value]);
@@ -64,6 +64,11 @@ const latestCompleted = computed(() => {
   if (!times.length) return '';
   return formatSmartDateTime(new Date(Math.max(...times)).toISOString());
 });
+
+const downloadsRemaining = computed(() => tasks.tasks
+  .filter((t) => t.status === 'active' || t.status === 'waiting' || t.status === 'paused' || t.status === 'removing')
+  .reduce((sum, t) => sum + Math.max(0, (t.totalBytes || 0) - (t.completedBytes || 0)), 0));
+const timeColumnLabel = computed(() => (view.value === 'completed' ? '完成时间' : '添加时间'));
 
 const canCreate = computed(() => tasks.status === 'ready' && tasks.connection === 'connected' && !tasks.engineBlocked && settings.hasDirs);
 const newTaskDisabledReason = computed(() => {
@@ -276,6 +281,8 @@ void taskDisplayName;
             <span class="stat"><span class="stat-label">等待中</span> <b>{{ tasks.downloadCounts.waiting }}</b></span>
             <span class="stat-sep" aria-hidden="true">·</span>
             <span class="stat"><span class="stat-label">已暂停</span> <b>{{ tasks.downloadCounts.paused }}</b></span>
+            <span class="stat-sep" aria-hidden="true">·</span>
+            <span class="stat">剩余 <b>{{ formatBytes(downloadsRemaining) }}</b></span>
             <span v-if="tasks.totalSpeed > 0" class="stat-speed">
               <AppIcon :path="mdiArrowDown" :size="14" /> 总速度 <b>{{ formatSpeed(tasks.totalSpeed) }}</b>
             </span>
@@ -397,10 +404,22 @@ void taskDisplayName;
       <!-- 首次加载骨架 -->
       <div v-else-if="tasks.status === 'loading' && tasks.tasks.length === 0" class="skeleton-list" aria-busy="true" aria-label="正在加载任务列表">
         <div v-for="i in 4" :key="i" class="skeleton-row">
-          <span class="sk sk-check" />
-          <span class="sk sk-icon" />
-          <span class="sk-lines"><span class="sk sk-name" :style="{ width: `${42 + i * 9}%` }" /><span class="sk sk-meta" :style="{ width: `${26 + i * 5}%` }" /></span>
-          <span class="sk sk-speed" />
+          <span class="sk sk-check task-col-check" />
+          <span class="sk-name-cell task-col-name">
+            <span class="sk sk-icon" />
+            <span class="sk-lines">
+              <span class="sk sk-name" :style="{ width: (42 + i * 9) + '%' }" />
+              <span class="sk sk-meta" :style="{ width: (26 + i * 5) + '%' }" />
+            </span>
+          </span>
+          <span class="sk sk-size task-col-size" />
+          <span class="sk sk-progress task-col-progress" />
+          <span class="sk sk-status task-col-status" />
+          <span class="sk sk-speed task-col-speed" />
+          <span class="sk sk-eta task-col-eta" />
+          <span class="sk sk-conn task-col-conn" />
+          <span class="sk sk-time task-col-time" />
+          <span class="sk sk-actions task-col-actions" />
         </div>
       </div>
 
@@ -423,15 +442,41 @@ void taskDisplayName;
       <!-- 任务列表 -->
       <template v-else>
         <div class="list-head">
-          <div class="list-head-check">
+          <div class="head-cell task-col-check list-head-check">
             <AppCheck
               :model-value="allSelected" :indeterminate="someSelected" label="选择当前列表中的全部任务"
               @update:model-value="toggleSelectAll"
             />
           </div>
-          <span class="list-head-name">任务</span>
-          <span class="list-head-speed">速度</span>
-          <span class="list-head-actions">操作</span>
+          <div class="head-cell task-col-name">
+            <button type="button" class="head-sort" :class="{ 'is-active': tasks.sort === 'name' }" :aria-pressed="tasks.sort === 'name'" title="按名称排序" @click="changeSort('name')">
+              任务<AppIcon v-if="tasks.sort === 'name'" :path="mdiArrowUp" :size="12" class="sort-arrow" />
+            </button>
+          </div>
+          <div class="head-cell task-col-size is-right">
+            <button type="button" class="head-sort" :class="{ 'is-active': tasks.sort === 'size' }" :aria-pressed="tasks.sort === 'size'" title="按大小排序" @click="changeSort('size')">
+              大小<AppIcon v-if="tasks.sort === 'size'" :path="mdiArrowDown" :size="12" class="sort-arrow" />
+            </button>
+          </div>
+          <div class="head-cell task-col-progress is-right">
+            <button type="button" class="head-sort" :class="{ 'is-active': tasks.sort === 'progress' }" :aria-pressed="tasks.sort === 'progress'" title="按进度排序" @click="changeSort('progress')">
+              进度<AppIcon v-if="tasks.sort === 'progress'" :path="mdiArrowDown" :size="12" class="sort-arrow" />
+            </button>
+          </div>
+          <div class="head-cell task-col-status"><span class="head-label">状态</span></div>
+          <div class="head-cell task-col-speed is-right">
+            <button type="button" class="head-sort" :class="{ 'is-active': tasks.sort === 'speed' }" :aria-pressed="tasks.sort === 'speed'" title="按速度排序" @click="changeSort('speed')">
+              速度<AppIcon v-if="tasks.sort === 'speed'" :path="mdiArrowDown" :size="12" class="sort-arrow" />
+            </button>
+          </div>
+          <div class="head-cell task-col-eta is-right"><span class="head-label">剩余时间</span></div>
+          <div class="head-cell task-col-conn is-right"><span class="head-label">连接数</span></div>
+          <div class="head-cell task-col-time">
+            <button type="button" class="head-sort" :class="{ 'is-active': tasks.sort === 'added' }" :aria-pressed="tasks.sort === 'added'" :title="'按' + timeColumnLabel + '排序'" @click="changeSort('added')">
+              {{ timeColumnLabel }}<AppIcon v-if="tasks.sort === 'added'" :path="mdiArrowDown" :size="12" class="sort-arrow" />
+            </button>
+          </div>
+          <div class="head-cell task-col-actions is-right"><span class="head-label">操作</span></div>
         </div>
         <div ref="listScrollRef" class="list-scroll">
           <VVirtualScroll
@@ -498,11 +543,24 @@ void taskDisplayName;
 .dirs-guide p { margin: 2px 0 0; line-height: 1.5; opacity: 0.9; }
 .dirs-guide .btn { flex: none; background: var(--surface); }
 .list-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; box-shadow: var(--panel-shadow); }
-.list-head { flex: none; display: grid; grid-template-columns: var(--task-cols); align-items: center; column-gap: 2px; height: 34px; padding: var(--task-pad); background: var(--surface-subtle); border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--text-3); letter-spacing: 0.02em; }
-.list-head-check { display: flex; align-items: center; justify-content: center; }
-.list-head-name { padding-left: 4px; }
-.list-head-speed { text-align: right; }
-.list-head-actions { text-align: center; }
+.list-head {
+  flex: none; display: grid; grid-template-columns: var(--task-cols); align-items: center; column-gap: 2px;
+  height: var(--task-head-h, 36px); padding: var(--task-pad); background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--text-3); letter-spacing: 0.02em;
+}
+.head-cell { min-width: 0; display: flex; align-items: center; white-space: nowrap; }
+.head-cell.is-right { justify-content: flex-end; text-align: right; }
+.list-head-check { justify-content: center; }
+.head-label { padding: 0 2px; }
+.head-sort {
+  display: inline-flex; align-items: center; gap: 2px; height: 26px; margin: 0 -2px; padding: 0 2px;
+  border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; letter-spacing: inherit;
+  cursor: pointer; white-space: nowrap;
+}
+.head-sort:hover { color: var(--text-1); background: var(--hover); }
+.head-sort.is-active { color: var(--text-1); font-weight: 600; }
+.head-sort:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.sort-arrow { flex: none; opacity: 0.9; }
 .list-scroll { flex: 1; min-height: 0; position: relative; }
 .list-scroll :deep(.v-virtual-scroll) { height: 100%; }
 
@@ -513,16 +571,23 @@ void taskDisplayName;
 .state-panel h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-1); letter-spacing: -0.005em; }
 .state-panel p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--text-3); max-width: 420px; }
 .empty-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
-.skeleton-list { padding: 6px 0; }
+.skeleton-list { padding: 0; }
 .skeleton-row { display: grid; grid-template-columns: var(--task-cols); align-items: center; column-gap: 2px; height: var(--row-h); padding: var(--task-pad); border-bottom: 1px solid var(--border-subtle); }
 .sk { display: inline-block; background: var(--skeleton); border-radius: 4px; animation: sk-pulse 1.5s ease-in-out infinite; }
-.sk-check { width: 15px; height: 15px; margin: 0 auto; border-radius: 4px; }
-.sk-icon { width: 30px; height: 30px; border-radius: 7px; margin-left: 2px; }
-.sk-lines { display: flex; flex-direction: column; gap: 9px; padding-left: 5px; min-width: 0; }
-.sk-name { height: 11px; max-width: 420px; }
-.sk-meta { height: 8px; opacity: 0.72; }
-.sk-speed { height: 10px; width: 62px; justify-self: end; }
-.skeleton-row .sk-check, .skeleton-row .sk-icon { justify-self: center; }
+.sk-check { width: 15px; height: 15px; border-radius: 4px; justify-self: center; margin-left: 0; }
+.sk-name-cell { display: flex; align-items: center; gap: 8px; min-width: 0; height: 100%; }
+.sk-icon { flex: none; width: 28px; height: 28px; border-radius: 7px; }
+.sk-lines { display: flex; flex-direction: column; gap: 7px; min-width: 0; flex: 1; }
+.sk-name { height: 10px; max-width: 420px; }
+.sk-meta { height: 7px; opacity: 0.72; max-width: 340px; }
+.sk-size { width: 46px; height: 9px; justify-self: end; }
+.sk-progress { width: 70px; height: 7px; justify-self: end; border-radius: 99px; }
+.sk-status { width: 56px; height: 20px; justify-self: start; border-radius: 99px; }
+.sk-speed { height: 10px; width: 50px; justify-self: end; }
+.sk-eta { height: 9px; width: 42px; justify-self: end; }
+.sk-conn { height: 9px; width: 18px; justify-self: end; }
+.sk-time { height: 9px; width: 64px; justify-self: start; }
+.sk-actions { height: 24px; width: 24px; justify-self: end; border-radius: 6px; }
 @keyframes sk-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 
 @media (max-width: 1180px) { .search-box { width: 220px; } }
@@ -543,7 +608,13 @@ void taskDisplayName;
   .toolbar { margin-top: 7px; }
   .chip { height: 32px; padding: 0 8px; }
   .state-panel { padding: 28px 16px 36px; }
-  .sk-speed { display: none; }
+  .list-head-check { justify-content: flex-start; }
+  .list-head-check :deep(.app-check) { width: 30px; height: 30px; }
+  .sk-check { justify-self: start; margin-left: 0; }
+}
+@media (max-width: 480px) {
+  .sk-icon { display: none; }
+  .sk-name-cell { gap: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
 </style>
