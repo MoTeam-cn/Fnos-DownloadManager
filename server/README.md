@@ -350,13 +350,17 @@ Design §5.7/§7.1: "写请求仍校验 Origin 作纵深防御". Applied to `POS
 - `Origin` present: allowed only if its host+port equals the `Host` header's host+port (default ports
   normalized: http 80 / https 443; host compared case-insensitively), or the exact origin is listed in
   `MODL_ALLOWED_ORIGINS`. `Origin: null` is always rejected. Otherwise `403 forbidden_origin`.
+- **fnOS 手机 App / 网关 / FN Connect 中继** 会把 `Host` 改写成 `localhost` 或局域网 IP，而浏览器
+  `Origin` 仍是外网入口域名。此时只要带有网关同源证明也放行：`Sec-Fetch-Site: same-origin`
+  （浏览器自设，JS 改不了）、非空 `X-Trim-Userid`（飞牛网关注入），或 `X-Forwarded-Host` 的任一项
+  与 `Origin` 的 host:port 一致。`Origin: null`、`Sec-Fetch-Site: cross-site`、无任何证明的请求仍 403。
 - The scheme is not compared for a matching host:port because the external scheme is unknown behind a
   TLS-terminating reverse proxy; host:port is the cross-origin boundary in practice here.
 - `GET` requests are not Origin-gated (a cross-origin browser still cannot send `Authorization` without CORS).
 - **No CORS**: no `Access-Control-*` headers are ever sent; `OPTIONS` preflights get 405. The SPA is served
   from the same origin; during development use the webpack dev-server proxy (or add the dev origin to
   `MODL_ALLOWED_ORIGINS`). Behind a reverse proxy either preserve the public `Host` header or list the
-  public origin in `MODL_ALLOWED_ORIGINS`.
+  public origin in `MODL_ALLOWED_ORIGINS`; fnOS 的 FN Connect 中继可依赖上面的网关同源证明。
 
 ### Zero cookies
 

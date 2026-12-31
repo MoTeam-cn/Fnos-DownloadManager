@@ -4,7 +4,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::extract::{Request, State};
 use axum::http::header::{self, HeaderValue};
 use axum::http::uri::Authority;
-use axum::http::{Method, Uri};
+use axum::http::{HeaderMap, Method, Uri};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{get, post};
@@ -105,12 +105,59 @@ async fn origin_guard(
                 .headers()
                 .get(header::HOST)
                 .and_then(|value| value.to_str().ok());
-            if !origin_is_allowed(&state.config.allowed_origins, origin, host) {
+            if !origin_is_allowed(&state.config.allowed_origins, origin, host)
+                && !origin_has_gateway_proof(origin, request.headers())
+            {
                 return Err(AppError::forbidden_origin());
             }
         }
     }
     Ok(next.run(request).await)
+}
+
+/// 飞牛 FN Connect 中继 / 统一网关会把 Host 改写成 localhost 或局域网 IP，而浏览器里的
+/// Origin 仍是外网入口域名（如 `https://xxx.app.example:37773`）。此时只按 Origin == Host
+/// 判断会把登录 / 设置等写请求 403，页面常把这类失败显示成跨源 / CORS 错误。
+///
+/// 只接受浏览器或网关给出的「确实同源 / 确实经过网关」信号，不放宽到任意外部来源：
+///  - `Sec-Fetch-Site: same-origin`：浏览器根据「发起页与请求 URL 同源」自己设置，JS 改不了；
+///  - `X-Trim-Userid`：飞牛网关登录校验后注入的请求头；跨站页面带自定义头会先触发预检；
+///  - `X-Forwarded-Host`：常见反代补的原始 Host，和 Origin 的 host:port 一致时等价同源。
+fn origin_has_gateway_proof(origin: &str, headers: &HeaderMap) -> bool {
+    let origin = origin.trim();
+    if origin.is_empty() || origin.eq_ignore_ascii_case("null") {
+        return false;
+    }
+    // 只信任能解析成 http(s) 来源的 Origin；file://、扩展来源、畸形值一律不豁免。
+    match origin.parse::<Uri>() {
+        Ok(uri) if matches!(uri.scheme_str(), Some("http") | Some("https")) => {}
+        _ => return false,
+    }
+    if headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("same-origin"))
+    {
+        return true;
+    }
+    if headers
+        .get("x-trim-userid")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| !value.trim().is_empty())
+    {
+        return true;
+    }
+    if let Some(forwarded) = headers
+        .get("x-forwarded-host")
+        .and_then(|value| value.to_str().ok())
+    {
+        for host in forwarded.split(',') {
+            if origin_is_allowed(&[], origin, Some(host.trim())) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Decide whether `origin` is allowed for a write request with the given `Host` header.
