@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { VList, VListItem, VMenu, VDivider } from 'vuetify/components';
 import {
   mdiAlertOutline, mdiCheck, mdiCheckCircleOutline, mdiClockOutline, mdiDeleteOutline, mdiDotsVertical,
-  mdiEyeOutline, mdiFolderOutline, mdiLinkVariant, mdiLoading, mdiPause, mdiPlay, mdiRestart, mdiTrashCanOutline,
+  mdiEyeOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiLinkVariant, mdiLoading, mdiPause, mdiPlay, mdiRestart, mdiTrashCanOutline,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
 import { useTasksStore } from '@/stores/tasks';
 import { useTaskActions } from '@/composables/useTaskActions';
+import { useFnosHost } from '@/composables/useFnosHost';
 import { describeTaskError } from '@/utils/errors';
+import { fileContextLabel, fileContextNote, fileContextShortLabel, fileContextTone } from '@/utils/fileContext';
 import { formatBytes, formatEta, formatSmartDateTime, formatSpeed, percentOf } from '@/utils/format';
 import { categoryForTask, iconForTask } from '@/utils/icons';
 import { taskDisplayName } from '@/utils/task';
@@ -22,6 +24,7 @@ const emit = defineEmits<{
 
 const tasksStore = useTasksStore();
 const actions = useTaskActions();
+const host = useFnosHost();
 const selectedSet = computed(() => new Set(props.selectedGids));
 const highlightSet = computed(() => new Set(props.highlightGids));
 
@@ -30,6 +33,7 @@ interface MobileCard {
   task: Task; name: string; category: string; icon: string; isMeta: boolean; percent: number;
   statusLabel: string; tone: Tone; sizeText: string; speedText: string; etaText: string; timeText: string;
   errorText: string; subline: string; canToggle: boolean; pauseLabel: string; pending: boolean; blocked: boolean;
+  fileLabel: string; fileTone: string; fileTitle: string;
 }
 
 const cards = computed<MobileCard[]>(() => props.tasks.map((task) => {
@@ -49,6 +53,12 @@ const cards = computed<MobileCard[]>(() => props.tasks.map((task) => {
     ? '排队第 ' + task.queuePosition + ' 位' + (dir ? ' · ' + dir : '')
     : (dir ? '保存到 ' + dir : '');
   const pending = tasksStore.pendingGids[task.gid] === true;
+  const fc = tasksStore.fileContexts[task.gid] ?? null;
+  const fcLoading = tasksStore.fileContextLoading[task.gid] === true;
+  const fcError = tasksStore.fileContextErrors[task.gid] ?? '';
+  const fileLabel = fileContextShortLabel(fc, fcLoading, fcError);
+  const fileNote = fileContextNote(fc, fcLoading, fcError);
+  const fullLabel = fileContextLabel(fc, fcLoading, fcError);
   return {
     task, name: taskDisplayName(task), category: categoryForTask(task), icon: iconForTask(task), isMeta, percent,
     statusLabel, tone,
@@ -61,15 +71,40 @@ const cards = computed<MobileCard[]>(() => props.tasks.map((task) => {
     canToggle: props.view === 'downloads' && (task.status === 'active' || task.status === 'waiting' || task.status === 'paused'),
     pauseLabel: task.status === 'paused' ? '继续' : '暂停',
     pending, blocked: !tasksStore.canMutate,
+    fileLabel, fileTone: fileContextTone(fc, fcLoading, fcError), fileTitle: fileNote ? fullLabel + '：' + fileNote : fullLabel,
   };
 }));
 
-type MenuKey = 'details' | 'toggle' | 'retry' | 'copy-source' | 'copy-path' | 'remove' | 'delete' | 'divider';
-interface MenuItem { key: MenuKey; label?: string; icon?: string; danger?: boolean; disabled?: boolean; }
+onMounted(() => { void host.detect(); });
+watch(() => props.tasks.map((task) => task.gid + ':' + task.status).join('|'), () => {
+  for (const task of props.tasks) {
+    if (task.status === 'complete') void tasksStore.loadFileContext(task.gid);
+  }
+}, { immediate: true });
+
+type MenuKey = 'details' | 'open-file-manager' | 'toggle' | 'retry' | 'copy-source' | 'copy-path' | 'remove' | 'delete' | 'divider';
+interface MenuItem { key: MenuKey; label?: string; icon?: string; danger?: boolean; disabled?: boolean; hint?: string; }
 
 function menuItems(card: MobileCard): MenuItem[] {
   const t = card.task;
   const items: MenuItem[] = [{ key: 'details', label: '查看详情', icon: mdiEyeOutline }];
+  if (t.status === 'complete') {
+    const ctx = tasksStore.fileContexts[t.gid] ?? null;
+    const loading = tasksStore.fileContextLoading[t.gid] === true;
+    const supported = host.hostSupported.value;
+    const disabled = host.hostKind.value === null || !supported || loading || !ctx || !ctx.fileManagerPath;
+    items.push({
+      key: 'open-file-manager',
+      label: supported ? '在文件管理器中打开' : '在文件管理器中打开（仅 fnOS 宿主）',
+      icon: mdiFolderOpenOutline,
+      disabled,
+      hint: host.hostKind.value === null ? '正在检测运行环境…'
+        : !supported ? '请在 fnOS 桌面端或手机 App 中使用'
+          : loading ? '正在检查任务文件…'
+            : !ctx ? (tasksStore.fileContextErrors[t.gid] || '文件状态未知，请打开详情重新检查')
+              : !ctx.fileManagerPath ? fileContextLabel(ctx) : undefined,
+    });
+  }
   if (props.view === 'downloads' && card.canToggle) {
     items.push({ key: 'toggle', label: card.pauseLabel, icon: t.status === 'paused' ? mdiPlay : mdiPause, disabled: card.blocked || card.pending });
   }
@@ -88,6 +123,7 @@ function onMenuClick(key: MenuKey, card: MobileCard): void {
   const t = card.task;
   switch (key) {
     case 'details': emit('open', t); break;
+    case 'open-file-manager': void actions.openTaskFileManager(t); break;
     case 'toggle': void actions.togglePause(t); break;
     case 'retry': void actions.retry(t); break;
     case 'copy-source': void actions.copySource(t); break;
@@ -138,6 +174,7 @@ function onMenuModel(gid: string, value: boolean): void { openMenuGid.value = va
       </div>
 
       <div class="card-meta">
+        <span v-if="card.task.status === 'complete'" class="file-state" :class="'tone-' + card.fileTone" :title="card.fileTitle">{{ card.fileLabel }}</span>
         <span v-if="card.sizeText !== '—'">{{ card.sizeText }}</span>
         <span v-if="card.speedText">{{ card.speedText }}</span>
         <span v-if="card.etaText !== '—'" class="card-eta"><AppIcon :path="mdiClockOutline" :size="12" /> {{ card.etaText }}</span>
@@ -161,7 +198,7 @@ function onMenuModel(gid: string, value: boolean): void { openMenuGid.value = va
             <template v-for="item in menuItems(card)" :key="item.key">
               <VDivider v-if="item.key === 'divider'" class="menu-divider" />
               <VListItem
-                v-else :prepend-icon="item.icon" :title="item.label" :disabled="item.disabled"
+                v-else :prepend-icon="item.icon" :title="item.label" :subtitle="item.hint" :disabled="item.disabled"
                 :class="{ 'menu-danger': item.danger }" role="menuitem" @click="onMenuClick(item.key, card)"
               />
             </template>
@@ -204,6 +241,11 @@ function onMenuModel(gid: string, value: boolean): void { openMenuGid.value = va
 .card-progress.tone-paused .card-progress-fill { background: var(--text-3); }
 .card-pct { flex: none; min-width: 34px; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .card-meta { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; margin-top: 6px; font-size: 11px; line-height: 16px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.file-state { color: var(--text-2); font-weight: 600; }
+.file-state.tone-ok { color: var(--success-text); }
+.file-state.tone-warn { color: var(--warn-text); }
+.file-state.tone-danger { color: var(--danger); }
+.file-state.tone-loading { color: var(--text-3); font-weight: 500; }
 .card-eta { display: inline-flex; align-items: center; gap: 2px; }
 .card-actions { display: flex; align-items: center; justify-content: flex-end; gap: 5px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border-subtle); }
 .card-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text-2); font-size: 12px; font-weight: 550; font-family: inherit; cursor: pointer; }
