@@ -7,7 +7,7 @@
 - **排除**：
   - `/jsonrpc`（保留 aria2 JSON-RPC 自己的 token / scope / Origin 机制，无响应包、无签名头）；
   - 公开接口：`GET/POST /api/setup`、`POST /api/auth/login`、`POST /api/auth/refresh`；
-  - 签名脚本的公开引导接口：`GET /api/pre.js`、`GET /api/hash.js`；
+  - 签名脚本的公开路由：`GET /assets/pre.js`、`GET /preSign/[hash]/[time].js`（在 `/api` 之外，天然不套响应包）；
   - SPA 静态资源与兜底 HTML；
   - 非 JSON 响应：`GET /api/events`（SSE，但连接本身需要签名）、`GET /api/diagnostics/bundle`（ZIP，需要签名，但二进制不套 JSON 包）。
 
@@ -30,7 +30,7 @@
 - 公开接口、`/jsonrpc`、SSE、ZIP 保持原响应格式。
 - 中间件：`server/src/api_envelope.rs`（最外层包裹，逐路径判定；只读取 `application/json` 响应）。
 
-## 3. 请求头与签名算法
+## 3. 请求头与自研签名算法 MODL-ARK-256
 
 每个受保护直接请求必须同时带：
 
@@ -38,7 +38,7 @@
 |---|---|
 | `X-Modl-Time` | Unix 秒，允许与服务器相差 ±300 秒 |
 | `X-Modl-Nonce` | 16 字节 CSPRNG 的小写 hex（32 字符，允许 16–64 位字母数字） |
-| `X-Modl-Sign` | 64 位小写 hex HMAC-SHA256 |
+| `X-Modl-Sign` | 64 位小写 hex，MODL-ARK-256 keyed MAC 输出 |
 
 规范化请求（`\n` 连接，无尾随换行）：
 
@@ -52,31 +52,30 @@ MODL-AUTH-V1
 <X-Modl-Nonce>
 ```
 
-- `body digest`：除 `multipart/form-data` 外，为**实际请求体字节**的 SHA-256 小写 hex；空 body 是 `e3b0c442...`。
-- `multipart/form-data`（torrent 上传）的 digest 固定为 `-`：浏览器生成 boundary，客户端无法在发送前得到完全相同字节；该请求仍受完整 path/query/method/time/nonce 签名约束，且 nonce 一次性，不能重放。
-- 密钥材料：`hex(SHA-256("MODL-AUTH-KEY-V1:" + access_token))` 的 ASCII 字节（64 位 hex 字符串作为 HMAC key）。
-- 签名：`hex(HMAC-SHA256(key material, canonical))`。
+### 3.1 MODL-ARK-256（不使用 SHA-256 / HMAC-SHA256）
+
+请求签名链路使用项目自研的 **MODL-ARK-256**：512-bit（16×u32）状态、32 字节 rate 的 ARX sponge；吸收每个 32 字节块前用 `0x80` + 零填充，做 20 轮（10 个 double round）ChaCha 风格列/对角 quarter-round；状态初始化为 `MODL` / `ARK1` / domain word / 消息长度，后 8 个字为 256-bit key。输出状态前 8 个字（32 字节）。域分离常量：`BODY=0x424f4459`、`KDF1=0x4b444631`、`STR1=0x53545231`、`SIG1=0x53494731`。
+
+- **body digest**：`hex(ARK(BODY, zeroKey, 实际请求体字节))`。空 body 是 `26f34fb2…3794`；`{}` 是 `e6fc78c8…6885`。
+- **multipart/form-data**（torrent 上传）的 digest 固定为 `-`：浏览器生成 boundary，客户端无法在发送前得到完全相同字节；该请求仍受完整 path/query/method/time/nonce 签名约束，且 nonce 一次性，不能重放。
+- **密钥派生（KDF）**：`material = "MODL-AUTH-KEY-V1:" + access_token`；`key0 = ARK(KDF1, zeroKey, material)`；再做 4 轮 `key_i = ARK(STR1, key_{i-1}, [i])`，得到 32 字节 key。
+- **签名**：`hex(ARK(SIG1, derivedKey, canonical))`。
 - 服务端在 Bearer JWT + 会话校验通过后校验签名；因此过期 token 仍先返回 `401 token_expired`（前端刷新后重试），不会因签名失败误触发刷新。
 - 校验成功后 nonce 写入进程内一次性缓存，有效期至 `max(time, now) + 330s`，过期条目在每次校验时清理。
 - 新增错误码（均为 `401`）：`missing_signature`、`invalid_signature`、`signature_expired`、`nonce_replayed`。
 
-实现：`server/src/auth/signature.rs`（HMAC、canonical、常量时间摘要比较、nonce cache）与 `server/src/auth/middleware.rs`（读取精确 body 后重建请求）。
+实现：`server/src/auth/signature.rs`（ARX sponge、KDF、canonical、常量时间摘要比较、nonce cache）与 `server/src/auth/middleware.rs`（读取精确 body 后重建请求）。本节的签名链路不使用 SHA-256 或 HMAC-SHA256；JWT 等无关机制保持各自原有实现。
 
-## 4. 客户端算法下发：pre.js → hash.js
+## 4. 每启动自动构建的客户端算法：/assets/pre.js → /preSign/[hash]/[time].js
 
-1. 前端首次发出需要签名的请求时（登录成功之后），`web/src/services/http/signing.ts` 动态插入 `GET /api/pre.js`。
-2. `pre.js` 由后端生成，返回后动态创建 `<script src="/api/hash.js?v=1">`，并把加载结果挂到 `window.__MODL_SIGN_READY__`（Promise）。
-3. `hash.js` 由 `server/scripts/build-auth-hash.mjs` 生成，命令：
+1. 前端首次发出需要签名的请求时（登录成功之后），`web/src/services/http/signing.ts` 动态插入 `GET /assets/pre.js`。
+2. 后端 `AppState::from_parts` 每次启动调用 `SignerBundle::generate(started_at_unix)`（`server/src/auth/signer_script.rs`）：用 `OsRng` 生成本次实例的随机 XOR key/stride、随机 opcode 映射、随机字符串表顺序、instance id，再把 VM 字节码和字符串表加密成数字数组，写入新的脚本与路径。
+3. `pre.js` 是启动时生成的引导脚本，写入本次 `s.src="/preSign/[hash]/[time].js"`；`hash` 为脚本字节的 MODL-ARK 指纹前 16 位 hex，`time` 为本次启动 Unix 秒。前端加载完成后把结果挂到 `window.__MODL_SIGN_READY__`（Promise）。
+4. `GET /assets/pre.js` 与 `GET /preSign/[hash]/[time].js` 都是公开路由，均为 `Cache-Control: no-store`；hash/time 不匹配或旧启动的路径返回 404。下次重启会生成不同路径与不同脚本（opcode/字符串/XOR 均变）；旧 `/api/pre.js`、`/api/hash.js` 已移除。
+5. 脚本不是明文签名函数：它是栈式字节码 VM（`PUSH_STR` / `LOAD_ARG` / `CONCAT` / `CALL` / `RETURN`），程序与字符串表用位置相关 XOR 加密后以数字数组返回；KDF 在字节码中先调用 host `_kdf` 得到 32 字节 key，再用 host `_ark` 做 keyed MAC；规范请求的拼接在字节码中完成，对外只暴露 `window.__MODL_HASH__.sign(...)`。
+6. 客户端脚本均为同源脚本，符合现有 CSP `script-src 'self'`；不使用 `eval` 或 `crypto.subtle`。前端只从脚本拿 `{time, nonce, sign}`，随后组装 `X-Modl-Sign`、`X-Modl-Nonce`、`X-Modl-Time`；`Authorization: Bearer` 仍是主鉴权。开发模式（webpack dev-server）已把 `/assets/pre.js` 与 `/preSign` 代理到 16800。
 
-```bash
-node server/scripts/build-auth-hash.mjs
-```
-
-4. `hash.js` 不是明文函数：它包含一个栈式字节码 VM（`PUSH_STR` / `LOAD_ARG` / `CONCAT` / `CALL` / `RETURN`），程序字节和字符串表用位置相关异或加密后以数字数组返回，SHA-256/HMAC 作为 VM 宿主原语随脚本下发。规范请求的拼接与 key 派生在字节码中完成，对外只暴露 `window.__MODL_HASH__.sign(...)`。
-5. `hash.js` 请求为 `no-store`，`pre.js` / `hash.js` 均为同源脚本，符合现有 CSP `script-src 'self'`；不使用 `eval`。
-6. 前端只从 `hash.js` 拿 `{time, nonce, sign}`，随后组装 `X-Modl-Sign`、`X-Modl-Nonce`、`X-Modl-Time`；`Authorization: Bearer` 仍是主鉴权。
-
-**边界**：任何在浏览器执行的算法都可被逆向；VM 字节码 + 字符串加密用于提高静态分析成本，不应当作保密算法或替代 HTTPS/网关。真正的鉴权锚点仍是 access token、一次性 nonce、时间窗与标准 HMAC-SHA256。
+**边界**：任何在浏览器执行的算法都可被逆向；VM 字节码 + 字符串编码 + 每启动重新混淆只提高静态分析成本，不应视作保密或替代 HTTPS/网关。真正的鉴权锚点仍是 access token、一次性 nonce、时间窗与自研 MAC 的密钥；MODL-ARK-256 不是经外部密码学审计的标准算法。
 
 ## 5. 前端适配
 
@@ -89,7 +88,7 @@ node server/scripts/build-auth-hash.mjs
 
 ## 6. 测试覆盖
 
-- Rust 单元：RFC 4231 HMAC 向量、空串 SHA-256、canonical 形状、浏览器 VM 与 Rust 的 golden signature（`91da62ca...`）、nonce 重放/时间过期。
-- `server/tests/signing_envelope.rs`：精确四字段包、错误包、公开接口不套包、缺签名/伪造签名/过期/改 path/重放 nonce。
+- Rust 单元：MODL-ARK body digest/KDF/golden signature 与浏览器 VM 一致（`4cce54f5…18a5`）、canonical 形状、nonce 重放/时间过期。
+- `server/tests/signing_envelope.rs`：精确四字段包、错误包、公开接口不套包、缺签名/伪造签名/过期/改 path/重放 nonce；`/assets/pre.js` → `/preSign/[hash]/[time].js` 的每启动新路径、伪造路径 404、旧 `/api/pre.js`/`/api/hash.js` 404。
 - 现有集成测试 helper 自动签名请求并解包响应；带 `envelope` 字段可检查原始四字段包。
-- 浏览器真机流程（本地真实 server + 构建后的 web）：setup → login → `/api/pre.js` → `/api/hash.js?v=1` → `/api/auth/me`、`/api/snapshot`、`/api/settings`、`/api/tokens`、`/api/events` 均 200，控制台无错误。
+- 浏览器真机流程（本地真实 server + 构建后的 web）：setup → login → `/assets/pre.js` → `/preSign/[hash]/[time].js` → `/api/auth/me`、`/api/snapshot`、`/api/settings`、`/api/tokens`、`/api/events` 均 200，控制台无错误。

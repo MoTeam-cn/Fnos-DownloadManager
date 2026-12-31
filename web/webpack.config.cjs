@@ -94,6 +94,8 @@ module.exports = {
     proxy: [
       { context: ['/api'], target: 'http://127.0.0.1:16800', changeOrigin: false },
       { context: ['/jsonrpc'], target: 'http://127.0.0.1:16800', changeOrigin: false },
+      // Per-boot signer bootstrap and its generated script live outside /api.
+      { context: ['/assets/pre.js', '/preSign'], target: 'http://127.0.0.1:16800', changeOrigin: false },
     ],
   },
 };

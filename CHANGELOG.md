@@ -4,8 +4,8 @@
 
 ### 新增
 - 受保护的直接 API 响应统一为 `{ errno, data, msg, time }`：成功 `errno=0`、`data` 为原载荷；错误码为 HTTP 状态、`data.error` 保留原错误明细；`204` 规范化为 `200` 空 data。JSON-RPC、公开接口（setup/login/refresh）、SSE 与诊断 ZIP 保持原格式。
-- 直接 API 请求签名：所有受保护 `/api/*` 调用（含 SSE、诊断包下载）必须携带 `X-Modl-Sign`、`X-Modl-Nonce`、`X-Modl-Time`；基于 access token 派生 HMAC-SHA256、规范化请求、±300 秒时间窗与一次性 nonce，新增 `missing_signature` / `invalid_signature` / `signature_expired` / `nonce_replayed`。
-- 签名客户端从后端动态加载：`/api/pre.js` 注入 `/api/hash.js`；hash.js 由 VM 字节码与加密字符串表组成（`server/scripts/build-auth-hash.mjs` 生成），仅暴露 `window.__MODL_HASH__.sign(...)`。公开脚本接口与 `/jsonrpc` 不参与签名。
+- 直接 API 请求签名：所有受保护 `/api/*` 调用（含 SSE、诊断包下载）必须携带 `X-Modl-Sign`、`X-Modl-Nonce`、`X-Modl-Time`；使用自研 **MODL-ARK-256**（512-bit ARX sponge + 域分离 KDF/body digest/keyed MAC，不使用 SHA-256/HMAC），±300 秒时间窗与一次性 nonce，新增 `missing_signature` / `invalid_signature` / `signature_expired` / `nonce_replayed`。
+- 签名客户端每启动自动构建：`/assets/pre.js` 动态加载 `/preSign/[hash]/[time].js`；脚本由 `AppState` 启动时的 `SignerBundle::generate` 生成（随机 opcode/字符串表/XOR 混淆的 VM 字节码），启动时间与 hash 进入路径，每次重启脚本与路径都变化；仅暴露 `window.__MODL_HASH__.sign(...)`。公开脚本路由与 `/jsonrpc` 不参与签名；旧 `/api/pre.js`、`/api/hash.js` 已移除。
 - 文档 `docs/api-auth-envelope.md`；Rust 单元与 `tests/signing_envelope.rs` 契约测试；前端 `httpApi` 统一签名、解包与 token 刷新兼容。
 
 ### 变更

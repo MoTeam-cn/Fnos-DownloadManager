@@ -1,5 +1,6 @@
-// Browser-side loader for the backend-generated signer: `/api/pre.js` injects `/api/hash.js`,
-// whose VM bytecode computes the X-Modl-Sign/Nonce/Time headers for every protected direct API call.
+// Browser-side loader for the backend-generated per-boot signer: `/assets/pre.js` injects
+// `/preSign/[hash]/[time].js`, whose VM bytecode computes the X-Modl-Sign/Nonce/Time headers
+// for every protected direct API call.
 
 export interface ModlSignature {
   time: string;
@@ -31,7 +32,7 @@ function loadSigner(): Promise<ModlHashSigner> {
       return;
     }
     const script = document.createElement('script');
-    script.src = '/api/pre.js';
+    script.src = '/assets/pre.js';
     script.async = true;
     script.onload = () => {
       const pending = window.__MODL_SIGN_READY__;

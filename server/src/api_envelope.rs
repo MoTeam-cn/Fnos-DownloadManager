@@ -16,10 +16,7 @@ use crate::state::AppState;
 
 /// Routes intentionally kept outside the direct-API envelope and request-signature guard.
 pub fn is_public_api_path(path: &str) -> bool {
-    matches!(
-        path,
-        "/api/setup" | "/api/auth/login" | "/api/auth/refresh" | "/api/pre.js" | "/api/hash.js"
-    )
+    matches!(path, "/api/setup" | "/api/auth/login" | "/api/auth/refresh")
 }
 
 /// True for protected `/api/*` routes whose JSON response must be wrapped.

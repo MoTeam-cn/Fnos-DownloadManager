@@ -30,10 +30,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/setup", get(setup::get_setup).post(setup::post_setup))
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/refresh", post(auth::refresh))
-        // Signer bootstrap: pre.js loads the VM-bytecode hash.js. Public by design and excluded
-        // from the direct-API envelope/signature guard (they cannot require a signature).
-        .route("/api/pre.js", get(signing::pre_js))
-        .route("/api/hash.js", get(signing::hash_js));
+        // Per-boot signer delivery: /assets/pre.js loads /preSign/[hash]/[time].js. Public by
+        // design; neither path is under /api, so the envelope/signature guard does not apply.
+        .route("/assets/pre.js", get(signing::pre_js))
+        .route("/preSign/{hash}/{time_js}", get(signing::pre_sign_js));
 
     // Everything below requires a valid admin access JWT (and an active, non-revoked session).
     let protected = Router::new()

@@ -1,38 +1,32 @@
-//! Backend-generated signer bootstrap: `/api/pre.js` loads `/api/hash.js`, whose VM bytecode
-//! implements the browser side of the direct-API signature algorithm. Both are public by design
-//! (the script itself is not an authorization secret; it only runs on an already authenticated
-//! page and signs with the in-memory access token).
+//! Per-boot signer delivery: `/assets/pre.js` loads the current `/preSign/[hash]/[time].js`,
+//! whose VM bytecode + encrypted string table were freshly built for this application start.
+//! Both routes are public by design (the script is not an authorization secret; it signs with
+//! the in-memory access token after login).
 
 use axum::body::Body;
+use axum::extract::{Path, State};
 use axum::http::{header, HeaderValue};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 
-const PRE_JS: &str = r#"(function(){
-  if (window.__MODL_HASH__) { return; }
-  if (window.__MODL_SIGN_READY__) { return; }
-  window.__MODL_SIGN_READY__ = new Promise(function(resolve,reject){
-    var s=document.createElement("script");
-    s.src="/api/hash.js?v=1";
-    s.async=true;
-    s.onload=function(){ if(window.__MODL_HASH__){resolve(window.__MODL_HASH__);} else {reject(new Error("modl signer missing"));} };
-    s.onerror=function(){ reject(new Error("modl signer load failed")); };
-    (document.head||document.documentElement).appendChild(s);
-  });
-})();
-"#;
+use crate::error::AppError;
+use crate::state::AppState;
 
-const HASH_JS: &str = include_str!("../../assets/modl-auth-hash.js");
-
-pub async fn pre_js() -> Response {
-    js_response(PRE_JS)
+pub async fn pre_js(State(state): State<AppState>) -> Response {
+    js_response(&state.signer.pre_js)
 }
 
-pub async fn hash_js() -> Response {
-    js_response(HASH_JS)
+pub async fn pre_sign_js(
+    State(state): State<AppState>,
+    Path((hash, time_js)): Path<(String, String)>,
+) -> Response {
+    if !state.signer.matches(&hash, &time_js) {
+        return AppError::not_found().into_response();
+    }
+    js_response(&state.signer.script)
 }
 
-fn js_response(body: &'static str) -> Response {
-    let mut response = Response::new(Body::from(body));
+fn js_response(body: &str) -> Response {
+    let mut response = Response::new(Body::from(body.to_owned()));
     response.headers_mut().insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/javascript; charset=utf-8"),

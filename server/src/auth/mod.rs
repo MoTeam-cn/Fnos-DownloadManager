@@ -9,6 +9,7 @@ pub mod middleware;
 pub mod password;
 pub mod reset;
 pub mod signature;
+pub mod signer_script;
 
 use std::net::IpAddr;
 

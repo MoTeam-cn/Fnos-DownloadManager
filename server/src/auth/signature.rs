@@ -1,18 +1,20 @@
 //! Request-signature guard for direct `/api/*` calls (JSON-RPC and public endpoints are excluded).
 //!
 //! Canonical request (`\n`-joined):
-//! `MODL-AUTH-V1`, uppercase method, raw path, raw query, body SHA-256 (or `-` for multipart),
+//! `MODL-AUTH-V1`, uppercase method, raw path, raw query, body digest (or `-` for multipart),
 //! X-Modl-Time (unix seconds), X-Modl-Nonce.
-//! Key material = lowercase hex of SHA-256("MODL-AUTH-KEY-V1:" + access_token).
-//! Signature = lowercase hex of HMAC-SHA256(key material as ASCII bytes, canonical request).
-
+//!
+//! The request-signature path uses **MODL-ARK-256**, a bespoke 512-bit ARX sponge (32-byte rate,
+//! 20 ChaCha-style rounds) rather than SHA-256/HMAC: domain-separated body digests, a stretched
+//! token KDF (`MODL-AUTH-KEY-V1:` label + 4 keyed stretch rounds) and a keyed MAC over the
+//! canonical request. `body_digest` and `expected_signature` are mirrored by the per-boot
+//! browser signer generated in `server/src/auth/signer_script.rs`.
 use std::collections::HashMap;
 use std::sync::Mutex;
 
 use axum::http::HeaderMap;
 use rand::rngs::OsRng;
 use rand::RngCore;
-use sha2::{Digest, Sha256};
 
 use crate::error::AppError;
 
@@ -21,8 +23,16 @@ pub const SIGN_WINDOW_SECS: i64 = 300;
 pub const SIGN_HEADER: &str = "x-modl-sign";
 pub const NONCE_HEADER: &str = "x-modl-nonce";
 pub const TIME_HEADER: &str = "x-modl-time";
-const KEY_PREFIX: &str = "MODL-AUTH-KEY-V1:";
-const MESSAGE_PREFIX: &str = "MODL-AUTH-V1\n";
+pub(crate) const KEY_PREFIX: &str = "MODL-AUTH-KEY-V1:";
+pub(crate) const MESSAGE_PREFIX: &str = "MODL-AUTH-V1\n";
+/// Domain words for MODL-ARK-256 (ASCII values, tracked by the browser VM).
+pub(crate) const DOMAIN_BODY: u32 = 0x424f4459; // "BODY"
+pub(crate) const DOMAIN_KDF: u32 = 0x4b444631; // "KDF1"
+pub(crate) const DOMAIN_STRETCH: u32 = 0x53545231; // "STR1"
+pub(crate) const DOMAIN_SIGN: u32 = 0x53494731; // "SIG1"
+pub(crate) const ARK_DOUBLE_ROUNDS: usize = 10; // 20 ChaCha-style rounds
+pub(crate) const ARK_RATE_BYTES: usize = 32;
+pub(crate) const ARK_KEY_STRETCH_ROUNDS: u8 = 4;
 
 /// Per-process one-time-nonce cache.  Expired entries are pruned on every verification.
 pub struct SignatureGuard {
@@ -50,7 +60,7 @@ impl SignatureGuard {
         method: &str,
         path: &str,
         query: &str,
-        body_sha256: &str,
+        body_digest_value: &str,
         signed: &SignedHeaders,
         now_unix: i64,
     ) -> Result<(), AppError> {
@@ -62,7 +72,7 @@ impl SignatureGuard {
             method,
             path,
             query,
-            body_sha256,
+            body_digest_value,
             signed.time,
             &signed.nonce,
         );
@@ -130,23 +140,36 @@ impl SignedHeaders {
     }
 }
 
-/// Lowercase hex SHA-256 of arbitrary bytes.
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    hex_lower(&Sha256::digest(bytes))
-}
-
-/// Hex digest used inside the canonical request: SHA-256 for regular bodies, `-` for multipart.
+/// Hex digest used inside the canonical request: MODL-ARK-256 for regular bodies, `-` for
+/// multipart.
 pub fn body_digest(bytes: &[u8]) -> String {
-    sha256_hex(bytes)
+    hex_lower(&ark(domain_body(), &[0u8; 32], bytes))
 }
 
-/// Canonical request string. Must stay byte-for-byte in sync with the browser signer in
-/// `server/scripts/build-auth-hash.mjs` / `/api/hash.js`.
+// Keep these wrappers so the domain words stay in one place and are easy to mirror in JS.
+fn domain_body() -> u32 {
+    DOMAIN_BODY
+}
+
+fn domain_kdf() -> u32 {
+    DOMAIN_KDF
+}
+
+fn domain_stretch() -> u32 {
+    DOMAIN_STRETCH
+}
+
+fn domain_sign() -> u32 {
+    DOMAIN_SIGN
+}
+
+/// Canonical request string. Must stay byte-for-byte in sync with the browser signer emitted by
+/// `/assets/pre.js` -> `/preSign/[hash]/[time].js`.
 pub fn canonical_request(
     method: &str,
     path: &str,
     query: &str,
-    body_sha256: &str,
+    body_digest_value: &str,
     time: i64,
     nonce: &str,
 ) -> String {
@@ -155,10 +178,22 @@ pub fn canonical_request(
         method.to_ascii_uppercase(),
         path,
         query,
-        body_sha256,
+        body_digest_value,
         time,
         nonce
     )
+}
+
+/// Derive the 256-bit signing key with the bespoke MODL-ARK-256 KDF (not a standard hash).
+pub fn derive_key(access_token: &str) -> [u8; 32] {
+    let mut material = Vec::with_capacity(KEY_PREFIX.len() + access_token.len());
+    material.extend_from_slice(KEY_PREFIX.as_bytes());
+    material.extend_from_slice(access_token.as_bytes());
+    let mut key = ark(domain_kdf(), &[0u8; 32], &material);
+    for round in 1..=ARK_KEY_STRETCH_ROUNDS {
+        key = ark(domain_stretch(), &key, &[round]);
+    }
+    key
 }
 
 /// Full expected signature (lowercase hex) for one canonical request.
@@ -167,13 +202,13 @@ pub fn expected_signature(
     method: &str,
     path: &str,
     query: &str,
-    body_sha256: &str,
+    body_digest_value: &str,
     time: i64,
     nonce: &str,
 ) -> String {
-    let key_hex = sha256_hex(format!("{KEY_PREFIX}{access_token}").as_bytes());
-    let canonical = canonical_request(method, path, query, body_sha256, time, nonce);
-    hex_lower(&hmac_sha256(key_hex.as_bytes(), canonical.as_bytes()))
+    let key = derive_key(access_token);
+    let canonical = canonical_request(method, path, query, body_digest_value, time, nonce);
+    hex_lower(&ark(domain_sign(), &key, canonical.as_bytes()))
 }
 
 /// Return `(time, nonce, signature)` for tests / tooling. The production browser signer is JS.
@@ -182,14 +217,22 @@ pub fn sign_parts(
     method: &str,
     path: &str,
     query: &str,
-    body_sha256: &str,
+    body_digest_value: &str,
     time: i64,
     nonce: &str,
 ) -> (i64, String, String) {
     (
         time,
         nonce.to_string(),
-        expected_signature(access_token, method, path, query, body_sha256, time, nonce),
+        expected_signature(
+            access_token,
+            method,
+            path,
+            query,
+            body_digest_value,
+            time,
+            nonce,
+        ),
     )
 }
 
@@ -218,29 +261,77 @@ fn hex_lower(bytes: &[u8]) -> String {
     out
 }
 
-fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
-    let mut key_block = [0u8; 64];
-    if key.len() > 64 {
-        let hashed = Sha256::digest(key);
-        key_block[..32].copy_from_slice(&hashed);
-    } else {
-        key_block[..key.len()].copy_from_slice(key);
+/// MODL-ARK-256: absorb `key` (256-bit) and `message` into a 512-bit state using a 32-byte rate,
+/// then squeeze the first 256 bits. The state starts with the magic words, domain word and
+/// message length; this differs from SHA-256/HMAC and gives a clean keyed-hash construction.
+fn ark(domain: u32, key: &[u8; 32], message: &[u8]) -> [u8; 32] {
+    let mut state = [0u32; 16];
+    state[0] = 0x4d4f444c; // "MODL"
+    state[1] = 0x41524b31; // "ARK1"
+    state[2] = domain;
+    state[3] = message.len() as u32;
+    for (index, chunk) in key.chunks_exact(4).enumerate() {
+        state[4 + index] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
     }
-    let mut inner = Sha256::new();
-    for byte in &key_block {
-        inner.update([byte ^ 0x36]);
+    state[12] = 0x53504f4e; // "SPON"
+    state[13] = 0x47452d31; // "GE-1"
+    state[14] = domain.rotate_left(7) ^ 0xa5a5a5a5;
+    state[15] = 0x524f554e; // "ROUN"
+
+    // pad10* at the 32-byte rate; an empty message still absorbs one 0x80 block.
+    let mut padded = Vec::with_capacity(message.len() + ARK_RATE_BYTES);
+    padded.extend_from_slice(message);
+    padded.push(0x80);
+    while padded.len() % ARK_RATE_BYTES != 0 {
+        padded.push(0);
     }
-    inner.update(message);
-    let inner = inner.finalize();
-    let mut outer = Sha256::new();
-    for byte in &key_block {
-        outer.update([byte ^ 0x5c]);
+    for block in padded.chunks_exact(ARK_RATE_BYTES) {
+        for word in 0..ARK_RATE_BYTES / 4 {
+            state[word] ^= u32::from_le_bytes([
+                block[word * 4],
+                block[word * 4 + 1],
+                block[word * 4 + 2],
+                block[word * 4 + 3],
+            ]);
+        }
+        state = ark_permute(state);
     }
-    outer.update(inner);
-    let digest = outer.finalize();
     let mut out = [0u8; 32];
-    out.copy_from_slice(&digest);
+    for (index, word) in state.iter().take(8).enumerate() {
+        out[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
+    }
     out
+}
+
+/// 20 ARX rounds (10 double rounds): column quarter-rounds then diagonal quarter-rounds.
+fn ark_permute(mut state: [u32; 16]) -> [u32; 16] {
+    for _ in 0..ARK_DOUBLE_ROUNDS {
+        ark_quarter_round(&mut state, 0, 4, 8, 12);
+        ark_quarter_round(&mut state, 1, 5, 9, 13);
+        ark_quarter_round(&mut state, 2, 6, 10, 14);
+        ark_quarter_round(&mut state, 3, 7, 11, 15);
+        ark_quarter_round(&mut state, 0, 5, 10, 15);
+        ark_quarter_round(&mut state, 1, 6, 11, 12);
+        ark_quarter_round(&mut state, 2, 7, 8, 13);
+        ark_quarter_round(&mut state, 3, 4, 9, 14);
+    }
+    state
+}
+
+#[inline]
+fn ark_quarter_round(state: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize) {
+    state[a] = state[a].wrapping_add(state[b]);
+    state[d] ^= state[a];
+    state[d] = state[d].rotate_left(16);
+    state[c] = state[c].wrapping_add(state[d]);
+    state[b] ^= state[c];
+    state[b] = state[b].rotate_left(12);
+    state[a] = state[a].wrapping_add(state[b]);
+    state[d] ^= state[a];
+    state[d] = state[d].rotate_left(8);
+    state[c] = state[c].wrapping_add(state[d]);
+    state[b] ^= state[c];
+    state[b] = state[b].rotate_left(7);
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -259,19 +350,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hmac_matches_rfc4231_vector() {
-        let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
+    fn body_digest_matches_custom_ark_golden() {
+        // Cross-checked with the browser-side MODL-ARK-256 prototype (not SHA-256).
         assert_eq!(
-            hex_lower(&mac),
-            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+            body_digest(b""),
+            "26f34fb2835bdeee8ab379aeb1ec9e2093421685ed2fe92628bca4001be53794"
+        );
+        assert_eq!(
+            body_digest(b"{}"),
+            "e6fc78c8523edd97eee83086be47a1dcbf9881b6e2b2f14d6d0d290ce8466885"
         );
     }
 
     #[test]
-    fn sha256_of_empty_is_known() {
+    fn custom_kdf_matches_browser_golden() {
         assert_eq!(
-            sha256_hex(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            hex_lower(&derive_key("test-access-token")),
+            "6c03025d5e9aeab5af7297cca8e41639121a26e4fbefb20f2381f711958dfd4b"
         );
     }
 
@@ -293,7 +388,7 @@ mod tests {
 
     #[test]
     fn golden_signature_is_stable() {
-        // Generated by the browser-facing algorithm and cross-checked against Node HMAC.
+        // Generated by the MODL-ARK-256 ARX sponge/VM and cross-checked in Node.
         let token = "test-access-token";
         let body = body_digest(b"{}");
         let nonce = "0123456789abcdef0123456789abcdef";
@@ -308,7 +403,7 @@ mod tests {
         );
         assert_eq!(
             sig,
-            "91da62ca0051add1e045e0a7f3ab947df958f16ba37afe7493482e585f1df2a2"
+            "4cce54f562c66b282a18cbd2401d80d75b3e4102512607251d8a67cc903818a5"
         );
     }
 

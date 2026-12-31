@@ -115,10 +115,40 @@ async fn signature_rejects_forgery_expiry_path_tamper_and_nonce_replay() {
     replay.assert_error(StatusCode::UNAUTHORIZED, "nonce_replayed");
 }
 
+fn extract_pre_sign_path(pre: &str) -> String {
+    let marker = "s.src=\"";
+    let start = pre.find(marker).expect("pre.js must set s.src") + marker.len();
+    let end = pre[start..].find('\"').expect("closing quote") + start;
+    let path = pre[start..end].to_string();
+    assert!(
+        path.starts_with("/preSign/") && path.ends_with(".js"),
+        "unexpected signer path: {path}"
+    );
+    let parts: Vec<&str> = path
+        .trim_start_matches("/preSign/")
+        .trim_end_matches(".js")
+        .split('/')
+        .collect();
+    assert_eq!(
+        parts.len(),
+        2,
+        "path must be /preSign/[hash]/[time].js: {path}"
+    );
+    assert!(
+        parts[0].len() == 16 && parts[0].bytes().all(|b| b.is_ascii_hexdigit()),
+        "hash segment: {path}"
+    );
+    assert!(
+        parts[1].bytes().all(|b| b.is_ascii_digit()),
+        "time segment: {path}"
+    );
+    path
+}
+
 #[tokio::test]
-async fn public_signer_scripts_are_not_enveloped_and_do_not_require_signature() {
+async fn public_signer_scripts_are_per_boot_and_do_not_require_signature() {
     let app = TestApp::new().await;
-    let pre = app.get("/api/pre.js").send().await;
+    let pre = app.get("/assets/pre.js").send().await;
     assert_eq!(pre.status, StatusCode::OK);
     assert!(pre.envelope.is_none());
     assert!(pre
@@ -128,20 +158,46 @@ async fn public_signer_scripts_are_not_enveloped_and_do_not_require_signature() 
         .to_str()
         .unwrap()
         .starts_with("application/javascript"));
-    assert!(
-        pre.text.contains("/api/hash.js"),
-        "pre.js must load hash.js: {}",
-        pre.text
-    );
     assert!(pre.text.contains("__MODL_SIGN_READY__"));
+    let path = extract_pre_sign_path(&pre.text);
 
-    let hash = app.get("/api/hash.js").send().await;
-    assert_eq!(hash.status, StatusCode::OK);
-    assert!(hash.envelope.is_none());
-    assert!(hash.text.contains("__MODL_HASH__"));
-    assert!(hash.text.contains("_sign"));
+    let script = app.get(&path).send().await;
+    assert_eq!(script.status, StatusCode::OK, "{}", script.text);
+    assert!(script.envelope.is_none());
+    assert!(script.text.contains("__MODL_HASH__"));
+    assert!(script.text.contains("_sign"));
     assert!(
-        !hash.text.contains("MODL-AUTH-V1\\n"),
-        "bytecode/strings should be encoded"
+        script.text.contains("_ark("),
+        "custom ARX algorithm must be in the script"
+    );
+    assert!(
+        !script.text.contains("crypto.subtle"),
+        "signer must not call browser SHA/HMAC APIs"
+    );
+    assert!(script.headers.contains_key("content-type"));
+
+    // A new app start builds a new script and a new hashed/time path.
+    let app2 = TestApp::new().await;
+    let pre2 = app2.get("/assets/pre.js").send().await;
+    assert_eq!(pre2.status, StatusCode::OK);
+    let path2 = extract_pre_sign_path(&pre2.text);
+    assert_ne!(path, path2, "each boot must publish a new signer path");
+    let script2 = app2.get(&path2).send().await;
+    assert_eq!(script2.status, StatusCode::OK);
+    assert_ne!(
+        script.text, script2.text,
+        "each boot must build a fresh obfuscated script"
+    );
+
+    // Stale / forged signer paths and the retired /api script routes are not served.
+    let forged = app.get("/preSign/0000000000000000/0.js").send().await;
+    assert_eq!(forged.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        app.get("/api/pre.js").send().await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        app.get("/api/hash.js").send().await.status,
+        StatusCode::NOT_FOUND
     );
 }
