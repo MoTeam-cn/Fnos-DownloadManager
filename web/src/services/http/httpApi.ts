@@ -2,7 +2,8 @@ import { ApiError } from '@/services/contract';
 import type { ModlApi } from '@/services/contract';
 import type {
   AdminInfo, AddTaskOptions, AddTorrentOutcome, AddUriOutcome, ApiToken, AppSettings, AuthTokens, BulkAction,
-  BulkOutcome, EngineInfo, HubEvent, RpcScope, SetupStatus, SettingsPayload, Snapshot, SystemInfo, Task,
+  BulkOutcome, ClearDiagnosticsLogsResult, DebugLogLevel, DiagnosticsBundleDownload, DiagnosticsInfo,
+  DiagnosticsLogsPayload, EngineInfo, HubEvent, RpcScope, SetupStatus, SettingsPayload, Snapshot, SystemInfo, Task,
   TaskFileContext, TokenCreateInput, TokenSecretResult, TokensPayload,
 } from '@/types/api';
 
@@ -83,6 +84,38 @@ export function createHttpApi(): ModlApi {
     if (Array.isArray(data)) return data;
     const value = (data as Record<string, unknown>)[key];
     return Array.isArray(value) ? (value as T[]) : [];
+  }
+
+  /** 下载二进制附件（诊断包）：带 Bearer，401 token_expired 时单次刷新后重试；令牌不进入 URL。 */
+  interface DownloadResult { blob: Blob; filename: string; contentType: string; }
+  async function rawDownload(path: string): Promise<DownloadResult> {
+    let refreshed = false;
+    for (;;) {
+      const headers: Record<string, string> = { Accept: 'application/zip, application/octet-stream;q=0.9, */*;q=0.5' };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      let res: Response;
+      try {
+        res = await fetch(path, { method: 'GET', headers, credentials: 'omit', cache: 'no-store' });
+      } catch {
+        throw new ApiError(0, 'network_error', '与 NAS 的连接已断开，请检查网络后重试。');
+      }
+      if (res.status === 401 && !refreshed && refreshHandler) {
+        const probe = await res.clone().json().catch(() => null) as { error?: { code?: string } } | null;
+        if (probe?.error?.code === 'token_expired') {
+          refreshed = true;
+          if (await refreshHandler()) continue;
+        }
+      }
+      if (!res.ok) throw await toApiError(res);
+      const disposition = res.headers.get('content-disposition') ?? '';
+      const match = /filename="?([^";]+)"?/i.exec(disposition);
+      let filename = match?.[1]?.trim() ?? '';
+      if (!filename) {
+        const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '-');
+        filename = `modl-diagnostics-${stamp}.zip`;
+      }
+      return { blob: await res.blob(), filename, contentType: res.headers.get('content-type') ?? 'application/zip' };
+    }
   }
 
   function normalizeSnapshot(data: unknown): Snapshot {
@@ -296,6 +329,20 @@ export function createHttpApi(): ModlApi {
     },
     async deleteToken(id: string): Promise<void> {
       await raw<void>('DELETE', `/api/tokens/${encodeURIComponent(id)}`);
+    },
+
+    async getDiagnosticsInfo(): Promise<DiagnosticsInfo> {
+      return raw<DiagnosticsInfo>('GET', '/api/diagnostics/info');
+    },
+    async getDebugLogs(options?: { level?: DebugLogLevel | 'all'; limit?: number }): Promise<DiagnosticsLogsPayload> {
+      const level = options?.level && options.level !== 'all' ? options.level : undefined;
+      return raw<DiagnosticsLogsPayload>('GET', '/api/diagnostics/logs', { query: { level, limit: options?.limit } });
+    },
+    async clearDebugLogs(): Promise<ClearDiagnosticsLogsResult> {
+      return raw<ClearDiagnosticsLogsResult>('DELETE', '/api/diagnostics/logs');
+    },
+    async downloadDiagnosticsBundle(): Promise<DiagnosticsBundleDownload> {
+      return rawDownload('/api/diagnostics/bundle');
     },
   };
 }

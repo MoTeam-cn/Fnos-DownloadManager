@@ -144,6 +144,89 @@ export interface SystemInfo {
   uptime_seconds: number;
 }
 
+// ── 诊断 ────────────────────────────────────────────────────────────────────
+
+export type DebugLogLevel = 'error' | 'warn' | 'info' | 'debug' | 'trace';
+
+export interface DebugLogEntry {
+  seq: number;
+  /** 最近一次出现时间（RFC3339 UTC，毫秒精度）。 */
+  at: string;
+  /** 首次出现时间；repeat_count > 1 时用于提示合并窗口。 */
+  first_at: string;
+  level: DebugLogLevel | string;
+  /** 模块 / tracing target。 */
+  target: string;
+  message: string;
+  /** 连续相同消息的合并次数（>= 1）。 */
+  repeat_count: number;
+}
+
+export interface DebugLogStats {
+  capacity: number;
+  count: number;
+  /** 因环形缓冲已满被淘汰的条数（累计）。 */
+  dropped: number;
+  total_pushed: number;
+  next_seq: number;
+  approx_bytes: number;
+  counts_by_level: Record<string, number>;
+}
+
+export interface DiagnosticsLogFile {
+  name: string;
+  size_bytes: number;
+  modified_at: string | null;
+  tail_bytes: number;
+  included: boolean;
+}
+
+export interface DiagnosticsLogsInfo {
+  stats: DebugLogStats;
+  files: DiagnosticsLogFile[];
+  total_bytes: number;
+  file_count: number;
+}
+
+export interface DiagnosticsBundleLimits {
+  format: string;
+  max_bytes: number;
+  per_file_tail_bytes: number;
+  max_log_files: number;
+  max_ring_entries: number;
+}
+
+export interface DiagnosticsProcessInfo {
+  pid: number;
+  listen_port: number;
+}
+
+export interface DiagnosticsInfo {
+  system: SystemInfo;
+  logs: DiagnosticsLogsInfo;
+  bundle: DiagnosticsBundleLimits;
+  data_dir: string;
+  db_size_bytes: number;
+  process: DiagnosticsProcessInfo;
+}
+
+export interface DiagnosticsLogsPayload {
+  entries: DebugLogEntry[];
+  stats: DebugLogStats;
+}
+
+export interface ClearDiagnosticsLogsResult {
+  cleared: number;
+  stats: DebugLogStats;
+}
+
+/** 带鉴权下载的诊断包（真实后端为脱敏 ZIP；mock 为 JSON Blob）。 */
+export interface DiagnosticsBundleDownload {
+  blob: Blob;
+  filename: string;
+  contentType: string;
+}
+
 // ── 设置 ────────────────────────────────────────────────────────────────────
 
 /** 服务端设置（snake_case）。外观（theme / density）仅保存在本机，不在服务端。 */
@@ -274,4 +357,3 @@ export interface MockDevTools {
   resetSetup(): Promise<void>;
   getSeedRefreshToken(): string | null;
 }
-

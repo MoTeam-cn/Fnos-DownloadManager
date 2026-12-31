@@ -2,9 +2,10 @@ import { ApiError } from '@/services/contract';
 import type { ModlApi } from '@/services/contract';
 import type {
   AdminInfo, AddTaskOptions, AddTorrentOutcome, AddUriOutcome, ApiToken, AppSettings, AuditEntry, AuthTokens, BulkAction,
-  BulkOutcome, DemoScenario, EngineInfo, HubEvent, MockDevTools, RpcScope, SetupStatus, SettingsPayload, Snapshot,
-  SystemInfo, Task, TaskFile, TaskFileContext, TaskFileContextFile, TaskFileContextReason, TaskFileContextStatus,
-  TokenCreateInput, TokenSecretResult, TokensPayload,
+  BulkOutcome, ClearDiagnosticsLogsResult, DebugLogEntry, DebugLogLevel, DebugLogStats, DemoScenario,
+  DiagnosticsBundleDownload, DiagnosticsInfo, DiagnosticsLogsPayload, EngineInfo, HubEvent, MockDevTools, RpcScope,
+  SetupStatus, SettingsPayload, Snapshot, SystemInfo, Task, TaskFile, TaskFileContext, TaskFileContextFile,
+  TaskFileContextReason, TaskFileContextStatus, TokenCreateInput, TokenSecretResult, TokensPayload,
 } from '@/types/api';
 import {
   AUTHORIZED_DIRS, DEFAULT_SETTINGS, MOCK_DB_VERSION, createSeedActivity, createSeedTasks, createSeedTokens, makeGid,
@@ -63,6 +64,30 @@ function writeStorage(key: string, value: unknown): void {
 
 function healthyEngine(): EngineInfo {
   return { name: 'aria2', version: '3.1.5', available: true, status: 'running', restarting: false, restartCount: 0, lastError: null };
+}
+
+function createSeedDebugLogs(): DebugLogEntry[] {
+  const now = Date.now();
+  const rows: Array<{ level: DebugLogLevel; target: string; message: string; repeat: number; ago: number }> = [
+    { level: 'info', target: 'modl_server::engine', message: 'aria2 engine state engine_status=running engine_version=3.1.5', repeat: 1, ago: 41 * MIN },
+    { level: 'info', target: 'modl_server::hub', message: 'SSE subscriber connected', repeat: 1, ago: 38 * MIN },
+    { level: 'debug', target: 'modl_server::settings', message: 'getGlobalOption ok; effective settings refreshed', repeat: 3, ago: 25 * MIN },
+    { level: 'warn', target: 'modl_server::engine', message: 'aria2 tellWaiting returned a task without metadata; retrying once', repeat: 2, ago: 12 * MIN },
+    { level: 'info', target: 'modl_server::tasks', message: 'bulk pause completed ok=2 failed=0', repeat: 1, ago: 6 * MIN },
+    { level: 'error', target: 'modl_server::rpc', message: 'RPC token rejected: scope read is not allowed for method aria2.changeGlobalOption (token_prefix=mdl_3f9a, path=/jsonrpc)', repeat: 1, ago: 2 * MIN },
+  ];
+  return rows.map((row, index) => {
+    const at = new Date(now - row.ago).toISOString();
+    return {
+      seq: index + 1,
+      at,
+      first_at: row.repeat > 1 ? new Date(now - row.ago - 90_000).toISOString() : at,
+      level: row.level,
+      target: row.target,
+      message: row.message,
+      repeat_count: row.repeat,
+    };
+  }).reverse();
 }
 
 function seedDb(): MockDb {
@@ -182,6 +207,23 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
   const loginFailures: number[] = [];
   const startedAt = new Date().toISOString();
   let lastScenario: DemoScenario = 'normal';
+  let mockLogs: DebugLogEntry[] = createSeedDebugLogs();
+  let mockLogSeq = mockLogs.reduce((max, item) => Math.max(max, item.seq), 0);
+  let mockLogDropped = 0;
+  let mockLogTotal = mockLogs.reduce((sum, item) => sum + item.repeat_count, 0);
+
+  function mockLogStats(): DebugLogStats {
+    const counts: Record<string, number> = { error: 0, warn: 0, info: 0, debug: 0, trace: 0 };
+    let approx = 0;
+    for (const entry of mockLogs) {
+      counts[entry.level] = (counts[entry.level] ?? 0) + 1;
+      approx += entry.message.length + entry.target.length + 64;
+    }
+    return {
+      capacity: 500, count: mockLogs.length, dropped: mockLogDropped, total_pushed: mockLogTotal,
+      next_seq: mockLogSeq, approx_bytes: approx, counts_by_level: counts,
+    };
+  }
 
   function saveDb(): void { writeStorage(LS_DB, db); }
   function saveAuth(): void { writeStorage(LS_AUTH, auth); }
@@ -413,6 +455,73 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
         started_at: startedAt,
         uptime_seconds: Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000),
       };
+    },
+
+    // ── 诊断 ─────────────────────────────────────────────────────────────────
+    async getDiagnosticsInfo(): Promise<DiagnosticsInfo> {
+      await sleep(100);
+      const system = await api.getSystem();
+      return {
+        system,
+        logs: {
+          stats: mockLogStats(),
+          files: [
+            { name: 'modl.log', size_bytes: 184_320, modified_at: new Date(Date.now() - 45_000).toISOString(), tail_bytes: 184_320, included: true },
+            { name: 'aria2.log', size_bytes: 51_200, modified_at: new Date(Date.now() - 3 * MIN).toISOString(), tail_bytes: 51_200, included: true },
+          ],
+          total_bytes: 235_520,
+          file_count: 2,
+        },
+        bundle: { format: 'zip', max_bytes: 8 * 1024 * 1024, per_file_tail_bytes: 512 * 1024, max_log_files: 6, max_ring_entries: 500 },
+        data_dir: '/vol1/1000/modl/data',
+        db_size_bytes: 106_496,
+        process: { pid: 20481, listen_port: 16800 },
+      };
+    },
+    async getDebugLogs(options?: { level?: DebugLogLevel | 'all'; limit?: number }): Promise<DiagnosticsLogsPayload> {
+      await sleep(80);
+      const level = options?.level && options.level !== 'all' ? options.level : undefined;
+      const limit = Math.max(1, Math.min(options?.limit ?? 200, 500));
+      return {
+        entries: clone(mockLogs.filter((entry) => !level || entry.level === level).slice(0, limit)),
+        stats: mockLogStats(),
+      };
+    },
+    async clearDebugLogs(): Promise<ClearDiagnosticsLogsResult> {
+      await sleep(80);
+      const cleared = mockLogs.length;
+      mockLogs = [];
+      mockLogSeq = 0;
+      mockLogDropped = 0;
+      mockLogTotal = 0;
+      return { cleared, stats: mockLogStats() };
+    },
+    async downloadDiagnosticsBundle(): Promise<DiagnosticsBundleDownload> {
+      await sleep(260);
+      const system = await api.getSystem();
+      const payload = {
+        generated_at: new Date().toISOString(),
+        app: 'MoDL',
+        mode: 'mock',
+        note: 'Mock 诊断包：真实后端会返回脱敏后的 ZIP 压缩包（含日志末尾与已脱敏设置）。',
+        version: system.version,
+        build: system.build,
+        engine: system.engine,
+        runtime: { started_at: system.started_at, uptime_seconds: system.uptime_seconds, listen_port: 16800 },
+        state: { log_ring: mockLogStats(), data_dir: '/vol1/1000/modl/data' },
+        logs: clone(mockLogs),
+        settings: {
+          default_dir: db.settings.default_dir, max_concurrent: db.settings.max_concurrent,
+          global_download_limit: db.settings.global_download_limit, split: db.settings.split,
+          max_connection_per_server: db.settings.max_connection_per_server, file_allocation: db.settings.file_allocation,
+          listen_port: db.settings.listen_port, allowed_origins: db.settings.allowed_origins,
+        },
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+      const d = new Date();
+      const p2 = (n: number): string => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+      return { blob, filename: `modl-diagnostics-mock-${stamp}.json`, contentType: 'application/json' };
     },
 
     async getSnapshot(): Promise<Snapshot> {

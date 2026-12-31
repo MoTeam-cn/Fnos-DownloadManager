@@ -13,7 +13,7 @@ use axum::Router;
 use crate::auth;
 use crate::auth::middleware::require_auth;
 use crate::error::AppError;
-use crate::handlers::{events, rpc, settings, setup, spa, system, tasks, tokens};
+use crate::handlers::{diagnostics, events, rpc, settings, setup, spa, system, tasks, tokens};
 use crate::state::AppState;
 
 /// Raised global body cap (torrent multipart + base64 JSON-RPC addTorrent). JSON API bodies
@@ -35,6 +35,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/password", post(auth::change_password))
         .route("/api/auth/me", get(auth::me))
         .route("/api/system", get(system::system))
+        .route("/api/diagnostics/info", get(diagnostics::info))
+        .route(
+            "/api/diagnostics/logs",
+            get(diagnostics::logs).delete(diagnostics::clear_logs),
+        )
+        .route("/api/diagnostics/bundle", get(diagnostics::bundle))
         .route(
             "/api/settings",
             get(settings::get_settings).patch(settings::patch_settings),

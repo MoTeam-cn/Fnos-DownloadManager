@@ -1,3 +1,4 @@
+pub mod diagnostics;
 pub mod events;
 pub mod rpc;
 pub mod settings;

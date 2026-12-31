@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import { VNavigationDrawer } from 'vuetify/components';
 import { mdiAlertCircleOutline, mdiCheckCircleOutline, mdiMenu, mdiPlus, mdiTrayArrowDown } from '@mdi/js';
@@ -9,6 +9,7 @@ import StateBanners from '@/components/StateBanners.vue';
 import TaskDrawer from '@/components/TaskDrawer.vue';
 import NewTaskDialog from '@/components/NewTaskDialog.vue';
 import DeleteTaskDialog from '@/components/DeleteTaskDialog.vue';
+import DiagnosticsDialog from '@/components/DiagnosticsDialog.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useTasksStore } from '@/stores/tasks';
 import { useSettingsStore } from '@/stores/settings';
@@ -23,6 +24,7 @@ const ui = useUiStore();
 
 const isPublic = computed(() => route.meta.public === true);
 const isTasksView = computed(() => !!route.meta.view);
+const diagnosticsOpen = ref(false);
 const embedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
 
 const tabs = [
@@ -43,6 +45,11 @@ const createBlockReason = computed(() => {
 function openNewTask(): void {
   if (createBlockReason.value) { ui.pushToast(createBlockReason.value, { tone: 'warning' }); return; }
   ui.openNewTask();
+}
+
+function openDiagnostics(): void {
+  ui.setMobileNav(false);
+  diagnosticsOpen.value = true;
 }
 
 function isTypingTarget(el: EventTarget | null): boolean {
@@ -103,13 +110,13 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown); 
     </template>
 
     <template v-else>
-      <AppSidebar class="sidebar-desktop" />
+      <AppSidebar class="sidebar-desktop" @diagnostics="openDiagnostics" />
 
       <VNavigationDrawer
         v-model="ui.mobileNavOpen" location="start" temporary :width="272" class="mobile-drawer"
         aria-label="导航菜单"
       >
-        <AppSidebar mobile @navigate="ui.setMobileNav(false)" />
+        <AppSidebar mobile @navigate="ui.setMobileNav(false)" @diagnostics="openDiagnostics" />
       </VNavigationDrawer>
 
       <div class="main-col">
@@ -151,6 +158,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown); 
       <TaskDrawer v-if="auth.isAuthed" />
       <NewTaskDialog v-if="auth.isAuthed" />
       <DeleteTaskDialog v-if="auth.isAuthed" />
+      <DiagnosticsDialog v-if="auth.isAuthed" v-model="diagnosticsOpen" />
     </template>
   </div>
 </template>
@@ -193,4 +201,3 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown); 
 .mobile-drawer { background: var(--sidebar-bg) !important; }
 .mobile-drawer .v-navigation-drawer__content { background: var(--sidebar-bg); }
 </style>
-

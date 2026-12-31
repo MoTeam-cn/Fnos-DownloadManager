@@ -36,6 +36,8 @@ thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 modl-macro = { path = "modl-macro" }
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
+regex-lite = "0.1"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

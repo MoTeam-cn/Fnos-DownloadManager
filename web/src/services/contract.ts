@@ -1,6 +1,7 @@
 import type {
   AdminInfo, AddTaskOptions, AddTorrentOutcome, AddUriOutcome, ApiToken, AppSettings, AuditEntry, AuthTokens,
-  BulkAction, BulkOutcome, EngineInfo, HubEvent, MockDevTools, SetupStatus, SettingsPayload, Snapshot,
+  BulkAction, BulkOutcome, ClearDiagnosticsLogsResult, DebugLogLevel, DiagnosticsBundleDownload, DiagnosticsInfo,
+  DiagnosticsLogsPayload, EngineInfo, HubEvent, MockDevTools, SetupStatus, SettingsPayload, Snapshot,
   SystemInfo, Task, TaskFileContext, TokenCreateInput, TokenSecretResult, TokensPayload,
 } from '@/types/api';
 
@@ -67,6 +68,12 @@ export interface ModlApi {
   rotateToken(id: string): Promise<TokenSecretResult>;
   setTokenDisabled(id: string, disabled: boolean): Promise<ApiToken>;
   deleteToken(id: string): Promise<void>;
+
+  // 诊断（Bearer 鉴权；诊断包走带 Authorization 的 fetch 下载，不把令牌放进 URL）
+  getDiagnosticsInfo(): Promise<DiagnosticsInfo>;
+  getDebugLogs(options?: { level?: DebugLogLevel | 'all'; limit?: number }): Promise<DiagnosticsLogsPayload>;
+  clearDebugLogs(): Promise<ClearDiagnosticsLogsResult>;
+  downloadDiagnosticsBundle(): Promise<DiagnosticsBundleDownload>;
 
   /** 只有 mock 实现提供；真实环境为 undefined。 */
   dev?: MockDevTools;

@@ -115,6 +115,7 @@ pub async fn send_raw(
         headers,
         body,
         text,
+        bytes: bytes.to_vec(),
     }
 }
 

@@ -38,8 +38,13 @@ pub async fn system(
     State(state): State<AppState>,
     Extension(_ctx): Extension<AuthContext>,
 ) -> Json<SystemInfo> {
+    Json(collect_system_info(&state))
+}
+
+/// Build the `/api/system` payload from current state (also reused by `/api/diagnostics`).
+pub fn collect_system_info(state: &AppState) -> SystemInfo {
     let now = state.clock.now_unix();
-    Json(SystemInfo {
+    SystemInfo {
         name: "modl".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         build: BuildInfo {
@@ -58,5 +63,5 @@ pub async fn system(
         engine: state.engine.engine_info(),
         started_at: format_rfc3339(state.started_at_unix),
         uptime_seconds: now.saturating_sub(state.started_at_unix).max(0),
-    })
+    }
 }

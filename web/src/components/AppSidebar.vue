@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import {
   mdiAlertCircleOutline, mdiCheckCircleOutline, mdiChevronLeft, mdiChevronRight, mdiClose, mdiCogOutline,
-  mdiInformationOutline, mdiKeyOutline, mdiLogoutVariant, mdiTrayArrowDown,
+  mdiInformationOutline, mdiKeyOutline, mdiLogoutVariant, mdiStethoscope, mdiTrayArrowDown,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
 import { useAuthStore } from '@/stores/auth';
@@ -12,7 +12,7 @@ import { useUiStore } from '@/stores/ui';
 import { formatSpeed } from '@/utils/format';
 
 const props = defineProps<{ mobile?: boolean }>();
-const emit = defineEmits<{ (e: 'navigate'): void }>();
+const emit = defineEmits<{ (e: 'navigate'): void; (e: 'diagnostics'): void }>();
 
 const route = useRoute();
 const router = useRouter();
@@ -98,6 +98,10 @@ function onLogout(): void {
         <AppIcon :path="item.icon" :size="20" />
         <span class="nav-text">{{ item.label }}</span>
       </RouterLink>
+      <button type="button" class="nav-item" :title="collapsed ? '诊断' : undefined" data-testid="nav-diagnostics" @click="emit('diagnostics')">
+        <AppIcon :path="mdiStethoscope" :size="20" />
+        <span class="nav-text">诊断</span>
+      </button>
       <button type="button" class="nav-item nav-logout" :title="collapsed ? '退出登录' : undefined" @click="onLogout">
         <AppIcon :path="mdiLogoutVariant" :size="20" />
         <span class="nav-text">退出登录</span>
@@ -177,4 +181,3 @@ function onLogout(): void {
 .is-collapsed .engine-text, .is-collapsed .engine-speed { display: none; }
 .is-collapsed .sidebar-toggle { margin-top: 2px; }
 </style>
-

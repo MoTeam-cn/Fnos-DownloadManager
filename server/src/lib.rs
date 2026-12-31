@@ -10,6 +10,8 @@ pub mod authorized_dirs;
 pub mod clock;
 pub mod config;
 pub mod db;
+pub mod debug_logs;
+pub mod diagnostics;
 pub mod engine;
 pub mod error;
 pub mod extract;

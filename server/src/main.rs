@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::io::{self, IsTerminal, Write};
 
 use modl_server::{build_router, config, settings, AppConfig, AppState};
+use tracing_subscriber::prelude::*;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -89,9 +90,11 @@ fn read_reset_password(prompt: &str) -> io::Result<String> {
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("modl_server=info,tower_http=warn,warn"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(false)
+    // Same stdout formatter as before, plus an in-memory capture layer for /api/diagnostics.
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer().with_target(false))
+        .with(modl_server::debug_logs::DebugLogLayer::new())
         .init();
 
     let config = AppConfig::from_env()?;

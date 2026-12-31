@@ -32,6 +32,8 @@ pub struct TestResponse {
     pub headers: HeaderMap,
     pub body: Value,
     pub text: String,
+    /// Raw response bytes (needed for binary downloads such as the diagnostics ZIP).
+    pub bytes: Vec<u8>,
 }
 
 impl TestResponse {
@@ -304,6 +306,7 @@ impl ReqBuilder {
             headers,
             body,
             text,
+            bytes: bytes.to_vec(),
         }
     }
 }
