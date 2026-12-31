@@ -454,7 +454,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
     async getSystem(): Promise<SystemInfo> {
       await sleep(90);
       return {
-        version: '0.6.0',
+        version: '0.6.1',
         build: { sha: '9a3f1c2', date: '2026-12-30', profile: 'prototype', target: 'web-mock' },
         engine: clone(engine),
         started_at: startedAt,

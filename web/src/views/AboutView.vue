@@ -70,7 +70,7 @@ async function checkUpdate(force = false): Promise<void> {
   }
 }
 
-const version = computed(() => system.value?.version ?? '0.6.0');
+const version = computed(() => system.value?.version ?? '0.6.1');
 const buildSha = computed(() => system.value?.build?.sha ?? '');
 const buildShort = computed(() => (buildSha.value ? buildSha.value.slice(0, 12) : '—'));
 const buildDate = computed(() => (system.value?.build?.date ? formatSmartDateTime(system.value.build.date) : '—'));

@@ -51,7 +51,12 @@ cargo test
 
 - 后端：`cargo fmt --all -- --check` 通过；`cargo test` **161 passed / 0 failed**（lib 90、auth_flow 20、authorized_dirs_p0 6、auto_migrate 10、db_backup 3、diagnostics 5、file_context 4、listen_port 1、magnet_confirm 5、max_concurrent 1、rpc_settings_persist 2、s1_flow 7、static_spa 6、task_scale 1）。
 - 前端：`npm --prefix web run typecheck`、`npm --prefix web run build` 通过（仅既有 Vuetify CSS order warning）；英文词典覆盖全部 573 个静态 `tr()`/`$t()` key（另含动态/片段条目共 1052 条）。`git diff --check` 通过。
-- 未做：fnOS 真机安装/浏览、真实 aria2-next 的磁链确认 e2e 与文件管理器/文件详情宿主调用（本机无 fnOS/真机；这些只经单元/集成测试与类型/构建验证）；FPK 未重新打包、未推送、未发版。源代码与 manifest 版本已统一标为 **0.6.0**，但 v0.6.0 尚未发布。
+- 未做：fnOS 真机安装/浏览、真实 aria2-next 的磁链确认 e2e 与文件管理器/文件详情宿主调用（本机无 fnOS/真机；这些只经单元/集成测试与类型/构建验证）。v0.6.0 已发布（main c2bfe34，tag v0.6.0）。
+
+## 已验证（2026-12-31 · v0.6.1）
+
+- 修复 iframe 等矮视口中的「删除任务和文件」确认弹窗：Playwright 724×724 与 724×500 下弹窗限高、正文内部滚动，底部确认按钮在视口内且可命中；展开全部 17 个任务后仍可点击。
+- 前端 `npm --prefix web run typecheck`、`npm --prefix web run build` 通过；`git diff --check` 通过。
 
 ## 已验证（2026-12-30）
 

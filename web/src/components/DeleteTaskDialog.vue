@@ -189,8 +189,8 @@ void mdiCheckCircleOutline;
 </template>
 
 <style scoped lang="scss">
-.delete-card { width: 100%; }
-.dialog-head { display: flex; align-items: flex-start; gap: 11px; padding: 18px 16px 12px 20px; }
+.delete-card { width: 100%; max-height: min(88dvh, 760px); display: flex; flex-direction: column; overflow: hidden; }
+.dialog-head { display: flex; align-items: flex-start; gap: 11px; padding: 18px 16px 12px 20px; flex: none; }
 .dialog-symbol { width: 36px; height: 36px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--surface-subtle); border: 1px solid var(--border-subtle); color: var(--text-2); flex: none; margin-top: 1px; }
 .dialog-symbol.is-danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
 .dialog-head-text { flex: 1; min-width: 0; }
@@ -198,7 +198,7 @@ void mdiCheckCircleOutline;
 .dialog-sub { margin: 3px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .dialog-close { width: 32px; height: 32px; color: var(--text-3); margin: -3px -2px 0 0; flex: none; }
 .dialog-close:hover:not(:disabled) { color: var(--text-1); background: var(--hover); }
-.dialog-body { padding: 0 20px 4px; }
+.dialog-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px 10px; overscroll-behavior: contain; }
 .delete-lead { margin: 0 0 11px; font-size: 13px; line-height: 1.65; color: var(--text-2); }
 .del-list { border: 1px solid var(--border); border-radius: 7px; background: var(--surface-subtle); overflow: hidden; }
 .del-list.is-expanded { max-height: 244px; overflow-y: auto; }
@@ -223,7 +223,7 @@ void mdiCheckCircleOutline;
 .notice--info > .app-icon { color: var(--text-3); }
 .notice-dir { display: inline-block; font-family: var(--font-mono); font-size: 10.5px; background: var(--surface); border: 1px solid var(--border-subtle); border-radius: 4px; padding: 0 4px; margin: 2px 4px 0 0; color: var(--text-2); overflow-wrap: anywhere; }
 .notice-dirs { margin-top: 4px; }
-.dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px 16px; }
+.dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px 16px; flex: none; border-top: 1px solid var(--border-subtle); }
 @media (max-width: 560px) {
   .dialog-head { padding: 16px 10px 10px 16px; }
   .dialog-body { padding: 0 16px 4px; }
@@ -231,4 +231,3 @@ void mdiCheckCircleOutline;
   .dialog-foot .btn { flex: 1; justify-content: center; }
 }
 </style>
-
