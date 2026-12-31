@@ -323,6 +323,7 @@ mod tests {
                     name: name.to_string(),
                     length: 10,
                     completed_length: 10,
+                    selected: None,
                 })
                 .collect(),
             queue_position: None,
@@ -330,6 +331,8 @@ mod tests {
             completed_at: None,
             uris: Vec::new(),
             meta_pending: None,
+            awaiting_confirmation: None,
+            metadata_gid: None,
         }
     }
 
