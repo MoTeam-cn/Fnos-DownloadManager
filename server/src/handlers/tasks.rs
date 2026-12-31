@@ -125,7 +125,8 @@ async fn resolve_request_dir(
             vec![],
         ));
     }
-    let candidate = match raw_dir.map(str::trim).filter(|dir| !dir.is_empty()) {
+    // Do not trim the supplied directory: fnOS shared-folder names may end with a space.
+    let candidate = match raw_dir.filter(|dir| !dir.trim().is_empty()) {
         Some(dir) => dir.to_string(),
         None => {
             let saved =

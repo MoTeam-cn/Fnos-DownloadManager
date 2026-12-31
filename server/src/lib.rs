@@ -6,6 +6,7 @@ extern crate self as modl_server;
 
 pub mod audit;
 pub mod auth;
+pub mod authorized_dirs;
 pub mod clock;
 pub mod config;
 pub mod db;

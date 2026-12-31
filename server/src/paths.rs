@@ -98,14 +98,35 @@ pub fn parse_authorized_paths(raw: &str) -> Vec<PathBuf> {
     roots
 }
 
-/// Lexically clean an absolute path: reject relative paths, NUL and ANY `..` component;
-/// collapse `.` and duplicate separators. Never touches the filesystem.
+/// Validate and deduplicate authoritative roots (e.g. returned by the fnOS gateway).
+///
+/// Unlike [`parse_authorized_paths`] the entries are NOT trimmed: fnOS shared-folder names may
+/// legitimately contain leading/trailing, repeated or full-width spaces and the allow-list must
+/// match the gateway's exact path. Any invalid entry rejects the whole list instead of silently
+/// dropping a root (which could widen access).
+pub fn validate_authorized_roots(raw: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    let mut roots: Vec<PathBuf> = Vec::with_capacity(raw.len());
+    for path in raw {
+        let text = path
+            .to_str()
+            .ok_or_else(|| format!("授权目录不是有效的 UTF-8 路径：{}", path.to_string_lossy()))?;
+        let cleaned = clean_absolute(text).ok_or_else(|| format!("授权目录无效：{text:?}"))?;
+        if !roots.contains(&cleaned) {
+            roots.push(cleaned);
+        }
+    }
+    Ok(roots)
+}
+
+/// Lexically clean an absolute path: reject empty input, relative paths, control characters
+/// (including NUL), ANY `..` component and filesystem roots; collapse `.` and duplicate
+/// separators. Never touches the filesystem and NEVER trims whitespace: fnOS shared-folder
+/// names may legitimately contain leading/trailing, repeated or full-width spaces.
 pub fn clean_absolute(input: &str) -> Option<PathBuf> {
-    let trimmed = input.trim().trim_matches('"').trim();
-    if trimmed.is_empty() || trimmed.contains('\0') {
+    if input.is_empty() || input.chars().any(char::is_control) {
         return None;
     }
-    let path = Path::new(trimmed);
+    let path = Path::new(input);
     if !path.is_absolute() {
         return None;
     }
@@ -119,7 +140,9 @@ pub fn clean_absolute(input: &str) -> Option<PathBuf> {
             Component::ParentDir => return None,
         }
     }
-    if out.as_os_str().is_empty() {
+    // Reject filesystem roots ("/", "C:\\", UNC shares): an authorized root must be a real
+    // directory below a root, never the root itself.
+    if out.as_os_str().is_empty() || out.parent().is_none() {
         None
     } else {
         Some(out)
@@ -415,5 +438,98 @@ mod tests {
             ),
             Err(DirError::NotAllowed)
         );
+    }
+
+    #[test]
+    fn clean_absolute_preserves_chinese_repeated_and_fullwidth_spaces() {
+        let base = std::env::temp_dir();
+        let suffix = "我的  下载\u{3000}目录 ";
+        let raw = format!("{}/{}", base.display(), suffix);
+        let cleaned = clean_absolute(&raw).expect("space-preserving absolute path");
+        assert_eq!(cleaned, base.join(suffix));
+        assert_eq!(
+            cleaned.to_string_lossy(),
+            base.join(suffix).to_string_lossy()
+        );
+
+        // Leading whitespace inside a component (not around the path) is part of the name too.
+        let leading = format!("{}/  leading", base.display());
+        assert_eq!(clean_absolute(&leading), Some(base.join("  leading")));
+
+        // A trailing space is significant: it must not be trimmed away.
+        let trailing = base.join("trailing ");
+        assert_eq!(
+            clean_absolute(&trailing.to_string_lossy()),
+            Some(trailing.clone())
+        );
+        assert_ne!(
+            clean_absolute(&trailing.to_string_lossy()),
+            Some(base.join("trailing"))
+        );
+    }
+
+    #[test]
+    fn clean_absolute_rejects_control_chars_and_roots() {
+        let base = std::env::temp_dir();
+        assert!(clean_absolute(&format!("{}/bad\tname", base.display())).is_none());
+        assert!(clean_absolute(&format!("{}/bad\nname", base.display())).is_none());
+        assert!(clean_absolute(&format!("{}/bad\u{7f}name", base.display())).is_none());
+        // Filesystem roots are never an acceptable authorized directory.
+        assert!(clean_absolute("/").is_none());
+        #[cfg(windows)]
+        {
+            assert!(clean_absolute("C:\\").is_none());
+            assert!(clean_absolute("C:/").is_none());
+        }
+    }
+
+    #[test]
+    fn validate_authorized_roots_preserves_spaces_and_dedupes() {
+        let base = std::env::temp_dir();
+        let spaced = base.join("授权 目录\u{3000} ");
+        let text = spaced.to_string_lossy().into_owned();
+        let validated = validate_authorized_roots(&[
+            PathBuf::from(&text),
+            PathBuf::from(format!("{text}/")),
+            spaced.clone(),
+        ])
+        .unwrap();
+        assert_eq!(validated, vec![spaced]);
+
+        assert!(validate_authorized_roots(&[PathBuf::from("relative/dir")]).is_err());
+        assert!(validate_authorized_roots(&[PathBuf::from(format!("{text}/../evil"))]).is_err());
+        assert!(validate_authorized_roots(&[PathBuf::from("/")]).is_err());
+        assert!(validate_authorized_roots(&[PathBuf::from(format!("{text}\u{1}"))]).is_err());
+    }
+
+    #[test]
+    fn resolves_chinese_and_spaced_roots_without_trimming() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("我的  下载\u{3000}目录");
+        std::fs::create_dir_all(&root).unwrap();
+        let roots = vec![root.clone()];
+        let child = root.join("子 目录");
+        let resolved = resolve_dir_in_roots(&child.to_string_lossy(), &roots, true).unwrap();
+        assert_eq!(resolved, child);
+        assert!(child.is_dir());
+        // The sibling whose only difference is the trailing space is a different root.
+        let other = dir.path().join("我的  下载\u{3000}目录 ");
+        assert_eq!(
+            resolve_dir_in_roots(&other.join("x").to_string_lossy(), &roots, false),
+            Err(DirError::NotAllowed)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolves_root_whose_name_ends_with_a_space_on_unix() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("下载 ");
+        std::fs::create_dir_all(&root).unwrap();
+        let roots = vec![root.clone()];
+        let child = root.join("子").join("文件");
+        let resolved = resolve_dir_in_roots(&child.to_string_lossy(), &roots, true).unwrap();
+        assert_eq!(resolved, child);
+        assert!(child.is_dir());
     }
 }
