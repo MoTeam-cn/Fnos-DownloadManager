@@ -1,5 +1,6 @@
 import { ref } from 'vue';
 import { en } from './en';
+export { en } from './en';
 
 export type Locale = 'zh' | 'en';
 

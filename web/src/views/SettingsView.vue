@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { t as tr } from '@/i18n';
+import { locale, setLocale, t as tr } from '@/i18n';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   mdiAlertOutline, mdiCheck, mdiClose, mdiFolderOutline, mdiFolderPlusOutline, mdiInformationOutline, mdiLoading, mdiPaletteOutline,
-  mdiPlus, mdiRefresh, mdiTuneVariant, mdiUndoVariant, mdiWeb, mdiWeatherNight, mdiWhiteBalanceSunny,
+  mdiPlus, mdiRefresh, mdiTranslate, mdiTuneVariant, mdiUndoVariant, mdiWeb, mdiWeatherNight, mdiWhiteBalanceSunny,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
 import { useSettingsStore } from '@/stores/settings';
@@ -254,6 +254,10 @@ const themeOptions = computed<{ id: ThemePref; label: string; hint: string; icon
   { id: 'light', label: tr('浅色'), hint: tr('明亮的界面'), icon: mdiWhiteBalanceSunny },
   { id: 'dark', label: tr('深色'), hint: tr('适合夜间使用'), icon: mdiWeatherNight },
 ]);
+const languageOptions = computed<{ id: 'zh' | 'en'; label: string; hint: string }[]>(() => [
+  { id: 'zh', label: '中文', hint: tr('简体中文界面') },
+  { id: 'en', label: 'English', hint: tr('英文界面') },
+]);
 const densityOptions = computed<{ id: Density; label: string; hint: string }[]>(() => [
   { id: 'comfortable', label: tr('舒适'), hint: tr('每行 64px，信息更舒展') },
   { id: 'compact', label: tr('紧凑'), hint: tr('每行 52px，同屏显示更多任务') },
@@ -492,6 +496,25 @@ const shortcutGroups = computed<{ title: string; rows: { keys: string[]; label: 
                 <span class="choice-body">
                   <span class="choice-title"><AppIcon :path="opt.icon" :size="16" /> {{ opt.label }}
                     <span v-if="ui.themePref === opt.id" class="choice-check"><AppIcon :path="mdiCheck" :size="12" /></span>
+                  </span>
+                  <span class="choice-hint">{{ opt.hint }}</span>
+                </span>
+              </button>
+            </div>
+          </section>
+          <section class="set-card panel">
+            <div class="card-head">
+              <h2 class="card-title"><AppIcon :path="mdiTranslate" :size="17" /> {{ $t('语言') }}</h2>
+              <p class="card-desc">{{ $t('选择界面显示语言；立即生效并只保存在这台设备的浏览器里。') }}</p>
+            </div>
+            <div class="choice-grid choice-grid--2" role="radiogroup" :aria-label="$t('语言')">
+              <button
+                v-for="opt in languageOptions" :key="opt.id" type="button" role="radio" :aria-checked="locale === opt.id"
+                class="choice-card choice-card--density" :class="{ 'is-active': locale === opt.id }" @click="setLocale(opt.id)"
+              >
+                <span class="choice-body">
+                  <span class="choice-title">{{ opt.label }}
+                    <span v-if="locale === opt.id" class="choice-check"><AppIcon :path="mdiCheck" :size="12" /></span>
                   </span>
                   <span class="choice-hint">{{ opt.hint }}</span>
                 </span>

@@ -71,25 +71,25 @@ onMounted(() => { void pwRef.value?.focus(); });
           <img src="/favicon.svg" width="30" height="30" alt="" />
         </span>
         <span class="auth-brand-name">MoDL</span>
-        <span class="auth-brand-sub">fnOS 下载器 · 首次安装</span>
+        <span class="auth-brand-sub">{{ $t('fnOS 下载器 · 首次安装') }}</span>
       </div>
 
-      <span class="auth-kicker">首次安装</span>
-      <h1 class="auth-title">创建管理员密码</h1>
-      <p class="auth-desc">这是第一次启动 MoDL。设置管理员密码后即可登录管理端，管理下载任务、设置与 RPC 凭据。</p>
+      <span class="auth-kicker">{{ $t('首次安装') }}</span>
+      <h1 class="auth-title">{{ $t('创建管理员密码') }}</h1>
+      <p class="auth-desc">{{ $t('这是第一次启动 MoDL。设置管理员密码后即可登录管理端，管理下载任务、设置与 RPC 凭据。') }}</p>
 
       <form novalidate @submit.prevent="submit">
         <div class="auth-field">
-          <label for="setup-password" class="auth-label">管理员密码</label>
+          <label for="setup-password" class="auth-label">{{ $t('管理员密码') }}</label>
           <div class="auth-input-wrap">
             <input
               id="setup-password" ref="pwRef" v-model="password" :type="showPw ? 'text' : 'password'"
-              class="auth-input" :class="{ 'is-invalid': !!errors.password }" placeholder="至少 8 个字符"
+              class="auth-input" :class="{ 'is-invalid': !!errors.password }" :placeholder="$t('至少 8 个字符')"
               autocomplete="new-password" autocapitalize="off" spellcheck="false"
               :aria-invalid="!!errors.password" :aria-describedby="errors.password ? 'setup-pw-error' : 'setup-rules'" :disabled="busy"
               @input="clearError"
             />
-            <button type="button" class="icon-btn auth-eye" :aria-label="showPw ? '隐藏密码' : '显示密码'" :title="showPw ? '隐藏密码' : '显示密码'" @click="showPw = !showPw">
+            <button type="button" class="icon-btn auth-eye" :aria-label="showPw ? tr('隐藏密码') : tr('显示密码')" :title="showPw ? tr('隐藏密码') : tr('显示密码')" @click="showPw = !showPw">
               <AppIcon :path="showPw ? mdiEyeOffOutline : mdiEyeOutline" :size="18" />
             </button>
           </div>
@@ -97,21 +97,21 @@ onMounted(() => { void pwRef.value?.focus(); });
             <span class="pw-bars">
               <span v-for="i in 4" :key="i" :class="i <= strength ? strengthClass : ''" />
             </span>
-            <span class="pw-strength-label">强度：{{ strengthLabel }}</span>
+            <span class="pw-strength-label">{{ $t('强度：{level}', { level: strengthLabel }) }}</span>
           </div>
           <ul id="setup-rules" class="setup-rules">
-            <li :class="{ 'rule-ok': longEnough }"><span class="rule-dot" />至少 8 个字符</li>
-            <li>建议混合大小写字母、数字或符号</li>
+            <li :class="{ 'rule-ok': longEnough }"><span class="rule-dot" />{{ $t('至少 8 个字符') }}</li>
+            <li>{{ $t('建议混合大小写字母、数字或符号') }}</li>
           </ul>
           <p v-if="errors.password" id="setup-pw-error" class="field-error" role="alert">{{ errors.password }}</p>
         </div>
 
         <div class="auth-field">
-          <label for="setup-confirm" class="auth-label">确认密码</label>
+          <label for="setup-confirm" class="auth-label">{{ $t('确认密码') }}</label>
           <div class="auth-input-wrap">
             <input
               id="setup-confirm" ref="confirmRef" v-model="confirm" :type="showPw ? 'text' : 'password'"
-              class="auth-input auth-input--plain" :class="{ 'is-invalid': !!errors.confirm }" placeholder="再次输入管理员密码"
+              class="auth-input auth-input--plain" :class="{ 'is-invalid': !!errors.confirm }" :placeholder="$t('再次输入管理员密码')"
               autocomplete="new-password" autocapitalize="off" spellcheck="false"
               :aria-invalid="!!errors.confirm" :aria-describedby="errors.confirm ? 'setup-confirm-error' : undefined" :disabled="busy"
               @input="clearError"
@@ -126,19 +126,19 @@ onMounted(() => { void pwRef.value?.focus(); });
 
         <button type="submit" class="btn btn--primary auth-submit" :disabled="busy">
           <AppIcon v-if="busy" :path="mdiLoading" :size="16" class="icon-spin" />
-          {{ busy ? '正在创建…' : '创建管理员并开始' }}
+          {{ busy ? $t('正在创建…') : $t('创建管理员并开始') }}
         </button>
       </form>
 
       <p class="auth-note">
-        <strong>说明：</strong>MoDL 不会索取飞牛 NAS 的登录凭据或路径。创建完成后可在设置页用「从飞牛选择目录」打开 fnOS 原生弹窗授权，也可在 fnOS 应用设置里添加。
+        <strong>{{ $t('说明：') }}</strong>{{ $t('MoDL 不会索取飞牛 NAS 的登录凭据或路径。创建完成后可在设置页用「从飞牛选择目录」打开 fnOS 原生弹窗授权，也可在 fnOS 应用设置里添加。') }}
       </p>
       <p v-if="isMock" class="auth-note">
-        <strong>原型提示：</strong>这是本地 mock 环境，密码只保存在当前浏览器；任意 8 位以上密码都会被视为管理员密码。
+        <strong>{{ $t('原型提示：') }}</strong>{{ $t('这是本地 mock 环境，密码只保存在当前浏览器；任意 8 位以上密码都会被视为管理员密码。') }}
       </p>
-      <p class="auth-foot">此密码用于登录 MoDL 管理端；忘记后只能重置数据重新初始化。请妥善保管。</p>
+      <p class="auth-foot">{{ $t('此密码用于登录 MoDL 管理端；忘记后只能重置数据重新初始化。请妥善保管。') }}</p>
     </div>
-    <p class="auth-copyright">MoDL · S0.5 前端原型 · 首次安装向导</p>
+    <p class="auth-copyright">{{ $t('MoDL · S0.5 前端原型 · 首次安装向导') }}</p>
   </div>
 </template>
 

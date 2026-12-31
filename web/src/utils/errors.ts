@@ -1,4 +1,4 @@
-import { t as tr } from '@/i18n';
+import { en, locale, t as tr } from '@/i18n';
 import { isApiError } from '@/services/contract';
 import type { Task } from '@/types/api';
 
@@ -39,11 +39,21 @@ export const ARIA2_ERROR_LABELS: Record<number, string> = {
 };
 
 /** 生成可读错误文案：`连接失败：连接下载源超时（错误码 20）`。 */
+/** Translate known backend messages when the UI is in English; unknown Chinese messages pass through unchanged. */
+export function localizeServerMessage(message: string): string {
+  if (locale.value !== 'en' || !message) return message;
+  const direct = en[message];
+  if (direct) return direct;
+  const codeSuffix = message.match(/^(.*?)（错误码\s*(\d+)）\s*$/u);
+  if (codeSuffix && en[codeSuffix[1]]) return en[codeSuffix[1]] + tr('（错误码 {code}）', { code: codeSuffix[2] });
+  return message;
+}
+
 export function describeTaskError(task: Pick<Task, 'errorCode' | 'error'>): string {
   const code = task.errorCode;
   const base = code != null ? ARIA2_ERROR_LABELS[code] ?? tr('下载失败') : '';
   const detail = task.error?.trim() ?? '';
-  const detailWithoutCode = detail.replace(/（错误码\s*\d+）\s*$/u, '').replace(/\(error code \d+\)\s*$/i, '').trim();
+  const detailWithoutCode = localizeServerMessage(detail.replace(/（错误码\s*\d+）\s*$/u, '').replace(/\(error code \d+\)\s*$/i, '').trim());
   let text = '';
   if (base && detailWithoutCode && detailWithoutCode !== base) text = tr('{base}：{detail}', { base, detail: detailWithoutCode });
   else text = base || detailWithoutCode || tr('下载失败');
@@ -53,9 +63,9 @@ export function describeTaskError(task: Pick<Task, 'errorCode' | 'error'>): stri
 
 /** 把任意异常转成可展示的中文文案。 */
 export function errorMessage(e: unknown, fallback = tr('操作失败，请稍后重试。')): string {
-  if (isApiError(e)) return e.message || fallback;
-  if (e instanceof Error && e.message) return e.message;
-  if (typeof e === 'string' && e) return e;
+  if (isApiError(e)) return localizeServerMessage(e.message) || fallback;
+  if (e instanceof Error && e.message) return localizeServerMessage(e.message);
+  if (typeof e === 'string' && e) return localizeServerMessage(e);
   return fallback;
 }
 

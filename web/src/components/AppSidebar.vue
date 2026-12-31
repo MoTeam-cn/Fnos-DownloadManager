@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t as tr } from '@/i18n';
+import { locale, t as tr, toggleLocale } from '@/i18n';
 import { computed } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import {
@@ -116,6 +116,7 @@ function onLogout(): void {
       </span>
       <span v-if="speedText" class="engine-speed" :title="$t('当前总下载速度 {speed}', { speed: speedText })">{{ speedText }}</span>
       <span v-else-if="collapsed" class="visually-hidden">{{ engineState.label }}</span>
+      <button type="button" class="lang-toggle" :aria-label="$t('切换语言')" :title="$t('切换语言')" data-testid="lang-toggle" @click="toggleLocale">{{ locale === 'zh' ? 'EN' : '中文' }}</button>
     </div>
   </aside>
 </template>
@@ -179,6 +180,12 @@ function onLogout(): void {
 .is-collapsed .brand-text, .is-collapsed .nav-text, .is-collapsed .nav-count, .is-collapsed .nav-label { display: none; }
 .is-collapsed .nav-item { justify-content: center; padding: 0; height: 40px; }
 .is-collapsed .sidebar-foot { flex-direction: column; justify-content: center; padding: 10px 0 6px; }
+.lang-toggle {
+  flex: none; height: 24px; min-width: 30px; padding: 0 6px; border: 1px solid var(--border-subtle); border-radius: 6px;
+  background: transparent; color: var(--text-3); font-size: 11.5px; font-weight: 600; font-family: inherit; cursor: pointer; line-height: 1;
+}
+.lang-toggle:hover { color: var(--text-1); background: var(--hover); border-color: var(--border); }
+.lang-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .is-collapsed .engine-text, .is-collapsed .engine-speed { display: none; }
 .is-collapsed .sidebar-toggle { margin-top: 2px; }
 </style>

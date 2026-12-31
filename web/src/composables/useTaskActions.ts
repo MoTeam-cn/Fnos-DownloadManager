@@ -3,7 +3,7 @@ import { nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useTasksStore } from '@/stores/tasks';
 import { useUiStore } from '@/stores/ui';
-import { FNOS_HOST_ONLY_MESSAGE, useFnosHost } from '@/composables/useFnosHost';
+import { fnosHostOnlyMessage, useFnosHost } from '@/composables/useFnosHost';
 import { openFile, openFileManager, showFileDetails, type FnosHostActionResult } from '@/services/fnosHost';
 import { errorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
@@ -73,14 +73,14 @@ export function useTaskActions() {
   async function ensureHostForFileAction(): Promise<boolean> {
     const kind = await host.detect();
     if (kind === 'hosted' || kind === 'mobile') return true;
-    ui.pushToast(FNOS_HOST_ONLY_MESSAGE, { tone: 'warning', duration: 6000 });
+    ui.pushToast(fnosHostOnlyMessage(), { tone: 'warning', duration: 6000 });
     return false;
   }
 
   function handleHostResult(result: FnosHostActionResult): void {
     if (result.status === 'opened') return;
     if (result.status === 'unsupported') {
-      ui.pushToast(FNOS_HOST_ONLY_MESSAGE, { tone: 'warning', duration: 6000 });
+      ui.pushToast(fnosHostOnlyMessage(), { tone: 'warning', duration: 6000 });
       return;
     }
     ui.pushToast(result.message || tr('调用飞牛文件功能失败，请稍后重试。'), { tone: 'error', duration: 5200 });

@@ -12,7 +12,7 @@ import { useTasksStore } from '@/stores/tasks';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 import { useTaskActions } from '@/composables/useTaskActions';
-import { FNOS_HOST_ONLY_MESSAGE, useFnosHost } from '@/composables/useFnosHost';
+import { fnosHostOnlyMessage, useFnosHost } from '@/composables/useFnosHost';
 import { describeTaskError } from '@/utils/errors';
 import { fileContextLabel, fileContextNote, fileContextPathList, fileContextTone } from '@/utils/fileContext';
 import { formatBytes, formatEta, formatFullDateTime, formatSmartDateTime, formatSpeed, percentOf } from '@/utils/format';
@@ -92,7 +92,7 @@ function fileExistsInContext(file: { path: string }): boolean | null {
 
 function fileActionTitle(kind: 'file' | 'manager' | 'details'): string {
   if (!hostChecked.value) return tr('正在检测 fnOS 宿主环境…');
-  if (!hostSupported.value) return FNOS_HOST_ONLY_MESSAGE;
+  if (!hostSupported.value) return fnosHostOnlyMessage();
   if (fileContextLoading.value) return tr('正在检查任务文件…');
   const ctx = fileContext.value;
   if (!ctx) return fileContextError.value || tr('文件状态未知');
@@ -483,7 +483,7 @@ void categoryForTask;
                     <AppIcon :path="mdiInformationOutline" :size="15" /> {{ $t('文件详情') }}
                   </button>
                 </div>
-                <p v-if="hostChecked && !hostSupported" class="file-context-host">{{ FNOS_HOST_ONLY_MESSAGE }}</p>
+                <p v-if="hostChecked && !hostSupported" class="file-context-host">{{ $t('打开文件需要在 fnOS 桌面端或手机 App 内使用；当前为独立浏览器页面。') }}</p>
               </div>
             </section>
 
