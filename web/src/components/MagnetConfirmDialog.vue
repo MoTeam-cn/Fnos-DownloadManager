@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, ref, watch } from 'vue';
 import { VDialog } from 'vuetify/components';
 import { mdiAlertCircleOutline, mdiClose, mdiDeleteOutline, mdiFileCheckOutline, mdiLoading } from '@mdi/js';
@@ -91,7 +92,7 @@ async function confirm(): Promise<void> {
   const current = task.value;
   if (!current || busy.value !== null || blocked.value) return;
   if (!selected.value.length) {
-    errorText.value = '至少选择一个要下载的文件。';
+    errorText.value = tr('至少选择一个要下载的文件。');
     return;
   }
   busy.value = 'confirm';
@@ -99,10 +100,10 @@ async function confirm(): Promise<void> {
   const indexes = [...selected.value].sort((a, b) => a - b);
   try {
     await tasks.confirmMagnet(current.gid, indexes);
-    ui.pushToast('已确认 ' + indexes.length + ' 个文件，开始下载', { tone: 'success' });
+    ui.pushToast(tr('已确认 ') + indexes.length + tr(' 个文件，开始下载'), { tone: 'success' });
     ui.closeMagnetConfirm();
   } catch (e) {
-    errorText.value = errorMessage(e, '确认失败，请稍后重试。');
+    errorText.value = errorMessage(e, tr('确认失败，请稍后重试。'));
     if (getApi().kind === 'http') await tasks.refresh();
   } finally {
     busy.value = null;
@@ -131,25 +132,25 @@ async function removePending(): Promise<void> {
       <header class="mc-head">
         <span class="mc-symbol"><AppIcon :path="mdiFileCheckOutline" :size="21" /></span>
         <div class="mc-head-text">
-          <h2 class="mc-title">确认要下载的文件</h2>
+          <h2 class="mc-title">{{ $t('确认要下载的文件') }}</h2>
           <p class="mc-sub" :title="name">{{ name }}</p>
         </div>
-        <button type="button" class="icon-btn mc-close" aria-label="关闭" :disabled="busy !== null" @click="close">
+        <button type="button" class="icon-btn mc-close" :aria-label="$t('关闭')" :disabled="busy !== null" @click="close">
           <AppIcon :path="mdiClose" :size="20" />
         </button>
       </header>
 
       <div class="mc-body">
         <p class="mc-lead">
-          磁链元数据已解析完成。<strong>确认前不会下载任何内容</strong>；取消勾选的文件会跳过（aria2 <code>select-file</code>）。
+          {{ $t('磁链元数据已解析完成。') }}<strong>{{ $t('确认前不会下载任何内容') }}</strong>{{ $t('；取消勾选的文件会跳过（aria2') }} <code>select-file</code>{{ $t('）。') }}
         </p>
-        <div class="mc-dir"><span>保存到</span><code :title="task.dir">{{ task.dir }}</code></div>
+        <div class="mc-dir"><span>{{ $t('保存到') }}</span><code :title="task.dir">{{ task.dir }}</code></div>
 
-        <div v-if="!pending" class="mc-state">该任务已不处于待确认状态，请关闭窗口。</div>
+        <div v-if="!pending" class="mc-state">{{ $t('该任务已不处于待确认状态，请关闭窗口。') }}</div>
         <template v-else>
           <div class="mc-list-head">
             <AppCheck
-              :model-value="allSelected" :indeterminate="someSelected" :label="allSelected ? '取消全选' : '全选'"
+              :model-value="allSelected" :indeterminate="someSelected" :label="allSelected ? tr('取消全选') : tr('全选')"
               :disabled="busy !== null" @update:model-value="toggleAll"
             />
             <button type="button" class="mc-select-all" :disabled="busy !== null" @click="toggleAll">
@@ -157,20 +158,20 @@ async function removePending(): Promise<void> {
             </button>
             <span class="mc-count">已选 {{ selected.length }} / {{ files.length }} 个文件 · {{ formatBytes(selectedBytes) }}</span>
           </div>
-          <div class="mc-files" role="group" aria-label="待下载文件">
+          <div class="mc-files" role="group" :aria-label="$t('待下载文件')">
             <div
               v-for="file in files" :key="file.index" class="mc-file" :class="{ 'is-off': !selectedSet.has(file.index) }"
               :title="file.path" @click="toggle(file.index)"
             >
               <AppCheck
-                :model-value="selectedSet.has(file.index)" :label="'下载 ' + file.name" :disabled="busy !== null"
+                :model-value="selectedSet.has(file.index)" :label="tr('下载 ') + file.name" :disabled="busy !== null"
                 @update:model-value="toggle(file.index)" @click.stop
               />
               <AppIcon :path="iconForCategory(fileCategory(file.name))" :size="16" class="mc-file-icon" />
               <span class="mc-file-name">{{ file.name }}</span>
               <span class="mc-file-size">{{ formatBytes(file.length) }}</span>
             </div>
-            <div v-if="!files.length" class="mc-empty">文件列表为空，请刷新后重试。</div>
+            <div v-if="!files.length" class="mc-empty">{{ $t('文件列表为空，请刷新后重试。') }}</div>
           </div>
           <p class="mc-total">
             共 {{ files.length }} 个文件，合计 {{ formatBytes(totalBytes) }}；确认后开始下载已选的 {{ selected.length }} 个文件。
@@ -189,7 +190,7 @@ async function removePending(): Promise<void> {
           {{ busy === 'cancel' ? '正在移除…' : '取消并移除任务' }}
         </button>
         <span class="mc-foot-spacer" />
-        <button type="button" class="btn" :disabled="busy !== null" @click="close">稍后决定</button>
+        <button type="button" class="btn" :disabled="busy !== null" @click="close">{{ $t('稍后决定') }}</button>
         <button
           type="button" class="btn btn--primary" :disabled="!canConfirm" data-testid="confirm-magnet-download"
           @click="confirm"

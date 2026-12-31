@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 import { defineStore } from 'pinia';
 import { getApi } from '@/services';
 import { isApiError } from '@/services/contract';
@@ -38,7 +39,7 @@ export const useSettingsStore = defineStore('settings', {
         this.applyPayload(payload);
         this.loaded = true;
       } catch (e) {
-        this.error = errorMessage(e, '加载设置失败，请稍后重试。');
+        this.error = errorMessage(e, tr('加载设置失败，请稍后重试。'));
       } finally {
         this.loading = false;
       }
@@ -65,7 +66,7 @@ export const useSettingsStore = defineStore('settings', {
       } catch (e) {
         const fields = isApiError(e) && e.fields ? { ...e.fields } : {};
         this.fieldErrors = fields;
-        const message = errorMessage(e, '保存设置失败，请稍后重试。');
+        const message = errorMessage(e, tr('保存设置失败，请稍后重试。'));
         this.error = message;
         return { ok: false, message, fields };
       } finally {

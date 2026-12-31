@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, ref, watch } from 'vue';
 import { VDialog } from 'vuetify/components';
 import {
@@ -60,28 +61,28 @@ const copy = computed(() => {
   const n = count.value;
   if (kind.value === 'delete') {
     return {
-      title: '删除任务和文件？',
+      title: tr('删除任务和文件？'),
       icon: mdiTrashCanOutline,
-      lead: n > 1 ? `将删除 ${n} 个任务，并永久删除磁盘上已下载的文件。` : '将删除这个任务，并永久删除磁盘上已下载的文件。',
-      irreversible: '此操作无法恢复。文件将从磁盘上永久删除，不会进入回收站。',
-      confirm: n > 1 ? `删除 ${n} 个任务和文件` : '删除任务和文件',
+      lead: n > 1 ? `将删除 ${n} 个任务，并永久删除磁盘上已下载的文件。` : tr('将删除这个任务，并永久删除磁盘上已下载的文件。'),
+      irreversible: tr('此操作无法恢复。文件将从磁盘上永久删除，不会进入回收站。'),
+      confirm: n > 1 ? `删除 ${n} 个任务和文件` : tr('删除任务和文件'),
     };
   }
   if (kind.value === 'clear') {
     return {
-      title: isClearAll.value ? '清空已完成？' : '清除已完成记录？',
+      title: isClearAll.value ? tr('清空已完成？') : tr('清除已完成记录？'),
       icon: mdiDeleteOutline,
-      lead: n > 1 ? `将清除列表中的 ${n} 条已完成记录，不会删除文件。` : '将清除列表中的这条已完成记录，不会删除文件。',
+      lead: n > 1 ? `将清除列表中的 ${n} 条已完成记录，不会删除文件。` : tr('将清除列表中的这条已完成记录，不会删除文件。'),
       irreversible: '',
-      confirm: n > 1 ? `清除 ${n} 条记录` : '清除记录',
+      confirm: n > 1 ? `清除 ${n} 条记录` : tr('清除记录'),
     };
   }
   return {
-    title: '移除任务？',
+    title: tr('移除任务？'),
     icon: mdiDeleteOutline,
-    lead: n > 1 ? `将停止并从列表中移除 ${n} 个任务，已下载的文件会保留在原位置。` : '将停止并从列表中移除这个任务，已下载的文件会保留在原位置。',
+    lead: n > 1 ? `将停止并从列表中移除 ${n} 个任务，已下载的文件会保留在原位置。` : tr('将停止并从列表中移除这个任务，已下载的文件会保留在原位置。'),
     irreversible: '',
-    confirm: n > 1 ? `移除 ${n} 个任务` : '移除任务',
+    confirm: n > 1 ? `移除 ${n} 个任务` : tr('移除任务'),
   };
 });
 
@@ -104,7 +105,7 @@ async function confirm(): Promise<void> {
   try {
     await actions.executeDelete(snap.mode, [...snap.gids]);
   } catch (e) {
-    ui.pushToast(errorMessage(e, '操作失败，请稍后重试。'), { tone: 'error' });
+    ui.pushToast(errorMessage(e, tr('操作失败，请稍后重试。')), { tone: 'error' });
   } finally {
     busy.value = false;
     ui.closeDeleteRequest();
@@ -126,7 +127,7 @@ void mdiCheckCircleOutline;
           <h2 class="dialog-title">{{ copy.title }}</h2>
           <p class="dialog-sub">共 {{ count }} {{ kind === 'clear' ? '条记录' : '个任务' }}<template v-if="totalBytes > 0"> · 合计 {{ formatBytes(totalBytes) }}</template></p>
         </div>
-        <button type="button" class="icon-btn dialog-close" aria-label="关闭" :disabled="busy" @click="close">
+        <button type="button" class="icon-btn dialog-close" :aria-label="$t('关闭')" :disabled="busy" @click="close">
           <AppIcon :path="mdiClose" :size="20" />
         </button>
       </header>
@@ -143,7 +144,7 @@ void mdiCheckCircleOutline;
             </span>
             <span class="del-size">{{ t.totalBytes > 0 ? formatBytes(t.totalBytes) : '大小未知' }}</span>
           </div>
-          <div v-if="targets.length === 0" class="del-empty">任务信息已更新，请关闭后重试。</div>
+          <div v-if="targets.length === 0" class="del-empty">{{ $t('任务信息已更新，请关闭后重试。') }}</div>
         </div>
         <button v-if="hiddenCount > 0" type="button" class="del-more" :aria-expanded="expanded" @click="expanded = !expanded">
           <AppIcon :path="expanded ? mdiChevronUp : mdiChevronDown" :size="16" />
@@ -156,7 +157,7 @@ void mdiCheckCircleOutline;
           <div>
             <strong>{{ copy.irreversible }}</strong>
             <p v-if="unfinished > 0">其中 {{ unfinished }} 个任务尚未结束，会先停止下载再删除；未完成的文件也会一并移除。</p>
-            <p v-if="uniqueDirs.length">涉及目录：<code v-for="d in uniqueDirs" :key="d" class="notice-dir">{{ d }}</code></p>
+            <p v-if="uniqueDirs.length">{{ $t('涉及目录：') }}<code v-for="d in uniqueDirs" :key="d" class="notice-dir">{{ d }}</code></p>
           </div>
         </div>
 
@@ -164,16 +165,16 @@ void mdiCheckCircleOutline;
         <div v-else class="notice notice--info" role="note">
           <AppIcon :path="mdiInformationOutline" :size="17" />
           <div>
-            <strong>已下载的文件不会被删除，只移除任务记录。</strong>
-            <p v-if="kind === 'clear'">文件保留在原位置；如需删除文件，请在对应任务上选择「删除任务和文件…」。</p>
-            <p v-else>已暂停或正在下载的任务会先停止；文件保留在原位置。</p>
-            <p v-if="uniqueDirs.length" class="notice-dirs">文件保留在：<code v-for="d in uniqueDirs" :key="d" class="notice-dir">{{ d }}</code></p>
+            <strong>{{ $t('已下载的文件不会被删除，只移除任务记录。') }}</strong>
+            <p v-if="kind === 'clear'">{{ $t('文件保留在原位置；如需删除文件，请在对应任务上选择「删除任务和文件…」。') }}</p>
+            <p v-else>{{ $t('已暂停或正在下载的任务会先停止；文件保留在原位置。') }}</p>
+            <p v-if="uniqueDirs.length" class="notice-dirs">{{ $t('文件保留在：') }}<code v-for="d in uniqueDirs" :key="d" class="notice-dir">{{ d }}</code></p>
           </div>
         </div>
       </div>
 
       <footer class="dialog-foot">
-        <button type="button" class="btn" :disabled="busy" @click="close">取消</button>
+        <button type="button" class="btn" :disabled="busy" @click="close">{{ $t('取消') }}</button>
         <button
           type="button" class="btn" :class="kind === 'delete' ? 'btn--danger' : 'btn--primary'"
           :disabled="busy || count === 0" @click="confirm"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, ref, watch } from 'vue';
 import { VDialog } from 'vuetify/components';
 import {
@@ -25,14 +26,14 @@ const open = computed({
 
 type LevelFilter = 'all' | DebugLogLevel;
 const LEVEL_OPTIONS: { value: LevelFilter; label: string }[] = [
-  { value: 'all', label: '全部级别' },
-  { value: 'error', label: '错误' },
-  { value: 'warn', label: '警告' },
-  { value: 'info', label: '信息' },
-  { value: 'debug', label: '调试' },
-  { value: 'trace', label: '跟踪' },
+  { value: 'all', label: tr('全部级别') },
+  { value: 'error', label: tr('错误') },
+  { value: 'warn', label: tr('警告') },
+  { value: 'info', label: tr('信息') },
+  { value: 'debug', label: tr('调试') },
+  { value: 'trace', label: tr('跟踪') },
 ];
-const LEVEL_LABEL: Record<string, string> = { error: '错误', warn: '警告', info: '信息', debug: '调试', trace: '跟踪' };
+const LEVEL_LABEL: Record<string, string> = { error: tr('错误'), warn: tr('警告'), info: tr('信息'), debug: tr('调试'), trace: tr('跟踪') };
 
 const info = ref<DiagnosticsInfo | null>(null);
 const entries = ref<DebugLogEntry[]>([]);
@@ -60,11 +61,11 @@ const engineLabel = computed(() => {
 });
 const engineStateLabel = computed(() => {
   const engine = info.value?.system.engine;
-  if (!engine) return '未知';
-  if (engine.available) return '运行中';
-  if (engine.status === 'restarting' || engine.restarting) return '重启中';
-  if (engine.status === 'not_configured') return '未配置';
-  return '不可用';
+  if (!engine) return tr('未知');
+  if (engine.available) return tr('运行中');
+  if (engine.status === 'restarting' || engine.restarting) return tr('重启中');
+  if (engine.status === 'not_configured') return tr('未配置');
+  return tr('不可用');
 });
 const versionLabel = computed(() => (info.value ? 'v' + info.value.system.version : '—'));
 const startedLabel = computed(() => (info.value ? formatSmartDateTime(info.value.system.started_at) : '—'));
@@ -91,7 +92,7 @@ async function loadInfo(): Promise<void> {
   try {
     info.value = await api.getDiagnosticsInfo();
   } catch (e) {
-    loadError.value = errorMessage(e, '无法读取诊断信息，请稍后重试。');
+    loadError.value = errorMessage(e, tr('无法读取诊断信息，请稍后重试。'));
   } finally {
     infoLoading.value = false;
   }
@@ -106,7 +107,7 @@ async function loadLogs(): Promise<void> {
     stats.value = payload.stats;
     lastLoadedAt.value = Date.now();
   } catch (e) {
-    logsError.value = errorMessage(e, '无法读取调试日志，请稍后重试。');
+    logsError.value = errorMessage(e, tr('无法读取调试日志，请稍后重试。'));
   } finally {
     logsLoading.value = false;
   }
@@ -125,9 +126,9 @@ async function clearLogs(): Promise<void> {
     await api.clearDebugLogs();
     confirmClear.value = false;
     await Promise.all([loadLogs(), loadInfo()]);
-    ui.pushToast('已清空内存调试日志（磁盘上的 modl.log 不受影响）', { tone: 'success' });
+    ui.pushToast(tr('已清空内存调试日志（磁盘上的 modl.log 不受影响）'), { tone: 'success' });
   } catch (e) {
-    logsError.value = errorMessage(e, '清空调试日志失败，请稍后重试。');
+    logsError.value = errorMessage(e, tr('清空调试日志失败，请稍后重试。'));
   } finally {
     clearing.value = false;
   }
@@ -152,9 +153,9 @@ async function downloadBundle(): Promise<void> {
   try {
     const result = await api.downloadDiagnosticsBundle();
     triggerDownload(result.blob, result.filename);
-    ui.pushToast('诊断包已开始下载：' + result.filename, { tone: 'success' });
+    ui.pushToast(tr('诊断包已开始下载：') + result.filename, { tone: 'success' });
   } catch (e) {
-    downloadError.value = errorMessage(e, '下载诊断包失败，请稍后重试。');
+    downloadError.value = errorMessage(e, tr('下载诊断包失败，请稍后重试。'));
   } finally {
     downloading.value = false;
   }
@@ -179,16 +180,16 @@ watch(level, () => {
 <template>
   <VDialog
     v-model="open" width="920" max-width="calc(100vw - 24px)"
-    content-class="app-dialog-overlay" aria-label="诊断"
+    content-class="app-dialog-overlay" :aria-label="$t('诊断')"
   >
     <div class="dialog-card diag-card" data-testid="diagnostics-dialog" role="document">
       <header class="diag-head">
         <span class="diag-symbol" aria-hidden="true"><AppIcon :path="mdiStethoscope" :size="22" /></span>
         <div class="diag-head-text">
-          <h2 class="diag-title">诊断</h2>
-          <p class="diag-sub">运行状态、内存调试日志与脱敏诊断包</p>
+          <h2 class="diag-title">{{ $t('诊断') }}</h2>
+          <p class="diag-sub">{{ $t('运行状态、内存调试日志与脱敏诊断包') }}</p>
         </div>
-        <button type="button" class="icon-btn diag-close" aria-label="关闭诊断" :disabled="clearing" @click="open = false">
+        <button type="button" class="icon-btn diag-close" :aria-label="$t('关闭诊断')" :disabled="clearing" @click="open = false">
           <AppIcon :path="mdiClose" :size="20" />
         </button>
       </header>
@@ -197,35 +198,35 @@ watch(level, () => {
         <div v-if="loadError" class="inline-alert" role="alert">
           <AppIcon :path="mdiAlertOutline" :size="16" />
           <span>{{ loadError }}</span>
-          <button type="button" class="link-btn" @click="refreshAll">重试</button>
+          <button type="button" class="link-btn" @click="refreshAll">{{ $t('重试') }}</button>
         </div>
 
-        <section class="diag-summary" aria-label="运行状态">
+        <section class="diag-summary" :aria-label="$t('运行状态')">
           <div class="stat-tile">
-            <span class="stat-label">版本 / 构建</span>
+            <span class="stat-label">{{ $t('版本 / 构建') }}</span>
             <span class="stat-value">{{ versionLabel }}</span>
             <span class="stat-sub">{{ buildShort }} · {{ info?.system.build.profile ?? '—' }}</span>
           </div>
           <div class="stat-tile">
-            <span class="stat-label">下载引擎</span>
+            <span class="stat-label">{{ $t('下载引擎') }}</span>
             <span class="stat-value"><span class="engine-dot" :class="engineOk ? 'is-ok' : 'is-bad'" aria-hidden="true"></span>{{ engineLabel }}</span>
             <span class="stat-sub">
               {{ engineStateLabel }}<template v-if="info?.system.engine.lastError"> · {{ info.system.engine.lastError }}</template>
             </span>
           </div>
           <div class="stat-tile">
-            <span class="stat-label">运行时长</span>
+            <span class="stat-label">{{ $t('运行时长') }}</span>
             <span class="stat-value">{{ info ? formatUptime(info.system.uptime_seconds) : '—' }}</span>
             <span class="stat-sub">启动于 {{ startedLabel }}</span>
           </div>
           <div class="stat-tile">
-            <span class="stat-label">内存日志</span>
+            <span class="stat-label">{{ $t('内存日志') }}</span>
             <span class="stat-value">{{ logCount }} <span class="stat-unit">/ {{ capacity }}</span></span>
             <span class="stat-sub">错误 {{ counts.error ?? 0 }} · 警告 {{ counts.warn ?? 0 }} · 已丢弃 {{ stats?.dropped ?? 0 }}</span>
           </div>
           <div class="stat-tile">
-            <span class="stat-label">日志文件</span>
-            <span class="stat-value">{{ fileCount }} <span class="stat-unit">个</span></span>
+            <span class="stat-label">{{ $t('日志文件') }}</span>
+            <span class="stat-value">{{ fileCount }} <span class="stat-unit">{{ $t('个') }}</span></span>
             <span class="stat-sub">{{ formatBytes(fileTotal) }} · 数据库 {{ formatBytes(info?.db_size_bytes ?? 0) }}</span>
           </div>
         </section>
@@ -233,18 +234,18 @@ watch(level, () => {
         <section class="diag-section">
           <div class="sec-head">
             <div>
-              <h3 class="sec-title">调试日志</h3>
+              <h3 class="sec-title">{{ $t('调试日志') }}</h3>
               <p class="sec-desc">最近的内存调试日志（环形缓冲 {{ capacity }} 条，进程重启后清空，写入前已自动脱敏）。连续重复的日志会合并并标注次数。</p>
             </div>
             <div class="sec-actions">
               <label class="level-field">
-                <span class="visually-hidden">日志级别</span>
-                <select v-model="level" class="select level-select" aria-label="日志级别" data-testid="diag-level">
+                <span class="visually-hidden">{{ $t('日志级别') }}</span>
+                <select v-model="level" class="select level-select" :aria-label="$t('日志级别')" data-testid="diag-level">
                   <option v-for="option in LEVEL_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
                 </select>
               </label>
               <button type="button" class="btn btn--sm" :disabled="logsLoading" data-testid="diag-refresh-logs" @click="loadLogs">
-                <AppIcon :path="logsLoading ? mdiLoading : mdiRefresh" :size="15" :class="{ 'icon-spin': logsLoading }" /> 刷新日志
+                <AppIcon :path="logsLoading ? mdiLoading : mdiRefresh" :size="15" :class="{ 'icon-spin': logsLoading }" /> {{ $t('刷新日志') }}
               </button>
             </div>
           </div>
@@ -252,24 +253,24 @@ watch(level, () => {
           <div v-if="logsError" class="inline-alert" role="alert">
             <AppIcon :path="mdiAlertOutline" :size="16" />
             <span>{{ logsError }}</span>
-            <button type="button" class="link-btn" @click="loadLogs">重试</button>
+            <button type="button" class="link-btn" @click="loadLogs">{{ $t('重试') }}</button>
           </div>
 
           <div class="log-panel">
             <div v-if="logsLoading && !entries.length" class="log-empty">
-              <AppIcon :path="mdiLoading" :size="18" class="icon-spin" /> 正在加载调试日志…
+              <AppIcon :path="mdiLoading" :size="18" class="icon-spin" /> {{ $t('正在加载调试日志…') }}
             </div>
             <div v-else-if="!entries.length" class="log-empty">
               <AppIcon :path="mdiTextBoxOutline" :size="22" />
               <span>{{ level === 'all' ? '暂无内存调试日志。' : '当前级别下没有日志，试试切换到「全部级别」。' }}</span>
             </div>
-            <ol v-else class="log-list" aria-label="内存调试日志">
+            <ol v-else class="log-list" :aria-label="$t('内存调试日志')">
               <li v-for="entry in entries" :key="entry.seq" class="log-row" :class="'is-' + entry.level">
                 <span class="log-time" :title="entry.at">{{ shortTime(entry.at) }}</span>
                 <span class="log-level">{{ levelLabel(entry.level) }}</span>
                 <span class="log-target" :title="entry.target">{{ entry.target }}</span>
                 <span class="log-message">{{ entry.message }}</span>
-                <span v-if="entry.repeat_count > 1" class="log-repeat" :title="'首次出现：' + entry.first_at">×{{ entry.repeat_count }}</span>
+                <span v-if="entry.repeat_count > 1" class="log-repeat" :title="tr('首次出现：') + entry.first_at">×{{ entry.repeat_count }}</span>
               </li>
             </ol>
           </div>
@@ -280,14 +281,14 @@ watch(level, () => {
 
           <div class="clear-row">
             <template v-if="!confirmClear">
-              <span class="clear-hint">清空只影响内存中的调试日志，不会删除磁盘上的 modl.log。</span>
+              <span class="clear-hint">{{ $t('清空只影响内存中的调试日志，不会删除磁盘上的 modl.log。') }}</span>
               <button type="button" class="btn btn--sm btn--danger-outline" :disabled="clearing || !logCount" data-testid="diag-clear-logs" @click="confirmClear = true">
-                <AppIcon :path="mdiTrashCanOutline" :size="15" /> 清空内存日志
+                <AppIcon :path="mdiTrashCanOutline" :size="15" /> {{ $t('清空内存日志') }}
               </button>
             </template>
             <template v-else>
               <span class="clear-hint">确认清空内存中的 {{ logCount }} 条调试日志？磁盘上的 modl.log 不受影响。</span>
-              <button type="button" class="btn btn--sm" :disabled="clearing" @click="confirmClear = false">取消</button>
+              <button type="button" class="btn btn--sm" :disabled="clearing" @click="confirmClear = false">{{ $t('取消') }}</button>
               <button type="button" class="btn btn--sm btn--danger" :disabled="clearing" data-testid="diag-clear-confirm" @click="clearLogs">
                 <AppIcon v-if="clearing" :path="mdiLoading" :size="15" class="icon-spin" />
                 {{ clearing ? '清空中…' : '确认清空' }}
@@ -299,8 +300,8 @@ watch(level, () => {
         <section class="diag-section">
           <div class="sec-head">
             <div>
-              <h3 class="sec-title">诊断包</h3>
-              <p class="sec-desc">打包版本、构建、引擎、运行状态、最近的内存调试日志、服务端 / 应用日志末尾与已脱敏设置。不会包含密码、JWT 签名密钥、refresh token 或 RPC 凭据。</p>
+              <h3 class="sec-title">{{ $t('诊断包') }}</h3>
+              <p class="sec-desc">{{ $t('打包版本、构建、引擎、运行状态、最近的内存调试日志、服务端 / 应用日志末尾与已脱敏设置。不会包含密码、JWT 签名密钥、refresh token 或 RPC 凭据。') }}</p>
             </div>
             <button type="button" class="btn btn--primary" :disabled="downloading" data-testid="diag-download" @click="downloadBundle">
               <AppIcon :path="downloading ? mdiLoading : mdiDownloadOutline" :size="16" :class="{ 'icon-spin': downloading }" />
@@ -318,7 +319,7 @@ watch(level, () => {
             <span class="meta-chip">最多 {{ info?.bundle.max_log_files ?? 6 }} 个日志文件</span>
           </div>
           <div v-if="info?.logs.files.length" class="file-list">
-            <div class="file-list-title">将尝试包含的日志文件</div>
+            <div class="file-list-title">{{ $t('将尝试包含的日志文件') }}</div>
             <div v-for="file in info.logs.files" :key="file.name" class="file-row" :class="{ 'is-skipped': !file.included }">
               <AppIcon :path="mdiFileDocumentOutline" :size="15" />
               <span class="file-name" :title="file.name">{{ file.name }}</span>
@@ -326,21 +327,21 @@ watch(level, () => {
               <span class="file-note">{{ file.included ? '保留末尾 ' + formatBytes(file.tail_bytes) : '超出数量上限，不包含' }}</span>
             </div>
           </div>
-          <p v-else class="bundle-none">数据目录中暂未发现日志文件；诊断包仍会包含内存日志与运行状态。</p>
-          <p class="bundle-hint">下载通过当前登录的 Bearer 令牌完成（不会把令牌放进 URL）。压缩包中的文本会再次脱敏：Authorization / Cookie 等请求头、Bearer / JWT / RPC 令牌、password / token / secret 等键值，以及 URL 中 userinfo 与敏感查询参数都会替换为 [REDACTED]。</p>
+          <p v-else class="bundle-none">{{ $t('数据目录中暂未发现日志文件；诊断包仍会包含内存日志与运行状态。') }}</p>
+          <p class="bundle-hint">{{ $t('下载通过当前登录的 Bearer 令牌完成（不会把令牌放进 URL）。压缩包中的文本会再次脱敏：Authorization / Cookie 等请求头、Bearer / JWT / RPC 令牌、password / token / secret 等键值，以及 URL 中 userinfo 与敏感查询参数都会替换为 [REDACTED]。') }}</p>
         </section>
       </div>
 
       <footer class="diag-foot">
         <span class="foot-meta">
           <template v-if="info">v{{ info.system.version }} · {{ buildShort }} · PID {{ info.process.pid }} · 端口 {{ info.process.listen_port }} · {{ info.data_dir }}</template>
-          <template v-else>MoDL 诊断</template>
+          <template v-else>{{ $t('MoDL 诊断') }}</template>
         </span>
         <div class="foot-actions">
           <button type="button" class="btn btn--sm" :disabled="infoLoading || logsLoading" @click="refreshAll">
-            <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': infoLoading || logsLoading }" /> 全部刷新
+            <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': infoLoading || logsLoading }" /> {{ $t('全部刷新') }}
           </button>
-          <button type="button" class="btn btn--sm" @click="open = false">关闭</button>
+          <button type="button" class="btn btn--sm" @click="open = false">{{ $t('关闭') }}</button>
         </div>
       </footer>
     </div>

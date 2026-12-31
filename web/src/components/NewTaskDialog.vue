@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { VDialog } from 'vuetify/components';
 import { useDisplay } from 'vuetify';
@@ -59,10 +60,10 @@ let dragDepth = 0;
 const open = computed(() => ui.newTaskOpen);
 
 function isSupportedInput(text: string): string | null {
-  if (/^magnet:/i.test(text)) return /[?&]xt=urn:/i.test(text) ? null : '磁力链接缺少 xt 参数（info hash）';
+  if (/^magnet:/i.test(text)) return /[?&]xt=urn:/i.test(text) ? null : tr('磁力链接缺少 xt 参数（info hash）');
   if (/^https?:\/\/[^\s/]+/i.test(text)) return null;
   if (/^ftp:\/\/[^\s/]+/i.test(text)) return null;
-  return '不支持的链接格式（仅支持 http(s)、ftp、magnet）';
+  return tr('不支持的链接格式（仅支持 http(s)、ftp、magnet）');
 }
 
 const lines = computed(() => {
@@ -95,9 +96,9 @@ const dirsAvailable = computed(() => settings.authorizedDirs.length > 0);
 const dirValid = computed(() => dirsAvailable.value && settings.authorizedDirs.includes(dir.value));
 const submitDisabled = computed(() => submitting.value || !hasEntries.value || !dirValid.value);
 const submitLabel = computed(() => {
-  if (submitting.value) return '正在添加…';
-  if (hasPartialFailures.value) return '重试未添加的项';
-  return '开始下载';
+  if (submitting.value) return tr('正在添加…');
+  if (hasPartialFailures.value) return tr('重试未添加的项');
+  return tr('开始下载');
 });
 const duplicateHint = computed(() => {
   if (!duplicateCount.value) return '';
@@ -177,9 +178,9 @@ function addFiles(input: File[]): void {
   if (submitting.value) return;
   const nextRejected: RejectedFile[] = [];
   for (const file of input) {
-    if (!ACCEPTED_TORRENT.test(file.name)) { nextRejected.push({ name: file.name, reason: '不是 .torrent 文件' }); continue; }
-    if (file.size === 0) { nextRejected.push({ name: file.name, reason: '文件为空' }); continue; }
-    if (file.size > MAX_TORRENT_BYTES) { nextRejected.push({ name: file.name, reason: '超过 2 MB 上限' }); continue; }
+    if (!ACCEPTED_TORRENT.test(file.name)) { nextRejected.push({ name: file.name, reason: tr('不是 .torrent 文件') }); continue; }
+    if (file.size === 0) { nextRejected.push({ name: file.name, reason: tr('文件为空') }); continue; }
+    if (file.size > MAX_TORRENT_BYTES) { nextRejected.push({ name: file.name, reason: tr('超过 2 MB 上限') }); continue; }
     if (torrents.value.some((t) => t.name === file.name && t.size === file.size)) continue;
     torrentSeq += 1;
     torrents.value.push({ id: torrentSeq, file, name: file.name, size: file.size, error: null });
@@ -228,8 +229,8 @@ async function refreshDirs(): Promise<void> {
   await settings.load(true);
   if (!settings.loaded) await settings.load();
   if (!dirValid.value) dir.value = chooseDefaultDir();
-  if (dirsAvailable.value) ui.pushToast('授权目录已刷新', { tone: 'success' });
-  else ui.pushToast('仍未获取到授权目录：请用「从飞牛选择目录」授权，或到 fnOS 应用设置添加', { tone: 'warning', duration: 5000 });
+  if (dirsAvailable.value) ui.pushToast(tr('授权目录已刷新'), { tone: 'success' });
+  else ui.pushToast(tr('仍未获取到授权目录：请用「从飞牛选择目录」授权，或到 fnOS 应用设置添加'), { tone: 'warning', duration: 5000 });
 }
 
 async function pickDir(): Promise<void> {
@@ -247,23 +248,23 @@ function collectOptions(): { ok: boolean; options: AddTaskOptions } {
   const limit = limitKbps.value.trim();
   if (limit) {
     const n = Number(limit);
-    if (!/^\d+$/.test(limit) || !Number.isFinite(n) || n > 1048576) advErrors.limit = '请填写 0–1048576 的整数，或留空表示不限速。';
+    if (!/^\d+$/.test(limit) || !Number.isFinite(n) || n > 1048576) advErrors.limit = tr('请填写 0–1048576 的整数，或留空表示不限速。');
     else if (n > 0) options.max_download_limit = n;
   }
   const sp = split.value.trim();
   if (sp) {
     const n = Number(sp);
-    if (!/^\d+$/.test(sp) || n < 1 || n > 16) advErrors.split = '单任务连接数需为 1–16 的整数。';
+    if (!/^\d+$/.test(sp) || n < 1 || n > 16) advErrors.split = tr('单任务连接数需为 1–16 的整数。');
     else options.split = n;
   }
   const cp = connPerServer.value.trim();
   if (cp) {
     const n = Number(cp);
-    if (!/^\d+$/.test(cp) || n < 1 || n > 16) advErrors.conn = '每服务器连接数需为 1–16 的整数。';
+    if (!/^\d+$/.test(cp) || n < 1 || n > 16) advErrors.conn = tr('每服务器连接数需为 1–16 的整数。');
     else options.max_connection_per_server = n;
   }
   const ua = userAgent.value.trim();
-  if (ua.length > 256) advErrors.ua = 'User-Agent 不能超过 256 个字符。';
+  if (ua.length > 256) advErrors.ua = tr('User-Agent 不能超过 256 个字符。');
   else if (ua) options.user_agent = ua;
   const ok = !advErrors.limit && !advErrors.split && !advErrors.conn && !advErrors.ua;
   return { ok, options };
@@ -280,7 +281,7 @@ let submitLock = false;
 async function submit(): Promise<void> {
   if (submitLock || submitting.value) return;
   if (!hasEntries.value) return;
-  if (!dirValid.value) { formError.value = '请选择一个可用的保存目录；如果列表为空，请先点「从飞牛选择目录」授权。'; return; }
+  if (!dirValid.value) { formError.value = tr('请选择一个可用的保存目录；如果列表为空，请先点「从飞牛选择目录」授权。'); return; }
   const adv = collectOptions();
   if (!adv.ok) { showAdvanced.value = true; return; }
 
@@ -303,7 +304,7 @@ async function submit(): Promise<void> {
   for (const over of uriPlan.oversized) {
     uriFailureByInput.set(
       over.url,
-      '单条链接过长：请求体约 ' + Math.ceil(over.bytes / 1024) + ' KiB，超过单批 ' + Math.round(URI_BATCH_MAX_BYTES / 1024) + ' KiB 的发送上限。请缩短链接后重试。',
+      tr('单条链接过长：请求体约 ') + Math.ceil(over.bytes / 1024) + tr(' KiB，超过单批 ') + Math.round(URI_BATCH_MAX_BYTES / 1024) + tr(' KiB 的发送上限。请缩短链接后重试。'),
     );
   }
 
@@ -312,13 +313,13 @@ async function submit(): Promise<void> {
     const totalBatches = uriPlan.batches.length;
     for (let i = 0; i < totalBatches; i += 1) {
       const batch = uriPlan.batches[i] ?? [];
-      submitNote.value = '正在添加链接（第 ' + (i + 1) + '/' + totalBatches + ' 批）…';
+      submitNote.value = tr('正在添加链接（第 ') + (i + 1) + '/' + totalBatches + tr(' 批）…');
       try {
         const batchOutcomes = await getApi().addUris({ urls: batch, dir: saveDir, options: adv.options });
         for (const o of batchOutcomes) byInput.set(o.input, o);
       } catch (e) {
         // 只把这一批记失败并保留输入；其他批次已经成功的任务不受影响。
-        const message = errorMessage(e, '添加链接失败，请检查网络后重试。');
+        const message = errorMessage(e, tr('添加链接失败，请检查网络后重试。'));
         for (const url of batch) if (!uriFailureByInput.has(url)) uriFailureByInput.set(url, message);
       }
     }
@@ -333,13 +334,13 @@ async function submit(): Promise<void> {
       if (out?.ok) {
         added += 1;
         if (out.gid) addedGids.push(out.gid);
-        results.push({ key: 'uri:' + c.text, label: c.text, ok: true, message: '已添加' });
+        results.push({ key: 'uri:' + c.text, label: c.text, ok: true, message: tr('已添加') });
       } else {
         results.push({
           key: 'uri:' + c.text,
           label: c.text,
           ok: false,
-          message: out?.error?.message ?? uriFailureByInput.get(c.text) ?? '未收到服务器结果，请重试',
+          message: out?.error?.message ?? uriFailureByInput.get(c.text) ?? tr('未收到服务器结果，请重试'),
         });
       }
     }
@@ -349,22 +350,22 @@ async function submit(): Promise<void> {
     let torrentIndex = 0;
     for (const t of pendingTorrents) {
       torrentIndex += 1;
-      submitNote.value = '正在上传种子文件（' + torrentIndex + '/' + pendingTorrents.length + '）…';
+      submitNote.value = tr('正在上传种子文件（') + torrentIndex + '/' + pendingTorrents.length + tr('）…');
       let ok = false;
-      let message = '种子添加失败';
+      let message = tr('种子添加失败');
       let gid: string | undefined;
       try {
         const out = await getApi().addTorrent({ file: t.file, dir: saveDir, options: adv.options });
         ok = out.ok;
         gid = out.gid;
-        if (!ok) message = out.error?.message ?? '种子添加失败';
+        if (!ok) message = out.error?.message ?? tr('种子添加失败');
       } catch (e) {
-        message = errorMessage(e, '种子添加失败，请检查网络后重试。');
+        message = errorMessage(e, tr('种子添加失败，请检查网络后重试。'));
       }
       if (ok) {
         added += 1;
         if (gid) addedGids.push(gid);
-        results.push({ key: `torrent:${t.id}`, label: t.name, ok: true, message: '已加入队列' });
+        results.push({ key: `torrent:${t.id}`, label: t.name, ok: true, message: tr('已加入队列') });
       } else {
         failedTorrents.push({ ...t, error: message });
         results.push({ key: `torrent:${t.id}`, label: t.name, ok: false, message });
@@ -394,7 +395,7 @@ async function submit(): Promise<void> {
     }
     if (failures === 0 && added === 0) {
       // 没有可提交项（理论上按钮已禁用）
-      formError.value = '没有可添加的链接或种子文件。';
+      formError.value = tr('没有可添加的链接或种子文件。');
     }
   } finally {
     submitting.value = false;
@@ -419,10 +420,10 @@ void truncateMiddle;
     <div class="dialog-card newtask-card" data-testid="new-task-dialog" role="document" @keydown="onDialogKeydown">
       <header class="dialog-head">
         <div class="dialog-head-text">
-          <h2 id="newtask-title" class="dialog-title">新建任务</h2>
-          <p class="dialog-sub">粘贴链接或拖入 .torrent 文件；每个链接一行。</p>
+          <h2 id="newtask-title" class="dialog-title">{{ $t('新建任务') }}</h2>
+          <p class="dialog-sub">{{ $t('粘贴链接或拖入 .torrent 文件；每个链接一行。') }}</p>
         </div>
-        <button type="button" class="icon-btn dialog-close" aria-label="关闭新建任务" :disabled="submitting" @click="requestClose">
+        <button type="button" class="icon-btn dialog-close" :aria-label="$t('关闭新建任务')" :disabled="submitting" @click="requestClose">
           <AppIcon :path="mdiClose" :size="20" />
         </button>
       </header>
@@ -436,8 +437,8 @@ void truncateMiddle;
         <!-- 链接输入 -->
         <div class="field">
           <div class="field-label-row">
-            <label for="newtask-urls" class="field-label">链接</label>
-            <span class="field-hint">支持 http(s):// · ftp:// · magnet: · 自动去空行、去重</span>
+            <label for="newtask-urls" class="field-label">{{ $t('链接') }}</label>
+            <span class="field-hint">{{ $t('支持 http(s):// · ftp:// · magnet: · 自动去空行、去重') }}</span>
           </div>
           <textarea
             id="newtask-urls" ref="textareaRef" v-model="rawText" class="textarea url-input"
@@ -448,33 +449,33 @@ void truncateMiddle;
             @input="onTextInput"
           />
           <div class="input-meta">
-            <span class="add-count" :class="{ 'is-zero': pendingCount === 0 }">将添加 <b>{{ pendingCount }}</b> 个任务</span>
+            <span class="add-count" :class="{ 'is-zero': pendingCount === 0 }">{{ $t('将添加') }} <b>{{ pendingCount }}</b> {{ $t('个任务') }}</span>
             <span v-if="duplicateHint" class="input-warn"><AppIcon :path="mdiAlertOutline" :size="14" /> {{ duplicateHint }}</span>
             <span v-if="invalidLines.length" class="input-warn"><AppIcon :path="mdiAlertOutline" :size="14" /> {{ invalidLines.length }} 行格式无法识别，提交后会单独说明</span>
           </div>
           <p v-if="hasMagnetInput" class="magnet-hint">
             <AppIcon :path="mdiAlertOutline" :size="14" />
-            <span>磁链会先获取元数据；解析完成后需在任务列表中确认要下载的文件，确认前不会开始下载内容。</span>
+            <span>{{ $t('磁链会先获取元数据；解析完成后需在任务列表中确认要下载的文件，确认前不会开始下载内容。') }}</span>
           </p>
         </div>
 
         <!-- .torrent 拖放 -->
         <div class="field">
           <div class="field-label-row">
-            <span class="field-label">种子文件</span>
-            <span class="field-hint">.torrent · 可多选 · 单个文件 ≤ 2 MB</span>
+            <span class="field-label">{{ $t('种子文件') }}</span>
+            <span class="field-hint">{{ $t('.torrent · 可多选 · 单个文件 ≤ 2 MB') }}</span>
           </div>
           <div
             class="torrent-drop" :class="{ 'is-drag': dragActive, 'is-disabled': submitting }"
-            role="button" tabindex="0" :aria-label="'拖入或选择 .torrent 文件'"
+            role="button" tabindex="0" :aria-label="tr('拖入或选择 .torrent 文件')"
             @click="pickFiles" @keydown.enter.prevent="pickFiles" @keydown.space.prevent="pickFiles"
             @dragenter="onDragEnter" @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop"
           >
             <input ref="fileInputRef" type="file" class="visually-hidden" accept=".torrent,application/x-bittorrent" multiple tabindex="-1" @change="onFileChange" />
             <span class="drop-icon"><AppIcon :path="mdiFileUploadOutline" :size="19" /></span>
             <span class="drop-text">
-              <template v-if="dragActive">松开鼠标，添加 .torrent 文件</template>
-              <template v-else>拖入 .torrent 文件，或 <span class="drop-link">选择文件</span></template>
+              <template v-if="dragActive">{{ $t('松开鼠标，添加 .torrent 文件') }}</template>
+              <template v-else>{{ $t('拖入 .torrent 文件，或') }} <span class="drop-link">{{ $t('选择文件') }}</span></template>
             </span>
           </div>
           <ul v-if="rejected.length" class="rejected-list" role="alert">
@@ -499,8 +500,8 @@ void truncateMiddle;
         <!-- 保存到 -->
         <div class="field">
           <div class="field-label-row">
-            <label for="newtask-dir" class="field-label">保存到</label>
-            <span class="field-hint">只能选择飞牛已授权的目录</span>
+            <label for="newtask-dir" class="field-label">{{ $t('保存到') }}</label>
+            <span class="field-hint">{{ $t('只能选择飞牛已授权的目录') }}</span>
           </div>
           <template v-if="dirsAvailable">
             <select id="newtask-dir" v-model="dir" class="select" :disabled="submitting">
@@ -510,16 +511,16 @@ void truncateMiddle;
               <button type="button" class="btn btn--ghost btn--sm" :disabled="dirPicking || submitting" @click="pickDir">
                 <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="14" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择新目录' }}
               </button>
-              <span class="field-hint">会打开 fnOS 原生目录弹窗并自动授权</span>
+              <span class="field-hint">{{ $t('会打开 fnOS 原生目录弹窗并自动授权') }}</span>
             </div>
           </template>
           <div v-else class="dirs-empty-inline">
-            <p><strong>还没有可用的授权目录。</strong> 点「从飞牛选择目录」打开系统弹窗授权新目录，也可以到 fnOS 应用设置添加后刷新。</p>
+            <p><strong>{{ $t('还没有可用的授权目录。') }}</strong> {{ $t('点「从飞牛选择目录」打开系统弹窗授权新目录，也可以到 fnOS 应用设置添加后刷新。') }}</p>
             <button type="button" class="btn btn--primary btn--sm" :disabled="dirPicking || settings.loading" @click="pickDir">
               <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="15" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择目录' }}
             </button>
             <button type="button" class="btn btn--sm" :disabled="settings.loading" @click="refreshDirs">
-              <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> 刷新授权目录
+              <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> {{ $t('刷新授权目录') }}
             </button>
           </div>
         </div>
@@ -528,35 +529,35 @@ void truncateMiddle;
         <div class="advanced">
           <button type="button" class="adv-toggle" :aria-expanded="showAdvanced" aria-controls="newtask-advanced" @click="showAdvanced = !showAdvanced">
             <AppIcon :path="showAdvanced ? mdiChevronUp : mdiChevronDown" :size="17" />
-            高级选项 <span class="adv-hint">限速、连接数、User-Agent（可选）</span>
+            {{ $t('高级选项') }} <span class="adv-hint">{{ $t('限速、连接数、User-Agent（可选）') }}</span>
           </button>
           <div v-show="showAdvanced" id="newtask-advanced" class="adv-grid">
             <div class="adv-field">
-              <label for="adv-limit" class="adv-label">单任务限速</label>
+              <label for="adv-limit" class="adv-label">{{ $t('单任务限速') }}</label>
               <div class="input-affix">
-                <input id="adv-limit" v-model="limitKbps" class="input" type="text" inputmode="numeric" placeholder="不限" :disabled="submitting" :aria-invalid="!!advErrors.limit" aria-describedby="adv-limit-help" @input="clearAdv('limit')" />
+                <input id="adv-limit" v-model="limitKbps" class="input" type="text" inputmode="numeric" :placeholder="$t('不限')" :disabled="submitting" :aria-invalid="!!advErrors.limit" aria-describedby="adv-limit-help" @input="clearAdv('limit')" />
                 <span class="affix">KiB/s</span>
               </div>
               <p v-if="advErrors.limit" class="field-error">{{ advErrors.limit }}</p>
-              <p v-else id="adv-limit-help" class="adv-help">留空或 0 = 不限速</p>
+              <p v-else id="adv-limit-help" class="adv-help">{{ $t('留空或 0 = 不限速') }}</p>
             </div>
             <div class="adv-field">
-              <label for="adv-split" class="adv-label">单任务连接数（split）</label>
+              <label for="adv-split" class="adv-label">{{ $t('单任务连接数（split）') }}</label>
               <input id="adv-split" v-model="split" class="input" type="text" inputmode="numeric" :placeholder="`默认（${settings.effective?.split ?? 5}）`" :disabled="submitting" :aria-invalid="!!advErrors.split" @input="clearAdv('split')" />
               <p v-if="advErrors.split" class="field-error">{{ advErrors.split }}</p>
-              <p v-else class="adv-help">1–16，aria2 split 是单任务总连接数（与每服务器连接数取较小值，不是相乘）</p>
+              <p v-else class="adv-help">{{ $t('1–16，aria2 split 是单任务总连接数（与每服务器连接数取较小值，不是相乘）') }}</p>
             </div>
             <div class="adv-field">
-              <label for="adv-conn" class="adv-label">每服务器连接数</label>
+              <label for="adv-conn" class="adv-label">{{ $t('每服务器连接数') }}</label>
               <input id="adv-conn" v-model="connPerServer" class="input" type="text" inputmode="numeric" :placeholder="`默认（${settings.effective?.max_connection_per_server ?? 5}）`" :disabled="submitting" :aria-invalid="!!advErrors.conn" @input="clearAdv('conn')" />
               <p v-if="advErrors.conn" class="field-error">{{ advErrors.conn }}</p>
-              <p v-else class="adv-help">1–16，对同一服务器的最大连接数；与单任务连接数取较小值</p>
+              <p v-else class="adv-help">{{ $t('1–16，对同一服务器的最大连接数；与单任务连接数取较小值') }}</p>
             </div>
             <div class="adv-field adv-field--wide">
               <label for="adv-ua" class="adv-label">User-Agent</label>
-              <input id="adv-ua" v-model="userAgent" class="input" type="text" placeholder="留空使用 aria2 默认值" :disabled="submitting" :aria-invalid="!!advErrors.ua" @input="clearAdv('ua')" />
+              <input id="adv-ua" v-model="userAgent" class="input" type="text" :placeholder="$t('留空使用 aria2 默认值')" :disabled="submitting" :aria-invalid="!!advErrors.ua" @input="clearAdv('ua')" />
               <p v-if="advErrors.ua" class="field-error">{{ advErrors.ua }}</p>
-              <p v-else class="adv-help">少数下载源会校验 User-Agent</p>
+              <p v-else class="adv-help">{{ $t('少数下载源会校验 User-Agent') }}</p>
             </div>
           </div>
         </div>
@@ -586,10 +587,10 @@ void truncateMiddle;
       <footer class="dialog-foot newtask-foot">
         <span class="foot-hint">
           <template v-if="submitting"><AppIcon :path="mdiLoading" :size="14" class="icon-spin" /> {{ submitNote || '正在逐个添加，请稍候…' }}</template>
-          <template v-else><kbd class="kbd">Ctrl</kbd> + <kbd class="kbd">Enter</kbd> 提交</template>
+          <template v-else><kbd class="kbd">Ctrl</kbd> + <kbd class="kbd">Enter</kbd> {{ $t('提交') }}</template>
         </span>
         <div class="foot-actions">
-          <button type="button" class="btn" :disabled="submitting" @click="requestClose">取消</button>
+          <button type="button" class="btn" :disabled="submitting" @click="requestClose">{{ $t('取消') }}</button>
           <button type="button" class="btn btn--primary" :disabled="submitDisabled" data-testid="submit-new-task" @click="submit">
             <AppIcon v-if="submitting" :path="mdiLoading" :size="16" class="icon-spin" />
             {{ submitLabel }}

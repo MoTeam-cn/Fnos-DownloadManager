@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { VDialog } from 'vuetify/components';
@@ -46,7 +47,7 @@ async function loadSystem(): Promise<void> {
   try {
     system.value = await getApi().getSystem();
   } catch (e) {
-    loadError.value = errorMessage(e, '无法读取系统信息，请稍后重试。');
+    loadError.value = errorMessage(e, tr('无法读取系统信息，请稍后重试。'));
   } finally {
     loading.value = false;
   }
@@ -62,7 +63,7 @@ async function checkUpdate(force = false): Promise<void> {
   } catch (e) {
     updateResult.value = {
       status: 'error', currentVersion: system.value?.version ?? '', currentSha: system.value?.build?.sha ?? '',
-      latest: null, checkedAt: new Date().toISOString(), message: errorMessage(e, '检查更新失败，请稍后重试。'),
+      latest: null, checkedAt: new Date().toISOString(), message: errorMessage(e, tr('检查更新失败，请稍后重试。')),
     };
   } finally {
     updateChecking.value = false;
@@ -81,11 +82,11 @@ const engineLabel = computed(() => {
 const engineOk = computed(() => !!system.value?.engine?.available);
 const engineStateLabel = computed(() => {
   const e = system.value?.engine;
-  if (!e) return '未知';
-  if (e.available) return '运行中';
-  if (e.status === 'restarting' || e.restarting) return '重启中';
-  if (e.status === 'not_configured') return '未配置';
-  return '不可用';
+  if (!e) return tr('未知');
+  if (e.available) return tr('运行中');
+  if (e.status === 'restarting' || e.restarting) return tr('重启中');
+  if (e.status === 'not_configured') return tr('未配置');
+  return tr('不可用');
 });
 
 // ── 诊断导出 ────────────────────────────────────────────────────────────────
@@ -139,12 +140,12 @@ function exportDiagnostics(): void {
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-  ui.pushToast('诊断信息已导出（不含凭据与密码）', { tone: 'success' });
+  ui.pushToast(tr('诊断信息已导出（不含凭据与密码）'), { tone: 'success' });
 }
 
 async function copyDiagnostics(): Promise<void> {
   const ok = await copyText(JSON.stringify(buildDiagnostics(), null, 2));
-  ui.pushToast(ok ? '已复制诊断信息（不含凭据与密码）' : '复制失败，请改用导出文件。', { tone: ok ? 'success' : 'error' });
+  ui.pushToast(ok ? tr('已复制诊断信息（不含凭据与密码）') : tr('复制失败，请改用导出文件。'), { tone: ok ? 'success' : 'error' });
 }
 
 function openDiagnosticsCenter(): void {
@@ -153,11 +154,11 @@ function openDiagnosticsCenter(): void {
 
 // ── 原型演示 ────────────────────────────────────────────────────────────────
 const SCENARIOS: { id: DemoScenario; label: string; hint: string }[] = [
-  { id: 'normal', label: '正常', hint: '引擎运行中，任务正常推进' },
-  { id: 'disconnected', label: '连接断开', hint: 'SSE 断开 → 自动重连（前两次故意失败），演示「正在重连…」' },
-  { id: 'engine_restarting', label: '引擎重启中', hint: '20 秒后自动恢复；期间暂停/新建/重试被禁用' },
-  { id: 'engine_failed', label: '引擎不可用', hint: '需要点「重试引擎」才恢复' },
-  { id: 'no_dirs', label: '无授权目录', hint: '列表提示先到 fnOS 授权目录；新建任务被禁用' },
+  { id: 'normal', label: tr('正常'), hint: tr('引擎运行中，任务正常推进') },
+  { id: 'disconnected', label: tr('连接断开'), hint: tr('SSE 断开 → 自动重连（前两次故意失败），演示「正在重连…」') },
+  { id: 'engine_restarting', label: tr('引擎重启中'), hint: tr('20 秒后自动恢复；期间暂停/新建/重试被禁用') },
+  { id: 'engine_failed', label: tr('引擎不可用'), hint: tr('需要点「重试引擎」才恢复') },
+  { id: 'no_dirs', label: tr('无授权目录'), hint: tr('列表提示先到 fnOS 授权目录；新建任务被禁用') },
 ];
 const scenario = ref<DemoScenario>(ui.demoScenario);
 const scenarioBusy = ref(false);
@@ -170,7 +171,7 @@ async function applyScenario(): Promise<void> {
     ui.pushToast(`已切换到「${SCENARIOS.find((s) => s.id === scenario.value)?.label ?? scenario.value}」场景`, { tone: 'success' });
     if (scenario.value === 'disconnected') void router.push('/downloads');
   } catch (e) {
-    ui.pushToast(errorMessage(e, '切换场景失败。'), { tone: 'error' });
+    ui.pushToast(errorMessage(e, tr('切换场景失败。')), { tone: 'error' });
   } finally {
     scenarioBusy.value = false;
   }
@@ -198,7 +199,7 @@ async function runPending(): Promise<void> {
     await a.run();
     pending.value = null;
   } catch (e) {
-    actionError.value = errorMessage(e, '操作失败，请稍后重试。');
+    actionError.value = errorMessage(e, tr('操作失败，请稍后重试。'));
   } finally {
     actionBusy.value = false;
   }
@@ -206,22 +207,22 @@ async function runPending(): Promise<void> {
 
 function askClearTasks(): void {
   ask({
-    title: '清空所有任务？',
-    body: '将删除 mock 中的全部任务与记录（只影响原型演示数据）。应用内的设置与 RPC 凭据不受影响。',
-    confirm: '清空演示任务', danger: true,
+    title: tr('清空所有任务？'),
+    body: tr('将删除 mock 中的全部任务与记录（只影响原型演示数据）。应用内的设置与 RPC 凭据不受影响。'),
+    confirm: tr('清空演示任务'), danger: true,
     run: async () => {
       await api.dev?.clearTasks();
       await tasks.hardReload();
-      ui.pushToast('已清空演示任务', { tone: 'success' });
+      ui.pushToast(tr('已清空演示任务'), { tone: 'success' });
     },
   });
 }
 
 function askRestoreSeed(): void {
   ask({
-    title: '恢复初始演示数据？',
-    body: '会重置任务、设置、RPC 凭据与活动日志到初始演示状态。你当前修改的设置与凭据会丢失。',
-    confirm: '恢复初始数据', danger: true,
+    title: tr('恢复初始演示数据？'),
+    body: tr('会重置任务、设置、RPC 凭据与活动日志到初始演示状态。你当前修改的设置与凭据会丢失。'),
+    confirm: tr('恢复初始数据'), danger: true,
     run: async () => {
       await api.dev?.restoreSeed();
       ui.setDemoScenario('normal');
@@ -229,16 +230,16 @@ function askRestoreSeed(): void {
       await tasks.hardReload();
       await settings.load(true);
       await tokens.load(true);
-      ui.pushToast('已恢复初始演示数据', { tone: 'success' });
+      ui.pushToast(tr('已恢复初始演示数据'), { tone: 'success' });
     },
   });
 }
 
 function askResetSetup(): void {
   ask({
-    title: '重置为首次安装？',
-    body: '将清空 mock 中的管理员、登录会话与初始化状态，并回到创建管理员密码的初始向导。所有演示任务、设置与凭据都会被重置。',
-    confirm: '重置并进入初始化', danger: true,
+    title: tr('重置为首次安装？'),
+    body: tr('将清空 mock 中的管理员、登录会话与初始化状态，并回到创建管理员密码的初始向导。所有演示任务、设置与凭据都会被重置。'),
+    confirm: tr('重置并进入初始化'), danger: true,
     run: async () => {
       await auth.resetPrototype();
       await router.push('/setup');
@@ -248,9 +249,9 @@ function askResetSetup(): void {
 
 function askLogout(): void {
   ask({
-    title: '退出登录？',
-    body: '将结束当前管理端会话并回到登录页。原型环境下，退出后任意 4 位以上密码可重新登录。',
-    confirm: '退出登录',
+    title: tr('退出登录？'),
+    body: tr('将结束当前管理端会话并回到登录页。原型环境下，退出后任意 4 位以上密码可重新登录。'),
+    confirm: tr('退出登录'),
     run: async () => {
       await auth.logout();
       await router.push('/login');
@@ -269,10 +270,10 @@ onMounted(() => {
     <div class="page-inner">
       <header class="page-head">
         <div>
-          <h1 class="page-title">关于</h1>
-          <p class="page-desc">MoDL 是一个为 fnOS 设计的自托管下载管理器：单端口 WebUI + 完整的 aria2 JSON-RPC，按凭据 scope 与目录白名单分权。</p>
+          <h1 class="page-title">{{ $t('关于') }}</h1>
+          <p class="page-desc">{{ $t('MoDL 是一个为 fnOS 设计的自托管下载管理器：单端口 WebUI + 完整的 aria2 JSON-RPC，按凭据 scope 与目录白名单分权。') }}</p>
         </div>
-        <button type="button" class="btn btn--sm" :disabled="loading" @click="loadSystem"><AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': loading }" /> 刷新</button>
+        <button type="button" class="btn btn--sm" :disabled="loading" @click="loadSystem"><AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': loading }" /> {{ $t('刷新') }}</button>
       </header>
 
       <!-- 品牌 / 版本 -->
@@ -281,8 +282,8 @@ onMounted(() => {
           <img src="/favicon.svg" width="40" height="40" alt="" />
         </div>
         <div class="hero-main">
-          <div class="hero-title-row"><h2 class="hero-name">MoDL</h2><span class="hero-version">v{{ version }}</span><span class="hero-tag">原型</span></div>
-          <p class="hero-sub">飞牛 fnOS 下载器 · Vue 3 + TypeScript + Vuetify 3 · S0.5 前端原型</p>
+          <div class="hero-title-row"><h2 class="hero-name">MoDL</h2><span class="hero-version">v{{ version }}</span><span class="hero-tag">{{ $t('原型') }}</span></div>
+          <p class="hero-sub">{{ $t('飞牛 fnOS 下载器 · Vue 3 + TypeScript + Vuetify 3 · S0.5 前端原型') }}</p>
           <div class="hero-chips">
             <span class="stat-chip"><span class="chip-dot" :class="{ 'is-ok': engineOk, 'is-bad': !engineOk && !!system }" /> 引擎：{{ engineLabel }} · {{ engineStateLabel }}</span>
             <span class="stat-chip">运行时长：{{ system ? formatUptime(system.uptime_seconds) : '—' }}</span>
@@ -291,14 +292,14 @@ onMounted(() => {
         </div>
       </section>
 
-      <div v-if="loadError" class="inline-alert" role="alert"><AppIcon :path="mdiAlertOutline" :size="16" /><span>{{ loadError }}</span><button type="button" class="link-btn" @click="loadSystem">重试</button></div>
+      <div v-if="loadError" class="inline-alert" role="alert"><AppIcon :path="mdiAlertOutline" :size="16" /><span>{{ loadError }}</span><button type="button" class="link-btn" @click="loadSystem">{{ $t('重试') }}</button></div>
 
       <!-- 检查更新 -->
       <section class="info-card panel update-card" aria-live="polite">
         <div class="update-head">
           <div>
-            <h2 class="card-title"><AppIcon :path="mdiDownloadOutline" :size="17" /> 检查更新</h2>
-            <p class="card-desc">通过 GitHub API 查看最新 Release；只做检查，不会自动下载或安装。</p>
+            <h2 class="card-title"><AppIcon :path="mdiDownloadOutline" :size="17" /> {{ $t('检查更新') }}</h2>
+            <p class="card-desc">{{ $t('通过 GitHub API 查看最新 Release；只做检查，不会自动下载或安装。') }}</p>
           </div>
           <button type="button" class="btn btn--sm" data-testid="check-update" :disabled="updateChecking" @click="checkUpdate(true)">
             <AppIcon :path="updateChecking ? mdiLoading : mdiRefresh" :size="15" :class="{ 'icon-spin': updateChecking }" /> {{ updateChecking ? '正在检查…' : '检查更新' }}
@@ -307,49 +308,49 @@ onMounted(() => {
         <template v-if="updateResult">
         <div class="update-body">
           <template v-if="updateResult.status === 'available'">
-            <span class="update-badge is-available">发现新版本</span>
-            <span class="update-text">最新版本 <strong>{{ updateResult.latest?.tag }}</strong>，当前 v{{ updateResult.currentVersion }}（构建 {{ buildShort }}）。</span>
-            <a v-if="updateResult.latest?.htmlUrl" class="ext-link update-link" :href="updateResult.latest.htmlUrl" target="_blank" rel="noopener noreferrer">查看 Release 与下载 ↗</a>
+            <span class="update-badge is-available">{{ $t('发现新版本') }}</span>
+            <span class="update-text">{{ $t('最新版本') }} <strong>{{ updateResult.latest?.tag }}</strong>，当前 v{{ updateResult.currentVersion }}（构建 {{ buildShort }}）。</span>
+            <a v-if="updateResult.latest?.htmlUrl" class="ext-link update-link" :href="updateResult.latest.htmlUrl" target="_blank" rel="noopener noreferrer">{{ $t('查看 Release 与下载 ↗') }}</a>
           </template>
           <template v-else-if="updateResult.status === 'latest'">
-            <span class="update-badge is-latest"><AppIcon :path="mdiCheck" :size="13" /> 已是最新</span>
-            <span class="update-text">当前 v{{ updateResult.currentVersion }}（构建 {{ buildShort }}）对应最新 Release <strong>{{ updateResult.latest?.tag }}</strong>。</span>
-            <a v-if="updateResult.latest?.htmlUrl" class="ext-link update-link" :href="updateResult.latest.htmlUrl" target="_blank" rel="noopener noreferrer">查看 Release ↗</a>
+            <span class="update-badge is-latest"><AppIcon :path="mdiCheck" :size="13" /> {{ $t('已是最新') }}</span>
+            <span class="update-text">当前 v{{ updateResult.currentVersion }}（构建 {{ buildShort }}）对应最新 Release <strong>{{ updateResult.latest?.tag }}</strong>{{ $t('。') }}</span>
+            <a v-if="updateResult.latest?.htmlUrl" class="ext-link update-link" :href="updateResult.latest.htmlUrl" target="_blank" rel="noopener noreferrer">{{ $t('查看 Release ↗') }}</a>
           </template>
           <template v-else-if="updateResult.status === 'ahead'">
-            <span class="update-badge is-ahead">开发版</span>
+            <span class="update-badge is-ahead">{{ $t('开发版') }}</span>
             <span class="update-text">{{ updateResult.message }}</span>
-            <a v-if="updateResult.latest?.htmlUrl" class="ext-link update-link" :href="updateResult.latest.htmlUrl" target="_blank" rel="noopener noreferrer">查看 Release ↗</a>
+            <a v-if="updateResult.latest?.htmlUrl" class="ext-link update-link" :href="updateResult.latest.htmlUrl" target="_blank" rel="noopener noreferrer">{{ $t('查看 Release ↗') }}</a>
           </template>
           <template v-else>
             <span class="update-badge is-error">{{ updateResult.status === 'no_release' ? '尚无 Release' : '检查失败' }}</span>
             <span class="update-text">{{ updateResult.message }}</span>
-            <button v-if="updateResult.status === 'error'" type="button" class="link-btn" @click="checkUpdate(true)">重试</button>
+            <button v-if="updateResult.status === 'error'" type="button" class="link-btn" @click="checkUpdate(true)">{{ $t('重试') }}</button>
           </template>
         </div>
         <div v-if="updateResult?.latest && updateDownloads?.fpk" class="update-downloads">
           <span class="update-download-label">{{ updateDownloads.arch === 'aarch64' ? 'ARM64' : 'x86_64' }} 安装包</span>
-          <a class="btn btn--sm btn--primary" :href="updateDownloads.fpk.downloadUrl" target="_blank" rel="noopener noreferrer"><AppIcon :path="mdiDownloadOutline" :size="15" /> 下载 FPK</a>
+          <a class="btn btn--sm btn--primary" :href="updateDownloads.fpk.downloadUrl" target="_blank" rel="noopener noreferrer"><AppIcon :path="mdiDownloadOutline" :size="15" /> {{ $t('下载 FPK') }}</a>
           <a v-if="updateDownloads.sha256" class="ext-link update-link" :href="updateDownloads.sha256.downloadUrl" target="_blank" rel="noopener noreferrer">SHA256</a>
           <a v-if="updateDownloads.checksums" class="ext-link update-link" :href="updateDownloads.checksums.downloadUrl" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a>
         </div>
         </template>
-        <p v-else-if="updateChecking" class="update-meta">正在通过 GitHub API 检查最新版本…</p>
-        <p v-else class="update-meta">尚未检查。</p>
+        <p v-else-if="updateChecking" class="update-meta">{{ $t('正在通过 GitHub API 检查最新版本…') }}</p>
+        <p v-else class="update-meta">{{ $t('尚未检查。') }}</p>
         <p class="update-meta">当前版本 v{{ version }} · 构建 {{ buildShort }}<template v-if="updateResult"> · 上次检查 {{ formatSmartDateTime(updateResult.checkedAt) }}</template></p>
       </section>
 
       <!-- 更新日志 -->
       <section v-if="changelogEntries.length" class="info-card panel changelog-card">
         <div class="changelog-head">
-          <h2 class="card-title"><AppIcon :path="mdiHistory" :size="17" /> 更新日志</h2>
+          <h2 class="card-title"><AppIcon :path="mdiHistory" :size="17" /> {{ $t('更新日志') }}</h2>
           <span class="changelog-hint">最近 {{ changelogEntries.length }} 个版本</span>
         </div>
         <div v-for="entry in changelogEntries" :key="entry.version" class="changelog-entry">
           <div class="changelog-version-line">
             <strong>v{{ entry.version }}</strong>
             <span v-if="entry.date" class="changelog-date">{{ entry.date }}</span>
-            <span v-if="entry.version === version" class="changelog-current">当前</span>
+            <span v-if="entry.version === version" class="changelog-current">{{ $t('当前') }}</span>
           </div>
           <div v-for="section in entry.sections" :key="entry.version + section.title" class="changelog-section">
             <div class="changelog-section-title">{{ section.title }}</div>
@@ -362,42 +363,42 @@ onMounted(() => {
 
       <!-- 系统信息 -->
       <section class="info-card panel">
-        <h2 class="card-title">系统信息</h2>
+        <h2 class="card-title">{{ $t('系统信息') }}</h2>
         <dl class="kv-grid">
-          <div class="kv"><dt>版本</dt><dd>v{{ version }}</dd></div>
-          <div class="kv"><dt>构建</dt><dd :title="buildSha || undefined">{{ buildShort }}<template v-if="system?.build?.profile"> · {{ system.build.profile }}</template></dd></div>
-          <div class="kv"><dt>构建时间</dt><dd :title="system?.build?.date || undefined">{{ buildDate }}</dd></div>
-          <div class="kv"><dt>引擎</dt><dd>{{ system?.engine ? `${system.engine.name} ${system.engine.version ?? ''}` : '—' }}<span v-if="system && !engineOk" class="kv-danger">（{{ engineStateLabel }}）</span></dd></div>
-          <div class="kv"><dt>累计运行</dt><dd>{{ system ? formatUptime(system.uptime_seconds) : '—' }}</dd></div>
-          <div class="kv"><dt>启动时间</dt><dd :title="system?.started_at || undefined">{{ system ? formatSmartDateTime(system.started_at) : '—' }}</dd></div>
-          <div class="kv"><dt>监听端口</dt><dd>{{ settings.effective?.listen_port ?? '—' }} <span class="kv-muted">· 单端口 WebUI / API / RPC</span></dd></div>
-          <div class="kv"><dt>任务统计</dt><dd>{{ tasks.counts.downloads }} 个活动 · {{ tasks.counts.completed }} 已完成 · {{ tasks.counts.failed }} 失败 · 共 {{ formatBytes(tasks.tasks.reduce((s, t) => s + (t.totalBytes || 0), 0)) }}</dd></div>
+          <div class="kv"><dt>{{ $t('版本') }}</dt><dd>v{{ version }}</dd></div>
+          <div class="kv"><dt>{{ $t('构建') }}</dt><dd :title="buildSha || undefined">{{ buildShort }}<template v-if="system?.build?.profile"> · {{ system.build.profile }}</template></dd></div>
+          <div class="kv"><dt>{{ $t('构建时间') }}</dt><dd :title="system?.build?.date || undefined">{{ buildDate }}</dd></div>
+          <div class="kv"><dt>{{ $t('引擎') }}</dt><dd>{{ system?.engine ? `${system.engine.name} ${system.engine.version ?? ''}` : '—' }}<span v-if="system && !engineOk" class="kv-danger">（{{ engineStateLabel }}）</span></dd></div>
+          <div class="kv"><dt>{{ $t('累计运行') }}</dt><dd>{{ system ? formatUptime(system.uptime_seconds) : '—' }}</dd></div>
+          <div class="kv"><dt>{{ $t('启动时间') }}</dt><dd :title="system?.started_at || undefined">{{ system ? formatSmartDateTime(system.started_at) : '—' }}</dd></div>
+          <div class="kv"><dt>{{ $t('监听端口') }}</dt><dd>{{ settings.effective?.listen_port ?? '—' }} <span class="kv-muted">{{ $t('· 单端口 WebUI / API / RPC') }}</span></dd></div>
+          <div class="kv"><dt>{{ $t('任务统计') }}</dt><dd>{{ tasks.counts.downloads }} 个活动 · {{ tasks.counts.completed }} 已完成 · {{ tasks.counts.failed }} 失败 · 共 {{ formatBytes(tasks.tasks.reduce((s, t) => s + (t.totalBytes || 0), 0)) }}</dd></div>
         </dl>
       </section>
 
       <!-- 许可证与链接 -->
       <section class="info-card panel">
-        <h2 class="card-title"><AppIcon :path="mdiShieldCheckOutline" :size="17" /> 开源许可</h2>
-        <p class="license-text">MoDL 以 <strong>GPL-2.0-only</strong>（GNU General Public License v2.0）许可证开源。你可以在许可证条款下使用、修改与分发本软件；本软件不提供任何担保。</p>
+        <h2 class="card-title"><AppIcon :path="mdiShieldCheckOutline" :size="17" /> {{ $t('开源许可') }}</h2>
+        <p class="license-text">{{ $t('MoDL 以') }} <strong>GPL-2.0-only</strong>{{ $t('（GNU General Public License v2.0）许可证开源。你可以在许可证条款下使用、修改与分发本软件；本软件不提供任何担保。') }}</p>
         <div class="link-row">
           <a class="ext-link" href="https://github.com/MoTeam-cn/Fnos-DownloadManager" target="_blank" rel="noopener noreferrer"><AppIcon :path="mdiGithub" :size="17" /> github.com/MoTeam-cn/Fnos-DownloadManager</a>
-          <a class="ext-link" href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noopener noreferrer">GPL-2.0 许可证全文 ↗</a>
+          <a class="ext-link" href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noopener noreferrer">{{ $t('GPL-2.0 许可证全文 ↗') }}</a>
         </div>
         <div class="license-third">
-          <p class="license-text"><strong>随附组件：Aria2 Next 3.1.5</strong> — MoDL 内置的下载引擎（sidecar），以 <strong>GPL-2.0</strong> 许可发布，版权归 Aria2 Next 作者所有。对应版本的源码：</p>
+          <p class="license-text"><strong>{{ $t('随附组件：Aria2 Next 3.1.5') }}</strong> {{ $t('— MoDL 内置的下载引擎（sidecar），以') }} <strong>GPL-2.0</strong> {{ $t('许可发布，版权归 Aria2 Next 作者所有。对应版本的源码：') }}</p>
           <div class="link-row">
-            <a class="ext-link" href="https://github.com/AnInsomniacy/aria2-next/tree/v3.1.5" target="_blank" rel="noopener noreferrer">AnInsomniacy/aria2-next · v3.1.5 源码 ↗</a>
+            <a class="ext-link" href="https://github.com/AnInsomniacy/aria2-next/tree/v3.1.5" target="_blank" rel="noopener noreferrer">{{ $t('AnInsomniacy/aria2-next · v3.1.5 源码 ↗') }}</a>
           </div>
         </div>
       </section>
 
       <!-- 诊断 -->
       <section class="info-card panel">
-        <h2 class="card-title"><AppIcon :path="mdiDownloadOutline" :size="17" /> 诊断信息</h2>
-        <p class="card-desc">导出版本、构建、引擎、运行状态、任务统计与设置摘要，便于反馈问题。不包含密码、refresh token 或任何 RPC 凭据明文。</p>
+        <h2 class="card-title"><AppIcon :path="mdiDownloadOutline" :size="17" /> {{ $t('诊断信息') }}</h2>
+        <p class="card-desc">{{ $t('导出版本、构建、引擎、运行状态、任务统计与设置摘要，便于反馈问题。不包含密码、refresh token 或任何 RPC 凭据明文。') }}</p>
         <div class="diag-actions">
-          <button type="button" class="btn btn--primary" data-testid="export-diagnostics" @click="openDiagnosticsCenter"><AppIcon :path="mdiStethoscope" :size="16" /> 打开诊断中心</button>
-          <button type="button" class="btn" @click="copyDiagnostics"><AppIcon :path="mdiContentCopy" :size="16" /> 复制诊断信息</button>
+          <button type="button" class="btn btn--primary" data-testid="export-diagnostics" @click="openDiagnosticsCenter"><AppIcon :path="mdiStethoscope" :size="16" /> {{ $t('打开诊断中心') }}</button>
+          <button type="button" class="btn" @click="copyDiagnostics"><AppIcon :path="mdiContentCopy" :size="16" /> {{ $t('复制诊断信息') }}</button>
           <span class="diag-meta">v{{ version }} · {{ buildShort }} · {{ isMock ? 'mock' : 'http' }}</span>
         </div>
       </section>
@@ -406,45 +407,45 @@ onMounted(() => {
       <section v-if="isMock" class="info-card panel demo-card">
         <div class="demo-head">
           <div>
-            <h2 class="card-title"><AppIcon :path="mdiTuneVariant" :size="17" /> 原型演示工具</h2>
-            <p class="card-desc">仅开发用的内置 mock 环境显示。用来检查连接断开、引擎重启、加载失败等各类状态。</p>
+            <h2 class="card-title"><AppIcon :path="mdiTuneVariant" :size="17" /> {{ $t('原型演示工具') }}</h2>
+            <p class="card-desc">{{ $t('仅开发用的内置 mock 环境显示。用来检查连接断开、引擎重启、加载失败等各类状态。') }}</p>
           </div>
-          <span class="demo-badge">仅 Mock</span>
+          <span class="demo-badge">{{ $t('仅 Mock') }}</span>
         </div>
 
         <div class="demo-block">
-          <div class="demo-label">演示场景</div>
+          <div class="demo-label">{{ $t('演示场景') }}</div>
           <div class="demo-row">
-            <select v-model="scenario" class="select demo-select" aria-label="演示场景">
+            <select v-model="scenario" class="select demo-select" :aria-label="$t('演示场景')">
               <option v-for="s in SCENARIOS" :key="s.id" :value="s.id">{{ s.label }} — {{ s.hint }}</option>
             </select>
             <button type="button" class="btn btn--primary btn--sm" :disabled="scenarioBusy || scenario === ui.demoScenario" @click="applyScenario">
-              <AppIcon :path="scenarioBusy ? mdiLoading : mdiCheck" :size="15" :class="{ 'icon-spin': scenarioBusy }" /> 应用场景
+              <AppIcon :path="scenarioBusy ? mdiLoading : mdiCheck" :size="15" :class="{ 'icon-spin': scenarioBusy }" /> {{ $t('应用场景') }}
             </button>
           </div>
-          <p class="demo-note">当前场景：<code>{{ ui.demoScenario }}</code>。切换「连接断开」后会跳到下载页，可看到顶部「正在重连…」横幅与自动重试；点「立即重连」可立刻恢复。切回「正常」也可恢复。</p>
+          <p class="demo-note">{{ $t('当前场景：') }}<code>{{ ui.demoScenario }}</code>{{ $t('。切换「连接断开」后会跳到下载页，可看到顶部「正在重连…」横幅与自动重试；点「立即重连」可立刻恢复。切回「正常」也可恢复。') }}</p>
         </div>
 
         <div class="demo-block">
-          <div class="demo-label">状态与错误</div>
+          <div class="demo-label">{{ $t('状态与错误') }}</div>
           <div class="demo-buttons">
-            <button type="button" class="btn btn--sm" @click="simulateLoadFailure"><AppIcon :path="mdiAlertOutline" :size="15" /> 模拟任务列表加载失败</button>
-            <button type="button" class="btn btn--sm" @click="askClearTasks"><AppIcon :path="mdiTrashCanOutline" :size="15" /> 清空所有任务</button>
-            <button type="button" class="btn btn--sm" @click="askRestoreSeed"><AppIcon :path="mdiRestart" :size="15" /> 恢复初始演示数据</button>
+            <button type="button" class="btn btn--sm" @click="simulateLoadFailure"><AppIcon :path="mdiAlertOutline" :size="15" /> {{ $t('模拟任务列表加载失败') }}</button>
+            <button type="button" class="btn btn--sm" @click="askClearTasks"><AppIcon :path="mdiTrashCanOutline" :size="15" /> {{ $t('清空所有任务') }}</button>
+            <button type="button" class="btn btn--sm" @click="askRestoreSeed"><AppIcon :path="mdiRestart" :size="15" /> {{ $t('恢复初始演示数据') }}</button>
           </div>
         </div>
 
         <div class="demo-block">
-          <div class="demo-label">安装与登录</div>
+          <div class="demo-label">{{ $t('安装与登录') }}</div>
           <div class="demo-buttons">
-            <button type="button" class="btn btn--sm" @click="askLogout"><AppIcon :path="mdiRefresh" :size="15" /> 退出登录 / 体验登录页</button>
-            <button type="button" class="btn btn--sm btn--danger-outline" @click="askResetSetup"><AppIcon :path="mdiRestart" :size="15" /> 重置为首次安装</button>
+            <button type="button" class="btn btn--sm" @click="askLogout"><AppIcon :path="mdiRefresh" :size="15" /> {{ $t('退出登录 / 体验登录页') }}</button>
+            <button type="button" class="btn btn--sm btn--danger-outline" @click="askResetSetup"><AppIcon :path="mdiRestart" :size="15" /> {{ $t('重置为首次安装') }}</button>
           </div>
-          <p class="demo-note">重置为首次安装会回到创建管理员密码的向导；之后用新密码登录，演示数据重新生成。</p>
+          <p class="demo-note">{{ $t('重置为首次安装会回到创建管理员密码的向导；之后用新密码登录，演示数据重新生成。') }}</p>
         </div>
       </section>
 
-      <p class="about-foot">MoDL · S0.5 前端原型 · 界面中的任务、速度与凭据均为 mock 数据</p>
+      <p class="about-foot">{{ $t('MoDL · S0.5 前端原型 · 界面中的任务、速度与凭据均为 mock 数据') }}</p>
     </div>
 
     <!-- 确认弹窗 -->
@@ -454,13 +455,13 @@ onMounted(() => {
           <span class="dialog-symbol" :class="{ 'is-danger': pending.danger }"><AppIcon :path="pending.danger ? mdiAlertOutline : mdiInformationOutline" :size="20" /></span>
           <div class="dialog-head-text">
             <h2 id="about-confirm-title" class="dialog-title">{{ pending.title }}</h2>
-            <p class="dialog-sub">原型演示数据</p>
+            <p class="dialog-sub">{{ $t('原型演示数据') }}</p>
           </div>
-          <button type="button" class="icon-btn dialog-close" aria-label="关闭" :disabled="actionBusy" @click="pendingOpen = false"><AppIcon :path="mdiRefresh" :size="0" /></button>
+          <button type="button" class="icon-btn dialog-close" :aria-label="$t('关闭')" :disabled="actionBusy" @click="pendingOpen = false"><AppIcon :path="mdiRefresh" :size="0" /></button>
         </header>
         <div class="dialog-body"><p class="confirm-body">{{ pending.body }}</p><p v-if="actionError" class="confirm-error" role="alert">{{ actionError }}</p></div>
         <footer class="dialog-foot">
-          <button type="button" class="btn" :disabled="actionBusy" @click="pendingOpen = false">取消</button>
+          <button type="button" class="btn" :disabled="actionBusy" @click="pendingOpen = false">{{ $t('取消') }}</button>
           <button type="button" class="btn" :class="pending.danger ? 'btn--danger' : 'btn--primary'" :disabled="actionBusy" @click="runPending">
             <AppIcon v-if="actionBusy" :path="mdiLoading" :size="16" class="icon-spin" /> {{ actionBusy ? '正在处理…' : pending.confirm }}
           </button>

@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 /** 所有数字格式化集中在这里（缓存无副作用，纯函数）。 */
 
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
@@ -32,13 +33,13 @@ export function rowPercent(completed: number, total: number): number {
 }
 
 export function formatEta(seconds: number | null | undefined): string {
-  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return '剩余 —';
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return tr('剩余 —');
   const s = Math.max(0, Math.round(seconds));
-  if (s < 60) return `剩余 ${s} 秒`;
-  if (s < 3600) return `剩余 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  if (s < 60) return tr('剩余 {s} 秒', { s });
+  if (s < 3600) return tr('剩余 {m}:{ss}', { m: Math.floor(s / 60), ss: String(s % 60).padStart(2, '0') });
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  return `剩余 ${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  return tr('剩余 {h}:{mm}:{ss}', { h, mm: String(m).padStart(2, '0'), ss: String(s % 60).padStart(2, '0') });
 }
 
 function pad(n: number): string { return String(n).padStart(2, '0'); }
@@ -65,34 +66,34 @@ export function formatSmartDateTime(iso: string | null | undefined, now = Date.n
   const startOfToday = new Date(now); startOfToday.setHours(0, 0, 0, 0);
   const dayDiff = Math.floor((startOfToday.getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86400000);
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  if (dayDiff === 0) return `今天 ${hm}`;
-  if (dayDiff === 1) return `昨天 ${hm}`;
-  if (d.getFullYear() === new Date(now).getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  if (dayDiff === 0) return tr('今天 {hm}', { hm });
+  if (dayDiff === 1) return tr('昨天 {hm}', { hm });
+  if (d.getFullYear() === new Date(now).getFullYear()) return tr('{month}月{day}日 {hm}', { month: d.getMonth() + 1, day: d.getDate(), hm });
+  return tr('{year}年{month}月{day}日', { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() });
 }
 
 /** 相对时间：刚刚 / N 分钟前 / N 小时前 / N 天前 / M月D日。 */
 export function formatRelative(iso: string | null | undefined, now = Date.now()): string {
-  if (!iso) return '从未使用';
+  if (!iso) return tr('从未使用');
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return '—';
   const diff = Math.max(0, now - t);
   const minute = 60000, hour = 3600000, day = 86400000;
-  if (diff < minute) return '刚刚';
-  if (diff < hour) return `${Math.floor(diff / minute)} 分钟前`;
-  if (diff < day) return `${Math.floor(diff / hour)} 小时前`;
-  if (diff < 7 * day) return `${Math.floor(diff / day)} 天前`;
+  if (diff < minute) return tr('刚刚');
+  if (diff < hour) return tr('{n} 分钟前', { n: Math.floor(diff / minute) });
+  if (diff < day) return tr('{n} 小时前', { n: Math.floor(diff / hour) });
+  if (diff < 7 * day) return tr('{n} 天前', { n: Math.floor(diff / day) });
   const d = new Date(t);
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
+  return tr('{month}月{day}日', { month: d.getMonth() + 1, day: d.getDate() });
 }
 
 export function formatUptime(seconds: number | null | undefined): string {
   if (seconds == null || !Number.isFinite(seconds)) return '—';
   const s = Math.max(0, Math.floor(seconds));
-  if (s < 60) return `${s} 秒`;
-  if (s < 3600) return `${Math.floor(s / 60)} 分钟`;
-  if (s < 86400) return `${Math.floor(s / 3600)} 小时 ${Math.floor((s % 3600) / 60)} 分`;
-  return `${Math.floor(s / 86400)} 天 ${Math.floor((s % 86400) / 3600)} 小时`;
+  if (s < 60) return tr('{s} 秒', { s });
+  if (s < 3600) return tr('{s} 分钟', { s: Math.floor(s / 60) });
+  if (s < 86400) return tr('{h} 小时 {m} 分', { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
+  return tr('{d} 天 {h} 小时', { d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600) });
 }
 
 export function formatClock(ts: number): string {

@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 import { computed, ref } from 'vue';
 import { getFnosHostKind, type FnosHostKind } from '@/services/fnosHost';
 
@@ -22,4 +23,4 @@ export function useFnosHost() {
   };
 }
 
-export const FNOS_HOST_ONLY_MESSAGE = '打开文件需要在 fnOS 桌面端或手机 App 内使用；当前为独立浏览器页面。';
+export const FNOS_HOST_ONLY_MESSAGE = tr('打开文件需要在 fnOS 桌面端或手机 App 内使用；当前为独立浏览器页面。');

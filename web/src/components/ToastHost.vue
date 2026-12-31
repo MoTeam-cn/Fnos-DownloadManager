@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed } from 'vue';
 import { VSnackbar } from 'vuetify/components';
 import { mdiAlertCircleOutline, mdiAlertOutline, mdiCheckCircleOutline, mdiClose, mdiInformationOutline } from '@mdi/js';
@@ -33,7 +34,7 @@ function runAction(): void {
       <AppIcon :path="ICONS[toast.tone]" :size="18" />
       <span class="toast-msg">{{ toast.message }}</span>
       <button v-if="toast.actionLabel" type="button" class="toast-action" @click="runAction">{{ toast.actionLabel }}</button>
-      <button type="button" class="toast-close" aria-label="关闭提示" @click="ui.dismissToast()">
+      <button type="button" class="toast-close" :aria-label="$t('关闭提示')" @click="ui.dismissToast()">
         <AppIcon :path="mdiClose" :size="15" />
       </button>
     </div>

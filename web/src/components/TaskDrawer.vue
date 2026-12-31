@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -90,13 +91,13 @@ function fileExistsInContext(file: { path: string }): boolean | null {
 }
 
 function fileActionTitle(kind: 'file' | 'manager' | 'details'): string {
-  if (!hostChecked.value) return '正在检测 fnOS 宿主环境…';
+  if (!hostChecked.value) return tr('正在检测 fnOS 宿主环境…');
   if (!hostSupported.value) return FNOS_HOST_ONLY_MESSAGE;
-  if (fileContextLoading.value) return '正在检查任务文件…';
+  if (fileContextLoading.value) return tr('正在检查任务文件…');
   const ctx = fileContext.value;
-  if (!ctx) return fileContextError.value || '文件状态未知';
+  if (!ctx) return fileContextError.value || tr('文件状态未知');
   if (kind === 'manager' && !ctx.fileManagerPath) return fileContextLabel(ctx);
-  if (kind === 'file' && !ctx.openFilePath) return '仅单文件任务且文件存在时可用';
+  if (kind === 'file' && !ctx.openFilePath) return tr('仅单文件任务且文件存在时可用');
   if (kind === 'details' && !ctx.detailPaths.length) return fileContextLabel(ctx);
   return '';
 }
@@ -108,16 +109,16 @@ function recheckFileContext(): void {
 const statusInfo = computed<{ label: string; tone: string }>(() => {
   const t = task.value;
   if (!t) return { label: '', tone: 'muted' };
-  if (isMeta.value) return { label: '获取元数据中', tone: 'active' };
-  if (isConfirm.value) return { label: '待确认文件', tone: 'confirm' };
+  if (isMeta.value) return { label: tr('获取元数据中'), tone: 'active' };
+  if (isConfirm.value) return { label: tr('待确认文件'), tone: 'confirm' };
   switch (t.status) {
-    case 'active': return { label: '下载中', tone: 'active' };
-    case 'waiting': return { label: '等待中', tone: 'waiting' };
-    case 'paused': return { label: '已暂停', tone: 'paused' };
-    case 'complete': return { label: '已完成', tone: 'complete' };
-    case 'error': return { label: '下载失败', tone: 'error' };
-    case 'removing': return { label: '正在移除', tone: 'muted' };
-    default: return { label: '未知状态', tone: 'muted' };
+    case 'active': return { label: tr('下载中'), tone: 'active' };
+    case 'waiting': return { label: tr('等待中'), tone: 'waiting' };
+    case 'paused': return { label: tr('已暂停'), tone: 'paused' };
+    case 'complete': return { label: tr('已完成'), tone: 'complete' };
+    case 'error': return { label: tr('下载失败'), tone: 'error' };
+    case 'removing': return { label: tr('正在移除'), tone: 'muted' };
+    default: return { label: tr('未知状态'), tone: 'muted' };
   }
 });
 
@@ -126,7 +127,7 @@ const canToggle = computed(() => {
   const s = task.value?.status;
   return s === 'active' || s === 'waiting' || s === 'paused';
 });
-const toggleLabel = computed(() => (task.value?.status === 'paused' ? '继续' : '暂停'));
+const toggleLabel = computed(() => (task.value?.status === 'paused' ? tr('继续') : tr('暂停')));
 
 const showProgress = computed(() => !!task.value && !isMeta.value && !isConfirm.value && (task.value.status === 'active' || task.value.status === 'paused' || task.value.status === 'complete'));
 
@@ -136,44 +137,44 @@ const heroStats = computed<{ label: string; value: string }[]>(() => {
   if (isMeta.value) return [];
   if (isConfirm.value) {
     return [
-      { label: '文件数', value: `${t.filesCount} 个` },
-      { label: '总大小', value: formatBytes(t.totalBytes) },
-      { label: '来源类型', value: kindLabel(t.kind) },
+      { label: tr('文件数'), value: `${t.filesCount} 个` },
+      { label: tr('总大小'), value: formatBytes(t.totalBytes) },
+      { label: tr('来源类型'), value: kindLabel(t.kind) },
     ];
   }
   if (t.status === 'active') {
     return [
-      { label: '下载速度', value: formatSpeed(t.downloadSpeed) },
-      { label: '剩余时间', value: formatEta(t.etaSeconds).replace(/^剩余\s*/, '') },
-      { label: '连接数', value: `${t.connections}` },
+      { label: tr('下载速度'), value: formatSpeed(t.downloadSpeed) },
+      { label: tr('剩余时间'), value: formatEta(t.etaSeconds).replace(/^剩余\s*/, '') },
+      { label: tr('连接数'), value: `${t.connections}` },
     ];
   }
   if (t.status === 'paused') {
     return [
-      { label: '已下载', value: formatBytes(t.completedBytes) },
-      { label: '剩余大小', value: formatBytes(Math.max(0, t.totalBytes - t.completedBytes)) },
-      { label: '总大小', value: formatBytes(t.totalBytes) },
+      { label: tr('已下载'), value: formatBytes(t.completedBytes) },
+      { label: tr('剩余大小'), value: formatBytes(Math.max(0, t.totalBytes - t.completedBytes)) },
+      { label: tr('总大小'), value: formatBytes(t.totalBytes) },
     ];
   }
   if (t.status === 'complete') {
     return [
-      { label: '文件大小', value: formatBytes(t.totalBytes) },
-      { label: '完成时间', value: formatSmartDateTime(t.completedAt) },
-      { label: '文件数', value: `${t.filesCount} 个` },
+      { label: tr('文件大小'), value: formatBytes(t.totalBytes) },
+      { label: tr('完成时间'), value: formatSmartDateTime(t.completedAt) },
+      { label: tr('文件数'), value: `${t.filesCount} 个` },
     ];
   }
   if (t.status === 'waiting') {
     return [
-      { label: '队列位置', value: `第 ${t.queuePosition ?? '—'} 位` },
-      { label: '并发上限', value: settings.effective ? `${settings.effective.max_concurrent} 个` : '—' },
-      { label: '总大小', value: formatBytes(t.totalBytes) },
+      { label: tr('队列位置'), value: `第 ${t.queuePosition ?? '—'} 位` },
+      { label: tr('并发上限'), value: settings.effective ? `${settings.effective.max_concurrent} 个` : '—' },
+      { label: tr('总大小'), value: formatBytes(t.totalBytes) },
     ];
   }
   if (t.status === 'error') {
     return [
-      { label: '已下载', value: formatBytes(t.completedBytes) },
-      { label: '文件大小', value: formatBytes(t.totalBytes) },
-      { label: '来源类型', value: kindLabel(t.kind) },
+      { label: tr('已下载'), value: formatBytes(t.completedBytes) },
+      { label: tr('文件大小'), value: formatBytes(t.totalBytes) },
+      { label: tr('来源类型'), value: kindLabel(t.kind) },
     ];
   }
   return [];
@@ -187,10 +188,10 @@ const savePath = computed(() => {
 });
 const uris = computed(() => (task.value?.uris ?? []).filter((u) => !!u));
 const files = computed(() => task.value?.files ?? []);
-const removeLabel = computed(() => (isConfirm.value ? '取消并移除任务' : task.value?.status === 'complete' ? '移除记录' : '移除任务'));
+const removeLabel = computed(() => (isConfirm.value ? tr('取消并移除任务') : task.value?.status === 'complete' ? tr('移除记录') : tr('移除任务')));
 const removeHint = computed(() => {
-  if (isConfirm.value) return '不开始下载，并把这个待确认的磁链任务从列表移除';
-  return task.value?.status === 'complete' ? '清除列表中的记录，保留已下载的文件' : '停止任务并从列表移除，保留已下载的文件';
+  if (isConfirm.value) return tr('不开始下载，并把这个待确认的磁链任务从列表移除');
+  return task.value?.status === 'complete' ? tr('清除列表中的记录，保留已下载的文件') : tr('停止任务并从列表移除，保留已下载的文件');
 });
 
 function filePercent(file: { length: number; completedLength: number }): number {
@@ -201,7 +202,7 @@ function filePercent(file: { length: number; completedLength: number }): number 
 async function copyValue(text: string | undefined, okMessage: string): Promise<void> {
   if (!text) return;
   const ok = await copyText(text);
-  ui.pushToast(ok ? okMessage : '复制失败，请手动选择文本复制。', { tone: ok ? 'success' : 'error', duration: 2400 });
+  ui.pushToast(ok ? okMessage : tr('复制失败，请手动选择文本复制。'), { tone: ok ? 'success' : 'error', duration: 2400 });
 }
 
 // 记录关闭后应把焦点还给哪一行
@@ -318,9 +319,9 @@ void categoryForTask;
           <span v-if="task" class="status-badge" :class="`tone-${statusInfo.tone}`">
             <span class="status-dot" aria-hidden="true" />{{ statusInfo.label }}
           </span>
-          <span v-else class="sheet-topbar-label">任务详情</span>
+          <span v-else class="sheet-topbar-label">{{ $t('任务详情') }}</span>
           <span class="sheet-topbar-spacer" />
-          <button ref="closeBtnRef" type="button" class="icon-btn sheet-close" aria-label="关闭任务详情" title="关闭（Esc）" @click="closeDrawer">
+          <button ref="closeBtnRef" type="button" class="icon-btn sheet-close" :aria-label="$t('关闭任务详情')" :title="$t('关闭（Esc）')" @click="closeDrawer">
             <AppIcon :path="mdiClose" :size="20" />
           </button>
         </div>
@@ -330,15 +331,15 @@ void categoryForTask;
           <div v-if="!task" class="sheet-missing">
             <template v-if="loading">
               <AppIcon :path="mdiLoading" :size="24" class="icon-spin" />
-              <h2 id="task-sheet-title">正在读取任务…</h2>
+              <h2 id="task-sheet-title">{{ $t('正在读取任务…') }}</h2>
             </template>
             <template v-else>
               <span class="missing-icon"><AppIcon :path="mdiAlertOutline" :size="24" /></span>
               <h2 id="task-sheet-title">{{ failedLoad ? '暂时无法读取任务' : '任务不存在或已被移除' }}</h2>
               <p>{{ failedLoad ? (tasks.loadError || '与 NAS 的连接可能已断开，请稍后重试。') : '它可能已经被删除，或者这个链接已经过期。' }}</p>
               <div class="missing-actions">
-                <button v-if="failedLoad" type="button" class="btn btn--primary" @click="tasks.refresh()">重试</button>
-                <button type="button" class="btn" @click="closeDrawer">关闭</button>
+                <button v-if="failedLoad" type="button" class="btn btn--primary" @click="tasks.refresh()">{{ $t('重试') }}</button>
+                <button type="button" class="btn" @click="closeDrawer">{{ $t('关闭') }}</button>
               </div>
             </template>
           </div>
@@ -358,44 +359,44 @@ void categoryForTask;
             </header>
 
             <!-- 主进度区 -->
-            <section v-if="task.status === 'error'" class="hero hero-error" aria-label="失败原因">
+            <section v-if="task.status === 'error'" class="hero hero-error" :aria-label="$t('失败原因')">
               <div class="error-head">
                 <span class="error-badge"><AppIcon :path="mdiAlertOutline" :size="18" /></span>
                 <div>
-                  <div class="error-title">下载失败</div>
+                  <div class="error-title">{{ $t('下载失败') }}</div>
                   <p class="error-detail">{{ errorText }}</p>
                 </div>
               </div>
-              <p class="hero-note">修复下载源或磁盘空间后可以重试；重试会把任务重新加入队列，不会删除已下载的部分。</p>
+              <p class="hero-note">{{ $t('修复下载源或磁盘空间后可以重试；重试会把任务重新加入队列，不会删除已下载的部分。') }}</p>
             </section>
 
-            <section v-else-if="isMeta" class="hero hero-meta" aria-label="正在获取元数据">
-              <div class="meta-line"><AppIcon :path="mdiLoading" :size="20" class="icon-spin" /> <span>正在获取元数据…</span></div>
-              <p class="hero-note">磁力链接需要先从 DHT / Tracker 取回种子元数据，之后才会显示真实文件名、大小与进度。</p>
+            <section v-else-if="isMeta" class="hero hero-meta" :aria-label="$t('正在获取元数据')">
+              <div class="meta-line"><AppIcon :path="mdiLoading" :size="20" class="icon-spin" /> <span>{{ $t('正在获取元数据…') }}</span></div>
+              <p class="hero-note">{{ $t('磁力链接需要先从 DHT / Tracker 取回种子元数据，之后才会显示真实文件名、大小与进度。') }}</p>
             </section>
 
-            <section v-else-if="isConfirm" class="hero hero-confirm" aria-label="等待确认文件">
-              <div class="meta-line"><AppIcon :path="mdiFileCheckOutline" :size="20" /> <span>文件列表已就绪，确认后开始下载</span></div>
-              <p class="hero-note">磁链元数据已解析完成，共 {{ task.filesCount }} 个文件、{{ formatBytes(task.totalBytes) }}。请选择要下载的文件；<strong>确认前不会下载任何内容</strong>。</p>
+            <section v-else-if="isConfirm" class="hero hero-confirm" :aria-label="$t('等待确认文件')">
+              <div class="meta-line"><AppIcon :path="mdiFileCheckOutline" :size="20" /> <span>{{ $t('文件列表已就绪，确认后开始下载') }}</span></div>
+              <p class="hero-note">磁链元数据已解析完成，共 {{ task.filesCount }} 个文件、{{ formatBytes(task.totalBytes) }}。请选择要下载的文件；<strong>{{ $t('确认前不会下载任何内容') }}</strong>{{ $t('。') }}</p>
               <div class="confirm-actions">
                 <button type="button" class="btn btn--primary sheet-primary" :disabled="blocked || pending" @click="actions.openMagnetConfirm(task)">
-                  <AppIcon :path="mdiFileCheckOutline" :size="16" /> 选择文件并确认
+                  <AppIcon :path="mdiFileCheckOutline" :size="16" /> {{ $t('选择文件并确认') }}
                 </button>
                 <button type="button" class="btn" :disabled="blocked || pending" @click="actions.askDelete('remove', [task.gid], 'drawer')">
-                  取消并移除
+                  {{ $t('取消并移除') }}
                 </button>
               </div>
             </section>
 
-            <section v-else-if="task.status === 'waiting'" class="hero" aria-label="排队信息">
+            <section v-else-if="task.status === 'waiting'" class="hero" :aria-label="$t('排队信息')">
               <div class="hero-line">
-                <span class="hero-state">排队中</span>
+                <span class="hero-state">{{ $t('排队中') }}</span>
                 <span class="hero-size">{{ formatBytes(task.totalBytes) }}</span>
               </div>
               <p class="hero-note">当前排在第 {{ task.queuePosition ?? '—' }} 位。有任务完成、暂停，或并发上限调整后会自动开始。</p>
             </section>
 
-            <section v-else-if="showProgress" class="hero" aria-label="下载进度">
+            <section v-else-if="showProgress" class="hero" :aria-label="$t('下载进度')">
               <div class="hero-line">
                 <span class="hero-pct">{{ task.status === 'complete' ? '100' : percent }}<span class="hero-unit">%</span></span>
                 <span class="hero-size">{{ formatBytes(task.completedBytes) }} / {{ formatBytes(task.totalBytes) }}</span>
@@ -419,7 +420,7 @@ void categoryForTask;
             <div class="sheet-actions">
               <button
                 v-if="canToggle" type="button" class="btn btn--primary sheet-primary"
-                :disabled="blocked || pending" :title="blocked ? '下载引擎暂不可用，无法操作' : undefined"
+                :disabled="blocked || pending" :title="blocked ? tr('下载引擎暂不可用，无法操作') : undefined"
                 @click="actions.togglePause(task)"
               >
                 <AppIcon :path="pending ? mdiLoading : task.status === 'paused' ? mdiPlay : mdiPause" :size="17" :class="{ 'icon-spin': pending }" />
@@ -434,24 +435,24 @@ void categoryForTask;
               </button>
               <button
                 type="button" class="btn" :disabled="!uris.length" @click="actions.copySource(task)"
-                :title="uris.length ? '复制源链接' : '这个任务没有可复制的源链接'"
+                :title="uris.length ? tr('复制源链接') : tr('这个任务没有可复制的源链接')"
               >
-                <AppIcon :path="mdiLinkVariant" :size="16" /> 复制源链接
+                <AppIcon :path="mdiLinkVariant" :size="16" /> {{ $t('复制源链接') }}
               </button>
               <button type="button" class="btn" @click="actions.copyPath(task)">
-                <AppIcon :path="mdiFolderOutline" :size="16" /> 复制保存路径
+                <AppIcon :path="mdiFolderOutline" :size="16" /> {{ $t('复制保存路径') }}
               </button>
             </div>
 
             <!-- 本地文件（已完成任务） -->
             <section v-if="task.status === 'complete'" class="sheet-section" aria-labelledby="sheet-local-files-title">
-              <h3 id="sheet-local-files-title" class="section-title">本地文件</h3>
+              <h3 id="sheet-local-files-title" class="section-title">{{ $t('本地文件') }}</h3>
               <div class="file-context" :class="'tone-' + fileState.tone">
                 <div class="file-context-head">
                   <AppIcon :path="fileState.icon" :size="16" :class="{ 'icon-spin': fileState.tone === 'loading' }" />
                   <span class="file-context-label">{{ fileState.label }}</span>
                   <button
-                    type="button" class="icon-btn file-context-recheck" aria-label="重新检查本地文件" title="重新检查本地文件"
+                    type="button" class="icon-btn file-context-recheck" :aria-label="$t('重新检查本地文件')" :title="$t('重新检查本地文件')"
                     :disabled="fileContextLoading" @click="recheckFileContext"
                   >
                     <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': fileContextLoading }" />
@@ -465,21 +466,21 @@ void categoryForTask;
                     :disabled="!hostSupported || fileContextLoading" :title="fileActionTitle('file')"
                     @click="actions.openTaskFile(task)"
                   >
-                    <AppIcon :path="mdiFileDocumentOutline" :size="15" /> 打开文件
+                    <AppIcon :path="mdiFileDocumentOutline" :size="15" /> {{ $t('打开文件') }}
                   </button>
                   <button
                     type="button" class="btn btn--sm file-action-btn"
                     :disabled="!hostSupported || fileContextLoading || !fileContext?.fileManagerPath" :title="fileActionTitle('manager')"
                     @click="actions.openTaskFileManager(task)"
                   >
-                    <AppIcon :path="mdiFolderOpenOutline" :size="15" /> 在文件管理器中打开
+                    <AppIcon :path="mdiFolderOpenOutline" :size="15" /> {{ $t('在文件管理器中打开') }}
                   </button>
                   <button
                     v-if="fileContext?.detailPaths.length" type="button" class="btn btn--sm file-action-btn"
                     :disabled="!hostSupported || fileContextLoading" :title="fileActionTitle('details')"
                     @click="actions.showTaskFileDetails(task)"
                   >
-                    <AppIcon :path="mdiInformationOutline" :size="15" /> 文件详情
+                    <AppIcon :path="mdiInformationOutline" :size="15" /> {{ $t('文件详情') }}
                   </button>
                 </div>
                 <p v-if="hostChecked && !hostSupported" class="file-context-host">{{ FNOS_HOST_ONLY_MESSAGE }}</p>
@@ -488,56 +489,56 @@ void categoryForTask;
 
             <!-- 信息 -->
             <section class="sheet-section" aria-labelledby="sheet-info-title">
-              <h3 id="sheet-info-title" class="section-title">任务信息</h3>
+              <h3 id="sheet-info-title" class="section-title">{{ $t('任务信息') }}</h3>
               <dl class="info-list">
                 <div class="info-row">
-                  <dt>保存目录</dt>
+                  <dt>{{ $t('保存目录') }}</dt>
                   <dd class="mono-wrap">{{ task.dir }}</dd>
-                  <button type="button" class="icon-btn info-copy" aria-label="复制保存目录" title="复制保存目录" @click="copyValue(task.dir, '已复制路径')">
+                  <button type="button" class="icon-btn info-copy" :aria-label="$t('复制保存目录')" :title="$t('复制保存目录')" @click="copyValue(task.dir, tr('已复制路径'))">
                     <AppIcon :path="mdiContentCopy" :size="15" />
                   </button>
                 </div>
                 <div class="info-row">
-                  <dt>保存路径</dt>
+                  <dt>{{ $t('保存路径') }}</dt>
                   <dd class="mono-wrap">{{ savePath }}</dd>
-                  <button type="button" class="icon-btn info-copy" aria-label="复制保存路径" title="复制保存路径" @click="copyValue(savePath, '已复制路径')">
+                  <button type="button" class="icon-btn info-copy" :aria-label="$t('复制保存路径')" :title="$t('复制保存路径')" @click="copyValue(savePath, tr('已复制路径'))">
                     <AppIcon :path="mdiContentCopy" :size="15" />
                   </button>
                 </div>
                 <div class="info-row">
-                  <dt>大小</dt>
+                  <dt>{{ $t('大小') }}</dt>
                   <dd>{{ task.totalBytes > 0 ? formatBytes(task.totalBytes) : '—' }}</dd>
                   <span />
                 </div>
                 <div class="info-row">
-                  <dt>已下载</dt>
+                  <dt>{{ $t('已下载') }}</dt>
                   <dd>{{ formatBytes(task.completedBytes) }}<span class="info-sub"> · {{ task.status === 'complete' ? 100 : percent }}%</span></dd>
                   <span />
                 </div>
                 <div class="info-row">
-                  <dt>连接数</dt>
+                  <dt>{{ $t('连接数') }}</dt>
                   <dd>{{ task.connections > 0 ? `${task.connections} 个连接` : '—' }}</dd>
                   <span />
                 </div>
                 <div class="info-row">
                   <dt>GID</dt>
                   <dd><code class="gid-code">{{ task.gid }}</code></dd>
-                  <button type="button" class="icon-btn info-copy" aria-label="复制 GID" title="复制 GID" @click="actions.copyGid(task)">
+                  <button type="button" class="icon-btn info-copy" :aria-label="$t('复制 GID')" :title="$t('复制 GID')" @click="actions.copyGid(task)">
                     <AppIcon :path="mdiContentCopy" :size="15" />
                   </button>
                 </div>
                 <div class="info-row">
-                  <dt>加入时间</dt>
+                  <dt>{{ $t('加入时间') }}</dt>
                   <dd :title="formatFullDateTime(task.addedAt)">{{ formatFullDateTime(task.addedAt) }}</dd>
                   <span />
                 </div>
                 <div v-if="task.completedAt" class="info-row">
-                  <dt>完成时间</dt>
+                  <dt>{{ $t('完成时间') }}</dt>
                   <dd :title="formatFullDateTime(task.completedAt)">{{ formatFullDateTime(task.completedAt) }}</dd>
                   <span />
                 </div>
                 <div class="info-row">
-                  <dt>来源</dt>
+                  <dt>{{ $t('来源') }}</dt>
                   <dd>{{ kindLabel(task.kind) }}</dd>
                   <span />
                 </div>
@@ -546,10 +547,10 @@ void categoryForTask;
 
             <!-- 源链接 -->
             <section v-if="uris.length" class="sheet-section" aria-labelledby="sheet-uri-title">
-              <h3 id="sheet-uri-title" class="section-title">源链接</h3>
+              <h3 id="sheet-uri-title" class="section-title">{{ $t('源链接') }}</h3>
               <div v-for="(uri, idx) in uris.slice(0, 3)" :key="idx" class="uri-row">
                 <code class="uri-text">{{ uri }}</code>
-                <button type="button" class="icon-btn info-copy" aria-label="复制源链接" title="复制源链接" @click="copyValue(uri, '已复制源链接')">
+                <button type="button" class="icon-btn info-copy" :aria-label="$t('复制源链接')" :title="$t('复制源链接')" @click="copyValue(uri, tr('已复制源链接'))">
                   <AppIcon :path="mdiContentCopy" :size="15" />
                 </button>
               </div>
@@ -558,7 +559,7 @@ void categoryForTask;
 
             <!-- 文件列表 -->
             <section v-if="files.length" class="sheet-section" aria-labelledby="sheet-files-title">
-              <h3 id="sheet-files-title" class="section-title">文件 <span class="section-count">{{ files.length }}</span></h3>
+              <h3 id="sheet-files-title" class="section-title">{{ $t('文件') }} <span class="section-count">{{ files.length }}</span></h3>
               <div class="files-list">
                 <div v-for="file in files" :key="file.index" class="file-row" :class="{ 'is-skipped': file.selected === false }" :title="file.path">
                   <AppIcon :path="iconForCategory(fileCategory(file.name))" :size="16" class="file-row-icon" />
@@ -566,9 +567,9 @@ void categoryForTask;
                   <AppIcon
                     v-if="fileExistsInContext(file) !== null" :path="fileExistsInContext(file) ? mdiCheckCircleOutline : mdiAlertCircleOutline"
                     :size="13" class="file-row-state" :class="fileExistsInContext(file) ? 'is-ok' : 'is-missing'"
-                    :title="fileExistsInContext(file) ? '文件存在' : '文件不存在'"
+                    :title="fileExistsInContext(file) ? tr('文件存在') : tr('文件不存在')"
                   />
-                  <span v-if="file.selected === false" class="file-row-skip">未选择</span>
+                  <span v-if="file.selected === false" class="file-row-skip">{{ $t('未选择') }}</span>
                   <span v-else-if="filePercent(file) < 100" class="file-row-pct">{{ filePercent(file) }}%</span>
                   <span class="file-row-size">{{ formatBytes(file.length) }}</span>
                 </div>
@@ -577,7 +578,7 @@ void categoryForTask;
 
             <!-- 危险操作 -->
             <section class="sheet-section sheet-danger" aria-labelledby="sheet-danger-title">
-              <h3 id="sheet-danger-title" class="section-title">移除与删除</h3>
+              <h3 id="sheet-danger-title" class="section-title">{{ $t('移除与删除') }}</h3>
               <button type="button" class="danger-row" :disabled="blocked" @click="actions.askDelete('remove', [task.gid], 'drawer')">
                 <span class="danger-row-text">
                   <span class="danger-row-title">{{ removeLabel }}</span>
@@ -587,8 +588,8 @@ void categoryForTask;
               </button>
               <button type="button" class="danger-row is-danger" :disabled="blocked" @click="actions.askDelete('delete', [task.gid], 'drawer')">
                 <span class="danger-row-text">
-                  <span class="danger-row-title">删除任务和文件…</span>
-                  <span class="danger-row-hint">永久删除任务和磁盘上的文件，无法恢复</span>
+                  <span class="danger-row-title">{{ $t('删除任务和文件…') }}</span>
+                  <span class="danger-row-hint">{{ $t('永久删除任务和磁盘上的文件，无法恢复') }}</span>
                 </span>
                 <AppIcon :path="mdiTrashCanOutline" :size="18" />
               </button>

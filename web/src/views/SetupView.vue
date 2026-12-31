@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { mdiAlertCircleOutline, mdiEyeOffOutline, mdiEyeOutline, mdiLoading } from '@mdi/js';
@@ -32,7 +33,7 @@ const strength = computed(() => {
   if (/[^a-zA-Z0-9]/.test(p) || (/[a-z]/.test(p) && /[A-Z]/.test(p))) score += 1;
   return Math.max(1, Math.min(4, score));
 });
-const strengthLabel = computed(() => ['', '较弱', '一般', '良好', '强'][strength.value] ?? '');
+const strengthLabel = computed(() => ['', tr('较弱'), tr('一般'), tr('良好'), tr('强')][strength.value] ?? '');
 const strengthClass = computed(() => ['', 'on-weak', 'on-fair', 'on-good', 'on-strong'][strength.value] ?? '');
 const longEnough = computed(() => password.value.length >= 8);
 
@@ -41,10 +42,10 @@ function clearError(): void { error.value = ''; errors.password = ''; errors.con
 async function submit(): Promise<void> {
   if (busy.value) return;
   clearError();
-  if (!password.value) errors.password = '请设置管理员密码。';
-  else if (password.value.length < 8) errors.password = '密码至少需要 8 个字符。';
-  if (!confirm.value) errors.confirm = '请再次输入密码。';
-  else if (confirm.value !== password.value) errors.confirm = '两次输入的密码不一致，请重新检查。';
+  if (!password.value) errors.password = tr('请设置管理员密码。');
+  else if (password.value.length < 8) errors.password = tr('密码至少需要 8 个字符。');
+  if (!confirm.value) errors.confirm = tr('请再次输入密码。');
+  else if (confirm.value !== password.value) errors.confirm = tr('两次输入的密码不一致，请重新检查。');
   if (errors.password) { pwRef.value?.focus(); return; }
   if (errors.confirm) { confirmRef.value?.focus(); return; }
 
@@ -52,10 +53,10 @@ async function submit(): Promise<void> {
   if (ok) {
     password.value = '';
     confirm.value = '';
-    ui.pushToast('管理员已创建，已登录', { tone: 'success' });
+    ui.pushToast(tr('管理员已创建，已登录'), { tone: 'success' });
     await router.replace('/downloads');
   } else {
-    error.value = auth.error ?? '初始化失败，请稍后重试。';
+    error.value = auth.error ?? tr('初始化失败，请稍后重试。');
   }
 }
 

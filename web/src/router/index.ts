@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 import { createRouter, createWebHistory } from 'vue-router';
 import type { RouteRecordRaw } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
@@ -12,14 +13,14 @@ declare module 'vue-router' {
 
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/downloads' },
-  { path: '/downloads', name: 'downloads', component: () => import('@/views/TasksView.vue'), meta: { title: '下载', view: 'downloads' } },
-  { path: '/completed', name: 'completed', component: () => import('@/views/TasksView.vue'), meta: { title: '已完成', view: 'completed' } },
-  { path: '/failed', name: 'failed', component: () => import('@/views/TasksView.vue'), meta: { title: '失败', view: 'failed' } },
-  { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue'), meta: { title: '设置' } },
-  { path: '/rpc', name: 'rpc', component: () => import('@/views/RpcView.vue'), meta: { title: 'RPC 凭据' } },
-  { path: '/about', name: 'about', component: () => import('@/views/AboutView.vue'), meta: { title: '关于' } },
-  { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { title: '登录', public: true } },
-  { path: '/setup', name: 'setup', component: () => import('@/views/SetupView.vue'), meta: { title: '初始化管理员', public: true } },
+  { path: '/downloads', name: 'downloads', component: () => import('@/views/TasksView.vue'), meta: { title: tr('下载'), view: 'downloads' } },
+  { path: '/completed', name: 'completed', component: () => import('@/views/TasksView.vue'), meta: { title: tr('已完成'), view: 'completed' } },
+  { path: '/failed', name: 'failed', component: () => import('@/views/TasksView.vue'), meta: { title: tr('失败'), view: 'failed' } },
+  { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue'), meta: { title: tr('设置') } },
+  { path: '/rpc', name: 'rpc', component: () => import('@/views/RpcView.vue'), meta: { title: tr('RPC 凭据') } },
+  { path: '/about', name: 'about', component: () => import('@/views/AboutView.vue'), meta: { title: tr('关于') } },
+  { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { title: tr('登录'), public: true } },
+  { path: '/setup', name: 'setup', component: () => import('@/views/SetupView.vue'), meta: { title: tr('初始化管理员'), public: true } },
   { path: '/:pathMatch(.*)*', redirect: '/downloads' },
 ];
 

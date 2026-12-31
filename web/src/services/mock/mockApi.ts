@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 import { ApiError } from '@/services/contract';
 import type { ModlApi } from '@/services/contract';
 import type {
@@ -131,9 +132,9 @@ function deriveNameFromUrl(url: string): string {
     const segments = u.pathname.split('/').filter(Boolean);
     const last = segments.length ? decodeURIComponent(segments[segments.length - 1]) : '';
     if (last) return last;
-    return u.hostname || '未命名任务';
+    return u.hostname || tr('未命名任务');
   } catch {
-    return '未命名任务';
+    return tr('未命名任务');
   }
 }
 
@@ -394,7 +395,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
 
     async setup(password: string): Promise<void> {
       await sleep(420);
-      if (!auth.needsSetup) throw new ApiError(409, 'setup_already_completed', '管理员已初始化，请直接登录。');
+      if (!auth.needsSetup) throw new ApiError(409, 'setup_already_completed', tr('管理员已初始化，请直接登录。'));
       const invalid = validatePassword(password, 8);
       if (invalid) throw new ApiError(422, 'validation_error', invalid, { password: invalid });
       auth = { needsSetup: false, password, refreshTokens: [], seedAvailable: false };
@@ -403,17 +404,17 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
 
     async login(password: string): Promise<AuthTokens> {
       await sleep(380);
-      if (auth.needsSetup) throw new ApiError(409, 'setup_required', '请先完成管理员初始化。');
+      if (auth.needsSetup) throw new ApiError(409, 'setup_required', tr('请先完成管理员初始化。'));
       const now = Date.now();
       while (loginFailures.length && now - loginFailures[0] > 60_000) loginFailures.shift();
       if (loginFailures.length >= 5) {
-        throw new ApiError(429, 'rate_limited', '尝试次数过多，请 1 分钟后再试。');
+        throw new ApiError(429, 'rate_limited', tr('尝试次数过多，请 1 分钟后再试。'));
       }
       const expected = auth.password;
       const ok = expected ? password === expected : password.length >= 4;
       if (!ok) {
         loginFailures.push(now);
-        throw new ApiError(401, 'invalid_credentials', '密码不正确，请重新输入。');
+        throw new ApiError(401, 'invalid_credentials', tr('密码不正确，请重新输入。'));
       }
       loginFailures.length = 0;
       return issueTokens();
@@ -425,7 +426,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
         return issueTokens();
       }
       if (!auth.refreshTokens.includes(refreshToken)) {
-        throw new ApiError(401, 'invalid_token', '登录状态已失效，请重新登录。');
+        throw new ApiError(401, 'invalid_token', tr('登录状态已失效，请重新登录。'));
       }
       auth.refreshTokens = auth.refreshTokens.filter((t) => t !== refreshToken);
       return issueTokens();
@@ -507,7 +508,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
         generated_at: new Date().toISOString(),
         app: 'MoDL',
         mode: 'mock',
-        note: 'Mock 诊断包：真实后端会返回脱敏后的 ZIP 压缩包（含日志末尾与已脱敏设置）。',
+        note: tr('Mock 诊断包：真实后端会返回脱敏后的 ZIP 压缩包（含日志末尾与已脱敏设置）。'),
         version: system.version,
         build: system.build,
         engine: system.engine,
@@ -532,7 +533,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
       await sleep(failNextSnapshot ? 500 : 320);
       if (failNextSnapshot) {
         failNextSnapshot = false;
-        throw new ApiError(503, 'snapshot_unavailable', '无法读取任务列表：下载引擎没有响应，请稍后重试。');
+        throw new ApiError(503, 'snapshot_unavailable', tr('无法读取任务列表：下载引擎没有响应，请稍后重试。'));
       }
       return makeSnapshot();
     },
@@ -540,14 +541,14 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
     async getTask(gid: string): Promise<Task> {
       await sleep(80);
       const t = findTask(gid);
-      if (!t) throw new ApiError(404, 'task_not_found', '任务不存在或已被移除。');
+      if (!t) throw new ApiError(404, 'task_not_found', tr('任务不存在或已被移除。'));
       return clone(t);
     },
 
     async getTaskFileContext(gid: string): Promise<TaskFileContext> {
       await sleep(90);
       const task = findTask(gid);
-      if (!task) throw new ApiError(404, 'task_not_found', '任务不存在或已被移除。');
+      if (!task) throw new ApiError(404, 'task_not_found', tr('任务不存在或已被移除。'));
       const checkedAt = new Date().toISOString();
       const unavailable = (reason: TaskFileContextReason): TaskFileContext => ({
         gid, status: 'unavailable', reason, taskStatus: task.status, dir: task.dir, dirExists: false,
@@ -596,11 +597,11 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
         for (const raw of input.urls) {
           const url = raw.trim();
           if (!isSupportedUrl(url)) {
-            outcomes.push({ input: raw, ok: false, error: { code: 'unsupported_url', message: '不支持的链接：请使用 http(s)://、ftp:// 或 magnet: 链接。' } });
+            outcomes.push({ input: raw, ok: false, error: { code: 'unsupported_url', message: tr('不支持的链接：请使用 http(s)://、ftp:// 或 magnet: 链接。') } });
             continue;
           }
           if (/fail|404/i.test(url)) {
-            outcomes.push({ input: raw, ok: false, error: { code: 'add_failed', message: '连接下载源超时，请检查链接后重试。' } });
+            outcomes.push({ input: raw, ok: false, error: { code: 'add_failed', message: tr('连接下载源超时，请检查链接后重试。') } });
             continue;
           }
           const gid = makeGid(`add:${url}:${now}:${Math.random()}`);
@@ -626,20 +627,20 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
 
     async addTorrent(input: { file: File; dir?: string; options?: AddTaskOptions }): Promise<AddTorrentOutcome> {
       await sleep(520);
-      const fileName = input.file?.name ?? '未命名.torrent';
+      const fileName = input.file?.name ?? tr('未命名.torrent');
       if (!/\.torrent$/i.test(fileName)) {
-        return { file_name: fileName, ok: false, error: { code: 'invalid_torrent', message: '只能上传 .torrent 文件。' } };
+        return { file_name: fileName, ok: false, error: { code: 'invalid_torrent', message: tr('只能上传 .torrent 文件。') } };
       }
       if (input.file.size > 2 * MB) {
-        return { file_name: fileName, ok: false, error: { code: 'torrent_too_large', message: '种子文件超过 2 MB 上限。' } };
+        return { file_name: fileName, ok: false, error: { code: 'torrent_too_large', message: tr('种子文件超过 2 MB 上限。') } };
       }
       if (/fail/i.test(fileName) || input.file.size === 0) {
-        return { file_name: fileName, ok: false, error: { code: 'invalid_torrent', message: '种子文件解析失败：不是有效的 bencoded 数据。' } };
+        return { file_name: fileName, ok: false, error: { code: 'invalid_torrent', message: tr('种子文件解析失败：不是有效的 bencoded 数据。') } };
       }
       return withDelta(() => {
         const now = Date.now();
         const dir = input.dir || db.settings.default_dir;
-        const baseName = fileName.replace(/\.torrent$/i, '').replace(/[_]+/g, ' ').trim() || '未命名种子任务';
+        const baseName = fileName.replace(/\.torrent$/i, '').replace(/[_]+/g, ' ').trim() || tr('未命名种子任务');
         const gid = makeGid(`torrent:${fileName}:${now}:${Math.random()}`);
         const total = deterministicSize(`torrent:${fileName}`);
         const count = 2 + (hashString(fileName) % 3);
@@ -666,18 +667,18 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
       await sleep(260);
       withDelta(() => {
         const task = findTask(gid);
-        if (!task) throw new ApiError(404, 'task_not_found', '任务不存在或已被移除。');
-        if (!task.awaitingConfirmation) throw new ApiError(409, 'task_not_awaiting_confirmation', '该任务不需要确认文件（可能已经确认过）。');
+        if (!task) throw new ApiError(404, 'task_not_found', tr('任务不存在或已被移除。'));
+        if (!task.awaitingConfirmation) throw new ApiError(409, 'task_not_awaiting_confirmation', tr('该任务不需要确认文件（可能已经确认过）。'));
         const available = task.files.map((f) => f.index);
-        if (!available.length) throw new ApiError(409, 'task_state_conflict', '磁链元数据尚未解析完成，请稍后再确认文件。');
+        if (!available.length) throw new ApiError(409, 'task_state_conflict', tr('磁链元数据尚未解析完成，请稍后再确认文件。'));
         let selected = available;
         if (fileIndexes !== undefined) {
           if (!fileIndexes.length) {
-            throw new ApiError(422, 'validation_error', '请求校验失败', { fileIndexes: '至少选择一个要下载的文件。' });
+            throw new ApiError(422, 'validation_error', tr('请求校验失败'), { fileIndexes: tr('至少选择一个要下载的文件。') });
           }
           const wanted = new Set(fileIndexes);
           if ([...wanted].some((index) => !available.includes(index))) {
-            throw new ApiError(422, 'validation_error', '请求校验失败', { fileIndexes: '所选文件不存在，请刷新任务后重试。' });
+            throw new ApiError(422, 'validation_error', tr('请求校验失败'), { fileIndexes: tr('所选文件不存在，请刷新任务后重试。') });
           }
           selected = available.filter((index) => wanted.has(index));
         }
@@ -707,9 +708,9 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
           if (action === 'delete') {
             if (findTask(gid)) {
               db.tasks = db.tasks.filter((t) => t.gid !== gid);
-              outcomes.push({ gid, ok: true, message: '已删除任务和文件' });
+              outcomes.push({ gid, ok: true, message: tr('已删除任务和文件') });
             } else {
-              outcomes.push({ gid, ok: false, message: '任务不存在或已被移除' });
+              outcomes.push({ gid, ok: false, message: tr('任务不存在或已被移除') });
             }
           } else {
             outcomes.push(bulkOne(action, gid));
@@ -747,27 +748,27 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
         const next: AppSettings = { ...db.settings, ...patch, allowed_origins: [...(patch.allowed_origins ?? db.settings.allowed_origins)] };
         const fields: Record<string, string> = {};
         if ('max_concurrent' in patch && (!Number.isInteger(next.max_concurrent) || next.max_concurrent < 1 || next.max_concurrent > 5)) {
-          fields.max_concurrent = '并发下载数需为 1–5 的整数。';
+          fields.max_concurrent = tr('并发下载数需为 1–5 的整数。');
         }
         if ('global_download_limit' in patch && (!Number.isFinite(next.global_download_limit) || next.global_download_limit < 0)) {
-          fields.global_download_limit = '全局限速不能为负数。';
+          fields.global_download_limit = tr('全局限速不能为负数。');
         }
-        if ('split' in patch && (!Number.isInteger(next.split) || next.split < 1 || next.split > 16)) fields.split = '单任务连接数需为 1–16 的整数。';
+        if ('split' in patch && (!Number.isInteger(next.split) || next.split < 1 || next.split > 16)) fields.split = tr('单任务连接数需为 1–16 的整数。');
         if ('max_connection_per_server' in patch && (!Number.isInteger(next.max_connection_per_server) || next.max_connection_per_server < 1 || next.max_connection_per_server > 16)) {
-          fields.max_connection_per_server = '每服务器连接数需为 1–16 的整数。';
+          fields.max_connection_per_server = tr('每服务器连接数需为 1–16 的整数。');
         }
         if ('listen_port' in patch) {
           if (!Number.isInteger(next.listen_port) || next.listen_port < 1024 || next.listen_port > 65535) {
-            fields.listen_port = '监听端口需在 1024–65535 之间。';
+            fields.listen_port = tr('监听端口需在 1024–65535 之间。');
           } else if (next.listen_port === 16801 && next.listen_port !== db.effective.listen_port) {
-            throw new ApiError(409, 'port_in_use', '端口 16801 已被占用，请换一个端口。', { listen_port: '端口 16801 已被占用，请换一个端口。' });
+            throw new ApiError(409, 'port_in_use', tr('端口 16801 已被占用，请换一个端口。'), { listen_port: tr('端口 16801 已被占用，请换一个端口。') });
           }
         }
         if ('file_allocation' in patch && next.file_allocation !== 'falloc' && next.file_allocation !== 'none') {
-          fields.file_allocation = '文件预分配方式仅支持 falloc（预占空间）或 none（边下边占）。';
+          fields.file_allocation = tr('文件预分配方式仅支持 falloc（预占空间）或 none（边下边占）。');
         }
         if ('default_dir' in patch && next.default_dir !== '' && !authorizedDirs.includes(next.default_dir)) {
-          fields.default_dir = '只能选择 fnOS 已授权的目录。';
+          fields.default_dir = tr('只能选择 fnOS 已授权的目录。');
         }
         if ('allowed_origins' in patch) {
           for (const origin of next.allowed_origins) {
@@ -780,7 +781,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
           }
         }
         if (Object.keys(fields).length) {
-          throw new ApiError(422, 'validation_error', Object.values(fields)[0] ?? '设置校验失败。', fields);
+          throw new ApiError(422, 'validation_error', Object.values(fields)[0] ?? tr('设置校验失败。'), fields);
         }
         db.settings = next;
         const nextEffective: AppSettings = { ...db.effective };
@@ -806,20 +807,20 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
       await sleep(460);
       const fields: Record<string, string> = {};
       const name = input.name.trim();
-      if (!name) fields.name = '请输入凭据名称。';
-      else if (name.length > 40) fields.name = '名称不能超过 40 个字符。';
+      if (!name) fields.name = tr('请输入凭据名称。');
+      else if (name.length > 40) fields.name = tr('名称不能超过 40 个字符。');
       const validScopes: RpcScope[] = ['read', 'add', 'control', 'manage'];
       const scopes = validScopes.filter((s) => input.scopes.includes(s));
-      if (!scopes.length) fields.scopes = '至少选择一个权限范围。';
+      if (!scopes.length) fields.scopes = tr('至少选择一个权限范围。');
       const dirs = input.allowed_dirs.filter((d) => authorizedDirs.includes(d));
-      if (!dirs.length) fields.allowed_dirs = '至少选择一个允许的目录。';
+      if (!dirs.length) fields.allowed_dirs = tr('至少选择一个允许的目录。');
       let expiresAt: string | null = null;
       if (input.expires_at) {
         const ts = new Date(input.expires_at).getTime();
-        if (Number.isNaN(ts) || ts <= Date.now()) fields.expires_at = '有效期必须晚于当前时间。';
+        if (Number.isNaN(ts) || ts <= Date.now()) fields.expires_at = tr('有效期必须晚于当前时间。');
         else expiresAt = new Date(ts).toISOString();
       }
-      if (Object.keys(fields).length) throw new ApiError(422, 'validation_error', Object.values(fields)[0] ?? '凭据校验失败。', fields);
+      if (Object.keys(fields).length) throw new ApiError(422, 'validation_error', Object.values(fields)[0] ?? tr('凭据校验失败。'), fields);
       return withDelta(() => {
         const now = Date.now();
         const secret = generateSecret();
@@ -837,8 +838,8 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
     async rotateToken(id: string): Promise<TokenSecretResult> {
       await sleep(480);
       const token = db.tokens.find((t) => t.id === id);
-      if (!token) throw new ApiError(404, 'token_not_found', '凭据不存在或已被删除。');
-      if (token.disabled) throw new ApiError(409, 'token_disabled', '该凭据已禁用，请先启用后再轮换。');
+      if (!token) throw new ApiError(404, 'token_not_found', tr('凭据不存在或已被删除。'));
+      if (token.disabled) throw new ApiError(409, 'token_disabled', tr('该凭据已禁用，请先启用后再轮换。'));
       return withDelta(() => {
         const now = Date.now();
         const secret = generateSecret();
@@ -856,7 +857,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
     async setTokenDisabled(id: string, disabled: boolean): Promise<ApiToken> {
       await sleep(280);
       const token = db.tokens.find((t) => t.id === id);
-      if (!token) throw new ApiError(404, 'token_not_found', '凭据不存在或已被删除。');
+      if (!token) throw new ApiError(404, 'token_not_found', tr('凭据不存在或已被删除。'));
       return withDelta(() => {
         token.disabled = disabled;
         addActivity({ kind: 'token', outcome: 'ok', method: disabled ? 'token.disable' : 'token.enable', token_name: token.name, ip: '192.168.1.37', note: `${disabled ? '禁用' : '启用'}凭据「${token.name}」` });
@@ -867,7 +868,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
     async deleteToken(id: string): Promise<void> {
       await sleep(380);
       const idx = db.tokens.findIndex((t) => t.id === id);
-      if (idx < 0) throw new ApiError(404, 'token_not_found', '凭据不存在或已被删除。');
+      if (idx < 0) throw new ApiError(404, 'token_not_found', tr('凭据不存在或已被删除。'));
       withDelta(() => {
         const [removed] = db.tokens.splice(idx, 1);
         if (removed) addActivity({ kind: 'token', outcome: 'ok', method: 'token.delete', token_name: removed.name, ip: '192.168.1.37', note: `删除凭据「${removed.name}」` });
@@ -904,7 +905,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
         } else if (next === 'engine_failed') {
           if (prev === 'disconnected') emit({ type: 'connection', state: 'connected' });
           authorizedDirs = [...AUTHORIZED_DIRS];
-          engine = { ...healthyEngine(), available: false, restarting: false, restartCount: 3, status: 'error', lastError: '下载引擎子进程意外退出（退出码 1）' };
+          engine = { ...healthyEngine(), available: false, restarting: false, restartCount: 3, status: 'error', lastError: tr('下载引擎子进程意外退出（退出码 1）') };
           emit({ type: 'delta', engine: clone(engine) });
         } else if (next === 'no_dirs') {
           if (prev === 'disconnected') emit({ type: 'connection', state: 'connected' });
@@ -966,42 +967,42 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
 
   function bulkOne(action: Exclude<BulkAction, 'delete'>, gid: string): BulkOutcome {
     const task = findTask(gid);
-    if (!task) return { gid, ok: false, message: '任务不存在或已被移除' };
+    if (!task) return { gid, ok: false, message: tr('任务不存在或已被移除') };
     if (action === 'remove') {
       db.tasks = db.tasks.filter((t) => t.gid !== gid);
-      return { gid, ok: true, message: '已移除，文件保留' };
+      return { gid, ok: true, message: tr('已移除，文件保留') };
     }
     if (action === 'pause') {
       if (task.status === 'active' || task.status === 'waiting') {
         task.status = 'paused'; task.downloadSpeed = 0; task.etaSeconds = null; task.connections = 0; task.queuePosition = null;
-        return { gid, ok: true, message: '已暂停' };
+        return { gid, ok: true, message: tr('已暂停') };
       }
-      if (task.status === 'paused') return { gid, ok: true, message: '已暂停' };
-      return { gid, ok: false, message: '任务已结束，无法暂停' };
+      if (task.status === 'paused') return { gid, ok: true, message: tr('已暂停') };
+      return { gid, ok: false, message: tr('任务已结束，无法暂停') };
     }
     if (action === 'unpause') {
-      if (task.awaitingConfirmation) return { gid, ok: false, message: '磁链文件尚待确认，请先选择要下载的文件并确认。' };
+      if (task.awaitingConfirmation) return { gid, ok: false, message: tr('磁链文件尚待确认，请先选择要下载的文件并确认。') };
       if (task.status === 'paused') {
         task.status = 'waiting'; task.queuePosition = nextQueuePosition();
-        return { gid, ok: true, message: '已继续' };
+        return { gid, ok: true, message: tr('已继续') };
       }
-      if (task.status === 'active') return { gid, ok: false, message: '任务正在下载中，无需继续' };
-      if (task.status === 'waiting') return { gid, ok: false, message: '任务尚未暂停' };
-      return { gid, ok: false, message: '任务已结束，无法继续' };
+      if (task.status === 'active') return { gid, ok: false, message: tr('任务正在下载中，无需继续') };
+      if (task.status === 'waiting') return { gid, ok: false, message: tr('任务尚未暂停') };
+      return { gid, ok: false, message: tr('任务已结束，无法继续') };
     }
     // retry
     if (task.status === 'error') {
       task.status = 'waiting'; task.completedBytes = 0; task.downloadSpeed = 0; task.errorCode = null; task.error = null;
       task.etaSeconds = null; task.queuePosition = nextQueuePosition(); task.connections = 0;
-      return { gid, ok: true, message: '已重新加入队列' };
+      return { gid, ok: true, message: tr('已重新加入队列') };
     }
-    return { gid, ok: false, message: '只有失败的任务可以重试' };
+    return { gid, ok: false, message: tr('只有失败的任务可以重试') };
   }
 
   function applySingle(action: 'pause' | 'unpause' | 'retry' | 'remove' | 'delete', gid: string): void {
     withDelta(() => {
       const task = findTask(gid);
-      if (!task) throw new ApiError(404, 'task_not_found', '任务不存在或已被移除。');
+      if (!task) throw new ApiError(404, 'task_not_found', tr('任务不存在或已被移除。'));
       if (action === 'delete') {
         db.tasks = db.tasks.filter((t) => t.gid !== gid);
         reconcileQueue();
@@ -1010,7 +1011,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
       const out = bulkOne(action, gid);
       reconcileQueue();
       if (!out.ok) {
-        throw new ApiError(409, out.message?.includes('无法') || out.message?.includes('尚未') || out.message?.includes('正在') ? 'task_state_conflict' : 'task_action_failed', out.message ?? '操作失败');
+        throw new ApiError(409, out.message?.includes(tr('无法')) || out.message?.includes(tr('尚未')) || out.message?.includes(tr('正在')) ? 'task_state_conflict' : 'task_action_failed', out.message ?? tr('操作失败'));
       }
     });
   }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { mdiAlertCircleOutline, mdiEyeOffOutline, mdiEyeOutline, mdiLoading } from '@mdi/js';
@@ -32,17 +33,17 @@ async function submit(): Promise<void> {
   if (busy.value) return;
   error.value = '';
   if (!password.value) {
-    error.value = '请输入管理员密码。';
+    error.value = tr('请输入管理员密码。');
     inputRef.value?.focus();
     return;
   }
   const ok = await auth.login(password.value, remember.value);
   if (ok) {
     password.value = '';
-    ui.pushToast('登录成功', { tone: 'success', duration: 1800 });
+    ui.pushToast(tr('登录成功'), { tone: 'success', duration: 1800 });
     await router.replace(redirectTarget());
   } else {
-    error.value = auth.error ?? '密码不正确，请重试。';
+    error.value = auth.error ?? tr('密码不正确，请重试。');
     password.value = '';
     inputRef.value?.focus();
   }

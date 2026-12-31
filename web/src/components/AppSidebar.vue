@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import {
@@ -24,29 +25,29 @@ const collapsed = computed(() => !props.mobile && ui.sidebarCollapsed);
 const showCounts = computed(() => tasks.status === 'ready' || tasks.status === 'error');
 
 const items = computed(() => [
-  { name: 'downloads', to: '/downloads', label: '下载', icon: mdiTrayArrowDown, count: tasks.counts.downloads, tone: '' },
-  { name: 'completed', to: '/completed', label: '已完成', icon: mdiCheckCircleOutline, count: tasks.counts.completed, tone: '' },
-  { name: 'failed', to: '/failed', label: '失败', icon: mdiAlertCircleOutline, count: tasks.counts.failed, tone: 'danger' },
+  { name: 'downloads', to: '/downloads', label: tr('下载'), icon: mdiTrayArrowDown, count: tasks.counts.downloads, tone: '' },
+  { name: 'completed', to: '/completed', label: tr('已完成'), icon: mdiCheckCircleOutline, count: tasks.counts.completed, tone: '' },
+  { name: 'failed', to: '/failed', label: tr('失败'), icon: mdiAlertCircleOutline, count: tasks.counts.failed, tone: 'danger' },
 ]);
 
 const secondary = [
-  { name: 'settings', to: '/settings', label: '设置', icon: mdiCogOutline },
-  { name: 'rpc', to: '/rpc', label: 'RPC 凭据', icon: mdiKeyOutline },
-  { name: 'about', to: '/about', label: '关于', icon: mdiInformationOutline },
+  { name: 'settings', to: '/settings', label: tr('设置'), icon: mdiCogOutline },
+  { name: 'rpc', to: '/rpc', label: tr('RPC 凭据'), icon: mdiKeyOutline },
+  { name: 'about', to: '/about', label: tr('关于'), icon: mdiInformationOutline },
 ];
 
 const engineState = computed<{ dot: 'ok' | 'warn' | 'danger' | 'idle'; label: string; title: string }>(() => {
   if (tasks.connection === 'disconnected' || tasks.connection === 'reconnecting') {
-    return { dot: 'danger', label: '连接已断开', title: '与 NAS 的连接已断开，正在重连' };
+    return { dot: 'danger', label: tr('连接已断开'), title: tr('与 NAS 的连接已断开，正在重连') };
   }
-  if (tasks.status === 'loading' || tasks.status === 'idle') return { dot: 'idle', label: '正在连接…', title: '正在读取引擎状态' };
-  if (tasks.status === 'error') return { dot: 'danger', label: '连接异常', title: tasks.loadError ?? '无法读取任务列表' };
+  if (tasks.status === 'loading' || tasks.status === 'idle') return { dot: 'idle', label: tr('正在连接…'), title: tr('正在读取引擎状态') };
+  if (tasks.status === 'error') return { dot: 'danger', label: tr('连接异常'), title: tasks.loadError ?? tr('无法读取任务列表') };
   if (tasks.engineBlocked) {
-    if (tasks.engine?.restarting) return { dot: 'warn', label: '引擎重启中', title: '下载引擎正在重启' };
-    return { dot: 'danger', label: '引擎异常', title: tasks.engine?.lastError ?? '下载引擎未就绪' };
+    if (tasks.engine?.restarting) return { dot: 'warn', label: tr('引擎重启中'), title: tr('下载引擎正在重启') };
+    return { dot: 'danger', label: tr('引擎异常'), title: tasks.engine?.lastError ?? tr('下载引擎未就绪') };
   }
-  const version = tasks.engine?.version ? `Aria2 Next ${tasks.engine.version}` : '下载引擎';
-  return { dot: 'ok', label: '引擎正常', title: version };
+  const version = tasks.engine?.version ? `Aria2 Next ${tasks.engine.version}` : tr('下载引擎');
+  return { dot: 'ok', label: tr('引擎正常'), title: version };
 });
 
 const speedText = computed(() => (tasks.status === 'ready' && tasks.totalSpeed > 0 ? formatSpeed(tasks.totalSpeed) : ''));
@@ -57,24 +58,24 @@ function onLogout(): void {
 </script>
 
 <template>
-  <aside class="sidebar" :class="{ 'is-collapsed': collapsed, 'is-mobile': mobile }" aria-label="主导航">
+  <aside class="sidebar" :class="{ 'is-collapsed': collapsed, 'is-mobile': mobile }" :aria-label="$t('主导航')">
     <div class="brand-row">
-      <RouterLink to="/downloads" class="brand" aria-label="MoDL 首页" @click="emit('navigate')">
+      <RouterLink to="/downloads" class="brand" :aria-label="$t('MoDL 首页')" @click="emit('navigate')">
         <span class="brand-mark" aria-hidden="true">
           <img src="/favicon.svg" width="26" height="26" alt="" />
         </span>
         <span class="brand-text">MoDL</span>
       </RouterLink>
-      <button v-if="!mobile" class="icon-btn sidebar-toggle" :aria-label="collapsed ? '展开侧栏' : '收起侧栏'" :title="collapsed ? '展开侧栏' : '收起侧栏'" @click="ui.toggleSidebar()">
+      <button v-if="!mobile" class="icon-btn sidebar-toggle" :aria-label="collapsed ? tr('展开侧栏') : tr('收起侧栏')" :title="collapsed ? tr('展开侧栏') : tr('收起侧栏')" @click="ui.toggleSidebar()">
         <AppIcon :path="collapsed ? mdiChevronRight : mdiChevronLeft" :size="18" />
       </button>
-      <button v-else class="icon-btn sidebar-toggle" aria-label="关闭导航" @click="emit('navigate')">
+      <button v-else class="icon-btn sidebar-toggle" :aria-label="$t('关闭导航')" @click="emit('navigate')">
         <AppIcon :path="mdiClose" :size="20" />
       </button>
     </div>
 
-    <nav class="nav" aria-label="任务">
-      <div class="nav-label">任务</div>
+    <nav class="nav" :aria-label="$t('任务')">
+      <div class="nav-label">{{ $t('任务') }}</div>
       <RouterLink
         v-for="item in items" :key="item.name" :to="item.to" class="nav-item"
         :class="{ 'is-active': route.name === item.name }" :title="collapsed ? item.label : undefined"
@@ -88,8 +89,8 @@ function onLogout(): void {
 
     <div class="sidebar-spacer" />
 
-    <nav class="nav nav-secondary" aria-label="管理">
-      <div class="nav-label">管理</div>
+    <nav class="nav nav-secondary" :aria-label="$t('管理')">
+      <div class="nav-label">{{ $t('管理') }}</div>
       <RouterLink
         v-for="item in secondary" :key="item.name" :to="item.to" class="nav-item"
         :class="{ 'is-active': route.name === item.name }" :title="collapsed ? item.label : undefined"
@@ -98,13 +99,13 @@ function onLogout(): void {
         <AppIcon :path="item.icon" :size="20" />
         <span class="nav-text">{{ item.label }}</span>
       </RouterLink>
-      <button type="button" class="nav-item" :title="collapsed ? '诊断' : undefined" data-testid="nav-diagnostics" @click="emit('diagnostics')">
+      <button type="button" class="nav-item" :title="collapsed ? tr('诊断') : undefined" data-testid="nav-diagnostics" @click="emit('diagnostics')">
         <AppIcon :path="mdiStethoscope" :size="20" />
-        <span class="nav-text">诊断</span>
+        <span class="nav-text">{{ $t('诊断') }}</span>
       </button>
-      <button type="button" class="nav-item nav-logout" :title="collapsed ? '退出登录' : undefined" @click="onLogout">
+      <button type="button" class="nav-item nav-logout" :title="collapsed ? tr('退出登录') : undefined" @click="onLogout">
         <AppIcon :path="mdiLogoutVariant" :size="20" />
-        <span class="nav-text">退出登录</span>
+        <span class="nav-text">{{ $t('退出登录') }}</span>
       </button>
     </nav>
 

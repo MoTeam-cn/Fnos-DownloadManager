@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, ref, watch } from 'vue';
 import { mdiAlertCircleOutline, mdiCheckCircleOutline, mdiChevronDown, mdiChevronUp, mdiClose } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
@@ -26,7 +27,7 @@ const icon = computed(() => (result.value?.tone === 'success' ? mdiCheckCircleOu
           {{ expanded ? '收起明细' : `展开明细（${result.items.length}）` }}
           <AppIcon :path="expanded ? mdiChevronUp : mdiChevronDown" :size="16" />
         </button>
-        <button type="button" class="icon-btn result-close" aria-label="关闭操作结果" @click="ui.clearBatchResult()">
+        <button type="button" class="icon-btn result-close" :aria-label="$t('关闭操作结果')" @click="ui.clearBatchResult()">
           <AppIcon :path="mdiClose" :size="16" />
         </button>
       </div>

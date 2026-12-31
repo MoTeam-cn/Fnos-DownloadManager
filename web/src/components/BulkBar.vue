@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed } from 'vue';
 import {
   mdiCheck, mdiClose, mdiDeleteOutline, mdiLoading, mdiPause, mdiPlay, mdiRestart, mdiTrashCanOutline,
@@ -14,33 +15,33 @@ const actions = useTaskActions();
 
 const count = computed(() => tasks.selected.length);
 const blocked = computed(() => !tasks.canMutate || tasks.bulkBusy);
-const removeLabel = computed(() => (props.view === 'completed' ? '清除记录' : '移除'));
+const removeLabel = computed(() => (props.view === 'completed' ? tr('清除记录') : tr('移除')));
 </script>
 
 <template>
   <Transition name="bulk-fade">
-    <div v-if="count > 0" class="bulk-bar" role="region" aria-label="批量操作" :aria-busy="tasks.bulkBusy">
+    <div v-if="count > 0" class="bulk-bar" role="region" :aria-label="$t('批量操作')" :aria-busy="tasks.bulkBusy">
       <div class="bulk-count" aria-live="polite">
         <span class="bulk-check"><AppIcon :path="mdiCheck" :size="12" /></span>
-        已选 <b>{{ count }}</b> 项
+        {{ $t('已选') }} <b>{{ count }}</b> {{ $t('项') }}
         <AppIcon v-if="tasks.bulkBusy" :path="mdiLoading" :size="14" class="icon-spin bulk-busy" />
       </div>
       <div class="bulk-actions">
         <template v-if="view === 'downloads'">
-          <button type="button" class="bulk-btn" :disabled="blocked" @click="actions.bulkPause()"><AppIcon :path="mdiPause" :size="16" /> 暂停</button>
-          <button type="button" class="bulk-btn" :disabled="blocked" @click="actions.bulkResume()"><AppIcon :path="mdiPlay" :size="16" /> 继续</button>
+          <button type="button" class="bulk-btn" :disabled="blocked" @click="actions.bulkPause()"><AppIcon :path="mdiPause" :size="16" /> {{ $t('暂停') }}</button>
+          <button type="button" class="bulk-btn" :disabled="blocked" @click="actions.bulkResume()"><AppIcon :path="mdiPlay" :size="16" /> {{ $t('继续') }}</button>
         </template>
         <template v-else-if="view === 'failed'">
-          <button type="button" class="bulk-btn" :disabled="blocked" @click="actions.bulkRetry()"><AppIcon :path="mdiRestart" :size="16" /> 重试</button>
+          <button type="button" class="bulk-btn" :disabled="blocked" @click="actions.bulkRetry()"><AppIcon :path="mdiRestart" :size="16" /> {{ $t('重试') }}</button>
         </template>
         <button type="button" class="bulk-btn" :disabled="blocked" @click="actions.bulkRequestDelete('remove')">
           <AppIcon :path="mdiDeleteOutline" :size="16" /> {{ removeLabel }}
         </button>
         <button type="button" class="bulk-btn bulk-btn--danger" :disabled="blocked" @click="actions.bulkRequestDelete('delete')">
-          <AppIcon :path="mdiTrashCanOutline" :size="16" /> 删除任务和文件…
+          <AppIcon :path="mdiTrashCanOutline" :size="16" /> {{ $t('删除任务和文件…') }}
         </button>
         <span class="bulk-sep" aria-hidden="true" />
-        <button type="button" class="bulk-btn bulk-btn--clear" @click="tasks.clearSelection()"><AppIcon :path="mdiClose" :size="15" /> 清除选择</button>
+        <button type="button" class="bulk-btn bulk-btn--clear" @click="tasks.clearSelection()"><AppIcon :path="mdiClose" :size="15" /> {{ $t('清除选择') }}</button>
       </div>
     </div>
   </Transition>

@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 import {
   mdiArchiveOutline, mdiDisc, mdiFileDocumentOutline, mdiFileImageOutline, mdiFileOutline, mdiFilmstrip,
   mdiFolderOutline, mdiMagnet, mdiMusicNote, mdiFileCodeOutline, mdiDownloadOutline,
@@ -51,10 +52,10 @@ export function iconForDir(): string { return mdiFolderOutline; }
 
 export function kindLabel(kind: TaskKind): string {
   switch (kind) {
-    case 'magnet': return '磁力链接';
-    case 'torrent': return '种子文件';
+    case 'magnet': return tr('磁力链接');
+    case 'torrent': return tr('种子文件');
     case 'ftp': return 'FTP';
-    default: return 'HTTP 下载';
+    default: return tr('HTTP 下载');
   }
 }
 

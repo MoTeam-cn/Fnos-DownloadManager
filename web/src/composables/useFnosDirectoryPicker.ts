@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 // Shared client-side flow for the in-app fnOS directory picker button:
 // pick in the fnOS native dialog -> refresh server allow-list from fnOS gateway -> toast.
 import { computed, onMounted, ref } from 'vue';
@@ -51,7 +52,7 @@ export function useFnosDirectoryPicker() {
     if (picking.value) return false;
     if (hostKind.value === null) await detectHost();
     if (!canPick.value) {
-      ui.pushToast('当前是独立浏览器页面，飞牛目录弹窗只能在 fnOS 桌面或手机 App 内打开；请从飞牛应用入口进入 MoDL，或到 fnOS 应用设置授权目录。', { tone: 'warning', duration: 6500 });
+      ui.pushToast(tr('当前是独立浏览器页面，飞牛目录弹窗只能在 fnOS 桌面或手机 App 内打开；请从飞牛应用入口进入 MoDL，或到 fnOS 应用设置授权目录。'), { tone: 'warning', duration: 6500 });
       return false;
     }
     picking.value = true;
@@ -59,26 +60,26 @@ export function useFnosDirectoryPicker() {
       const picked = await pickSharedDirectory();
       if (picked.status === 'cancelled') return false;
       if (picked.status === 'admin_required') {
-        ui.pushToast('只有 fnOS 管理员可以授权目录，请用管理员账号登录飞牛后重试。', { tone: 'warning', duration: 5500 });
+        ui.pushToast(tr('只有 fnOS 管理员可以授权目录，请用管理员账号登录飞牛后重试。'), { tone: 'warning', duration: 5500 });
         return false;
       }
       if (picked.status === 'unsupported') {
-        ui.pushToast('当前页面没有飞牛宿主能力，请从飞牛桌面或手机 App 打开 MoDL；也可以在 fnOS 应用设置里授权目录。', { tone: 'warning', duration: 6500 });
+        ui.pushToast(tr('当前页面没有飞牛宿主能力，请从飞牛桌面或手机 App 打开 MoDL；也可以在 fnOS 应用设置里授权目录。'), { tone: 'warning', duration: 6500 });
         return false;
       }
       if (picked.status !== 'authorized') {
-        ui.pushToast(picked.message || '调用飞牛目录选择器失败，请稍后重试。', { tone: 'error', duration: 5500 });
+        ui.pushToast(picked.message || tr('调用飞牛目录选择器失败，请稍后重试。'), { tone: 'error', duration: 5500 });
         return false;
       }
       await refreshAfterPick(picked.paths);
       if (!settings.hasDirs) {
-        ui.pushToast('目录已授权，但 MoDL 暂未读取到新的授权目录，请稍候点「刷新」重试。', { tone: 'warning', duration: 5500 });
+        ui.pushToast(tr('目录已授权，但 MoDL 暂未读取到新的授权目录，请稍候点「刷新」重试。'), { tone: 'warning', duration: 5500 });
         return false;
       }
-      ui.pushToast('已授权并加载新的下载目录', { tone: 'success' });
+      ui.pushToast(tr('已授权并加载新的下载目录'), { tone: 'success' });
       return true;
     } catch (error) {
-      ui.pushToast(errorMessage(error, '目录已授权，但刷新 MoDL 目录列表失败，请稍后点「刷新」重试。'), { tone: 'error', duration: 6000 });
+      ui.pushToast(errorMessage(error, tr('目录已授权，但刷新 MoDL 目录列表失败，请稍后点「刷新」重试。')), { tone: 'error', duration: 6000 });
       return false;
     } finally {
       picking.value = false;

@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 // GitHub Releases update check (frontend-only; the public repository needs no token).
 // The CSP in server/src/handlers/spa.rs allows connect-src https://api.github.com.
 
@@ -170,20 +171,20 @@ async function fetchLatestRelease(): Promise<GitHubReleasePayload> {
       cache: 'no-store',
       signal: controller.signal,
     });
-    if (response.status === 404) throw new UpdateFetchError('no_release', 'GitHub 仓库还没有已发布的 Release。');
+    if (response.status === 404) throw new UpdateFetchError('no_release', tr('GitHub 仓库还没有已发布的 Release。'));
     if (response.status === 403 || response.status === 429) {
       const reset = response.headers.get('x-ratelimit-reset');
-      const suffix = reset ? '（配额重置时间 ' + new Date(Number(reset) * 1000).toLocaleTimeString() + '）' : '';
-      throw new UpdateFetchError('error', 'GitHub API 请求受限，请稍后再试' + suffix + '。');
+      const suffix = reset ? tr('（配额重置时间 ') + new Date(Number(reset) * 1000).toLocaleTimeString() + tr('）') : '';
+      throw new UpdateFetchError('error', tr('GitHub API 请求受限，请稍后再试') + suffix + tr('。'));
     }
-    if (!response.ok) throw new UpdateFetchError('error', 'GitHub API 返回 HTTP ' + response.status + '。');
+    if (!response.ok) throw new UpdateFetchError('error', tr('GitHub API 返回 HTTP ') + response.status + tr('。'));
     return (await response.json()) as GitHubReleasePayload;
   } catch (error) {
     if (error instanceof UpdateFetchError) throw error;
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new UpdateFetchError('error', '检查更新超时：12 秒内未收到 GitHub API 响应。');
+      throw new UpdateFetchError('error', tr('检查更新超时：12 秒内未收到 GitHub API 响应。'));
     }
-    throw new UpdateFetchError('error', '无法连接 GitHub API，请检查外网访问后重试。');
+    throw new UpdateFetchError('error', tr('无法连接 GitHub API，请检查外网访问后重试。'));
   } finally {
     clearTimeout(timer);
   }
@@ -211,7 +212,7 @@ export async function checkForUpdate(currentVersion: string, currentSha: string,
     const payload = await fetchLatestRelease();
     const latest = releaseSummary(payload);
     if (!latest) {
-      return { status: 'no_release', currentVersion, currentSha, latest: null, checkedAt, message: 'GitHub Release 数据不完整，暂时无法判断版本。' };
+      return { status: 'no_release', currentVersion, currentSha, latest: null, checkedAt, message: tr('GitHub Release 数据不完整，暂时无法判断版本。') };
     }
     let status: UpdateStatus;
     if (shaMatches(currentSha, latest.targetSha)) {
@@ -226,10 +227,10 @@ export async function checkForUpdate(currentVersion: string, currentSha: string,
       status = 'available';
     }
     const message = status === 'available'
-      ? '发现新版本 ' + latest.tag
+      ? tr('发现新版本 ') + latest.tag
       : status === 'ahead'
-        ? '当前版本 v' + currentVersion + ' 高于最新 Release ' + latest.tag + '（开发构建尚未发布）。'
-        : '当前版本已是最新 (' + latest.tag + ')。';
+        ? tr('当前版本 v') + currentVersion + tr(' 高于最新 Release ') + latest.tag + tr('（开发构建尚未发布）。')
+        : tr('当前版本已是最新 (') + latest.tag + ')。';
     const result: UpdateCheckResult = {
       status,
       currentVersion,
@@ -242,7 +243,7 @@ export async function checkForUpdate(currentVersion: string, currentSha: string,
     return result;
   } catch (error) {
     const status = error instanceof UpdateFetchError ? error.status : 'error';
-    const message = error instanceof UpdateFetchError ? error.message : '检查更新失败，请稍后重试。';
+    const message = error instanceof UpdateFetchError ? error.message : tr('检查更新失败，请稍后重试。');
     const result: UpdateCheckResult = { status, currentVersion, currentSha, latest: null, checkedAt, message };
     if (status === 'no_release') cached = { at: Date.now(), result };
     return result;

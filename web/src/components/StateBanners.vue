@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed } from 'vue';
 import { mdiAlertOutline, mdiRefresh, mdiRestart, mdiWifiOff } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
@@ -13,8 +14,8 @@ const engineFailed = computed(() => !disconnected.value && tasks.engine?.availab
 const engineFailureText = computed(() => {
   const e = tasks.engine;
   if (e?.lastError) return e.lastError;
-  if (e?.status === 'not_configured') return '尚未配置下载引擎';
-  return '下载引擎没有响应';
+  if (e?.status === 'not_configured') return tr('尚未配置下载引擎');
+  return tr('下载引擎没有响应');
 });
 
 async function onReconnect(): Promise<void> { await tasks.reconnect(); }
@@ -25,7 +26,7 @@ async function onRetryEngine(): Promise<void> { await tasks.retryEngine(); }
   <div class="state-banners">
     <div v-if="disconnected" class="slim-banner banner-warn" role="status" aria-live="polite">
       <AppIcon :path="mdiWifiOff" :size="17" />
-      <span class="banner-text">与 NAS 的连接已断开，正在重连…<span class="banner-sub">列表停留在最后一次快照，恢复后会自动刷新。</span></span>
+      <span class="banner-text">{{ $t('与 NAS 的连接已断开，正在重连…') }}<span class="banner-sub">{{ $t('列表停留在最后一次快照，恢复后会自动刷新。') }}</span></span>
       <button type="button" class="banner-btn" :disabled="tasks.refreshing" @click="onReconnect">
         <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': tasks.refreshing }" />
         {{ tasks.refreshing ? '正在重连…' : '立即重连' }}
@@ -33,7 +34,7 @@ async function onRetryEngine(): Promise<void> { await tasks.retryEngine(); }
     </div>
     <div v-else-if="engineRestarting" class="slim-banner banner-warn" role="status" aria-live="polite">
       <AppIcon :path="mdiRestart" :size="17" />
-      <span class="banner-text">下载引擎正在重启（第 {{ Math.max(1, tasks.engine?.restartCount ?? 1) }} 次）<span class="banner-sub">任务列表保留；新建与操作按钮已暂时禁用，恢复后自动消失。</span></span>
+      <span class="banner-text">下载引擎正在重启（第 {{ Math.max(1, tasks.engine?.restartCount ?? 1) }} 次）<span class="banner-sub">{{ $t('任务列表保留；新建与操作按钮已暂时禁用，恢复后自动消失。') }}</span></span>
       <button type="button" class="banner-btn" :disabled="tasks.refreshing" @click="onRetryEngine">
         <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': tasks.refreshing }" /> {{ tasks.refreshing ? '正在重试…' : '立即重试' }}
       </button>

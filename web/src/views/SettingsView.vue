@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -26,10 +27,10 @@ interface DraftForm {
 }
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'download', label: '下载' },
-  { id: 'network', label: '网络' },
-  { id: 'appearance', label: '外观' },
-  { id: 'shortcuts', label: '快捷键' },
+  { id: 'download', label: tr('下载') },
+  { id: 'network', label: tr('网络') },
+  { id: 'appearance', label: tr('外观') },
+  { id: 'shortcuts', label: tr('快捷键') },
 ];
 
 const route = useRoute();
@@ -117,15 +118,15 @@ const localErrors = computed<Record<string, string>>(() => {
   const e: Record<string, string> = {};
   // 全新安装时还没有授权目录：server 允许 default_dir 为空串，此时跳过必填校验，其他设置仍可保存。
   if (settings.authorizedDirs.length > 0) {
-    if (!draft.default_dir) e.default_dir = '请选择一个保存目录。';
-    else if (!settings.authorizedDirs.includes(draft.default_dir)) e.default_dir = '该目录不在 fnOS 授权目录中，请重新选择。';
+    if (!draft.default_dir) e.default_dir = tr('请选择一个保存目录。');
+    else if (!settings.authorizedDirs.includes(draft.default_dir)) e.default_dir = tr('该目录不在 fnOS 授权目录中，请重新选择。');
   }
-  if (!isInt(draft.max_concurrent, 1, 5)) e.max_concurrent = '请输入 1–5 的整数。';
-  if (limitEnabled.value && !isInt(draft.global_download_limit, 1, 1048576)) e.global_download_limit = '请输入 1–1048576 的整数（KiB/s）；不限速请关闭开关。';
-  if (!isInt(draft.split, 1, 16)) e.split = '请输入 1–16 的整数。';
-  if (!isInt(draft.max_connection_per_server, 1, 16)) e.max_connection_per_server = '请输入 1–16 的整数。';
-  if (draft.file_allocation !== 'falloc' && draft.file_allocation !== 'none') e.file_allocation = '请选择文件空间分配方式。';
-  if (!isInt(draft.listen_port, 1024, 65535)) e.listen_port = '请输入 1024–65535 之间的端口号。';
+  if (!isInt(draft.max_concurrent, 1, 5)) e.max_concurrent = tr('请输入 1–5 的整数。');
+  if (limitEnabled.value && !isInt(draft.global_download_limit, 1, 1048576)) e.global_download_limit = tr('请输入 1–1048576 的整数（KiB/s）；不限速请关闭开关。');
+  if (!isInt(draft.split, 1, 16)) e.split = tr('请输入 1–16 的整数。');
+  if (!isInt(draft.max_connection_per_server, 1, 16)) e.max_connection_per_server = tr('请输入 1–16 的整数。');
+  if (draft.file_allocation !== 'falloc' && draft.file_allocation !== 'none') e.file_allocation = tr('请选择文件空间分配方式。');
+  if (!isInt(draft.listen_port, 1024, 65535)) e.listen_port = tr('请输入 1024–65535 之间的端口号。');
   if (originsError.value) e.allowed_origins = originsError.value;
   return e;
 });
@@ -145,10 +146,10 @@ const generalError = computed(() => (settings.error && !Object.keys(settings.fie
 const effective = computed(() => settings.effective ?? settings.settings);
 
 const allocationOptions: { id: FileAllocation; label: string; hint: string }[] = [
-  { id: 'falloc', label: '预占空间（falloc，默认）', hint: '开始下载前一次性预留完整文件空间，类似 Motrix，机械盘更友好；会立即占用整份文件大小。' },
-  { id: 'none', label: '边下边占（none）', hint: '写到哪占到哪，未下完占用较少；机械盘可能产生碎片。' },
+  { id: 'falloc', label: tr('预占空间（falloc，默认）'), hint: tr('开始下载前一次性预留完整文件空间，类似 Motrix，机械盘更友好；会立即占用整份文件大小。') },
+  { id: 'none', label: tr('边下边占（none）'), hint: tr('写到哪占到哪，未下完占用较少；机械盘可能产生碎片。') },
 ];
-const effectiveAllocationLabel = computed(() => (effective.value?.file_allocation === 'none' ? '边下边占（none）' : '预占空间（falloc）'));
+const effectiveAllocationLabel = computed(() => (effective.value?.file_allocation === 'none' ? tr('边下边占（none）') : tr('预占空间（falloc）')));
 function setAllocation(next: FileAllocation): void {
   draft.file_allocation = next;
   clearErr('file_allocation');
@@ -173,12 +174,12 @@ function onLimitToggle(): void {
 function addOrigin(): void {
   const raw = originInput.value.trim().replace(/\/+$/, '');
   if (!raw) return;
-  if (draft.allowed_origins.includes(raw)) { originsError.value = '这个来源已经在列表中。'; return; }
+  if (draft.allowed_origins.includes(raw)) { originsError.value = tr('这个来源已经在列表中。'); return; }
   let url: URL;
-  try { url = new URL(raw); } catch { originsError.value = '请输入合法的来源地址，例如 https://pikpak.example.com'; return; }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') { originsError.value = '只支持 http(s) 来源。'; return; }
-  if (url.origin !== raw) { originsError.value = '请只填写来源（协议 + 主机 + 端口），不要带路径、查询参数或末尾的斜杠。'; return; }
-  if (draft.allowed_origins.length >= 20) { originsError.value = '最多允许 20 个来源。'; return; }
+  try { url = new URL(raw); } catch { originsError.value = tr('请输入合法的来源地址，例如 https://pikpak.example.com'); return; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') { originsError.value = tr('只支持 http(s) 来源。'); return; }
+  if (url.origin !== raw) { originsError.value = tr('请只填写来源（协议 + 主机 + 端口），不要带路径、查询参数或末尾的斜杠。'); return; }
+  if (draft.allowed_origins.length >= 20) { originsError.value = tr('最多允许 20 个来源。'); return; }
   draft.allowed_origins.push(raw);
   originInput.value = '';
   originsError.value = '';
@@ -198,14 +199,14 @@ function discard(): void {
   originsError.value = '';
   for (const key of Object.keys(touched)) touched[key] = false;
   for (const key of Object.keys(settings.fieldErrors)) settings.clearFieldError(key);
-  ui.pushToast('已放弃未保存的更改', { duration: 1800 });
+  ui.pushToast(tr('已放弃未保存的更改'), { duration: 1800 });
 }
 
 async function save(): Promise<void> {
   if (settings.saving) return;
   attempted.value = true;
   if (hasBlockingError.value) {
-    ui.pushToast('请先修正标出的字段，再保存。', { tone: 'warning' });
+    ui.pushToast(tr('请先修正标出的字段，再保存。'), { tone: 'warning' });
     return;
   }
   const res = await settings.apply(normalize(draft));
@@ -214,11 +215,11 @@ async function save(): Promise<void> {
     assignDraft(settings.settings);
     attempted.value = false;
     for (const key of Object.keys(touched)) touched[key] = false;
-    ui.pushToast('设置已应用', { tone: 'success' });
+    ui.pushToast(tr('设置已应用'), { tone: 'success' });
   } else if (res.ok) {
-    ui.pushToast('设置已应用', { tone: 'success' });
+    ui.pushToast(tr('设置已应用'), { tone: 'success' });
   } else {
-    ui.pushToast(res.message ?? '保存失败，请稍后重试。', { tone: 'error' });
+    ui.pushToast(res.message ?? tr('保存失败，请稍后重试。'), { tone: 'error' });
   }
 }
 
@@ -229,8 +230,8 @@ async function refreshDirs(): Promise<void> {
     baseline.value = baselineOf(settings.settings);
     assignDraft(settings.settings);
   }
-  if (settings.hasDirs) ui.pushToast('授权目录已刷新', { tone: 'success' });
-  else ui.pushToast('仍未获取到授权目录：请用「从飞牛选择目录」授权，或到 fnOS 应用设置添加', { tone: 'warning', duration: 5000 });
+  if (settings.hasDirs) ui.pushToast(tr('授权目录已刷新'), { tone: 'success' });
+  else ui.pushToast(tr('仍未获取到授权目录：请用「从飞牛选择目录」授权，或到 fnOS 应用设置添加'), { tone: 'warning', duration: 5000 });
 }
 
 async function pickDir(): Promise<void> {
@@ -249,33 +250,33 @@ onMounted(() => { void settings.load(); });
 
 // 外观（本机偏好，立即生效，无需保存）
 const themeOptions: { id: ThemePref; label: string; hint: string; icon: string }[] = [
-  { id: 'system', label: '跟随系统', hint: '跟随操作系统的深浅色设置', icon: mdiWhiteBalanceSunny },
-  { id: 'light', label: '浅色', hint: '明亮的界面', icon: mdiWhiteBalanceSunny },
-  { id: 'dark', label: '深色', hint: '适合夜间使用', icon: mdiWeatherNight },
+  { id: 'system', label: tr('跟随系统'), hint: tr('跟随操作系统的深浅色设置'), icon: mdiWhiteBalanceSunny },
+  { id: 'light', label: tr('浅色'), hint: tr('明亮的界面'), icon: mdiWhiteBalanceSunny },
+  { id: 'dark', label: tr('深色'), hint: tr('适合夜间使用'), icon: mdiWeatherNight },
 ];
 const densityOptions: { id: Density; label: string; hint: string }[] = [
-  { id: 'comfortable', label: '舒适', hint: '每行 64px，信息更舒展' },
-  { id: 'compact', label: '紧凑', hint: '每行 52px，同屏显示更多任务' },
+  { id: 'comfortable', label: tr('舒适'), hint: tr('每行 64px，信息更舒展') },
+  { id: 'compact', label: tr('紧凑'), hint: tr('每行 52px，同屏显示更多任务') },
 ];
 function setTheme(id: ThemePref): void { ui.setThemePref(id); }
 function setDensity(id: Density): void { ui.setDensity(id); }
 
 const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[] }[] = [
-  { title: '全局', rows: [
-    { keys: ['N'], label: '新建任务' },
-    { keys: ['/'], label: '聚焦搜索框' },
-    { keys: ['Esc'], label: '关闭弹窗或详情抽屉；没有弹窗时清除选择、让输入框失焦' },
+  { title: tr('全局'), rows: [
+    { keys: ['N'], label: tr('新建任务') },
+    { keys: ['/'], label: tr('聚焦搜索框') },
+    { keys: ['Esc'], label: tr('关闭弹窗或详情抽屉；没有弹窗时清除选择、让输入框失焦') },
   ] },
-  { title: '任务列表', rows: [
-    { keys: ['Enter'], label: '在任务行上打开任务详情' },
-    { keys: ['Space'], label: '在任务行上暂停 / 继续' },
-    { keys: ['Delete'], label: '在任务行上移除任务（会先确认）' },
-    { keys: ['Ctrl', 'A'], label: '选择当前列表的全部任务（macOS 用 ⌘）' },
-    { keys: ['Shift', '点击'], label: '选择连续范围' },
-    { keys: ['Ctrl', '点击'], label: '追加或取消单个选择（macOS 用 ⌘）' },
+  { title: tr('任务列表'), rows: [
+    { keys: ['Enter'], label: tr('在任务行上打开任务详情') },
+    { keys: ['Space'], label: tr('在任务行上暂停 / 继续') },
+    { keys: ['Delete'], label: tr('在任务行上移除任务（会先确认）') },
+    { keys: ['Ctrl', 'A'], label: tr('选择当前列表的全部任务（macOS 用 ⌘）') },
+    { keys: ['Shift', tr('点击')], label: tr('选择连续范围') },
+    { keys: ['Ctrl', tr('点击')], label: tr('追加或取消单个选择（macOS 用 ⌘）') },
   ] },
-  { title: '新建任务对话框', rows: [
-    { keys: ['Ctrl', 'Enter'], label: '提交链接与种子（macOS 用 ⌘）' },
+  { title: tr('新建任务对话框'), rows: [
+    { keys: ['Ctrl', 'Enter'], label: tr('提交链接与种子（macOS 用 ⌘）') },
   ] },
 ];
 </script>
@@ -285,15 +286,15 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
     <div class="page-inner">
       <header class="page-head">
         <div>
-          <h1 class="page-title">设置</h1>
-          <p class="page-desc">服务端设置保存后立即生效，部分网络设置需要重启 MoDL；外观偏好只保存在本机浏览器。</p>
+          <h1 class="page-title">{{ $t('设置') }}</h1>
+          <p class="page-desc">{{ $t('服务端设置保存后立即生效，部分网络设置需要重启 MoDL；外观偏好只保存在本机浏览器。') }}</p>
         </div>
-        <button type="button" class="btn btn--sm" :disabled="settings.loading" title="重新读取设置" @click="refreshDirs">
-          <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> 重新读取
+        <button type="button" class="btn btn--sm" :disabled="settings.loading" :title="$t('重新读取设置')" @click="refreshDirs">
+          <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> {{ $t('重新读取') }}
         </button>
       </header>
 
-      <div class="tabs" role="tablist" aria-label="设置分类">
+      <div class="tabs" role="tablist" :aria-label="$t('设置分类')">
         <button
           v-for="t in TABS" :key="t.id" type="button" class="tab" role="tab" :aria-selected="tab === t.id"
           :class="{ 'is-active': tab === t.id }" @click="setTab(t.id)"
@@ -306,49 +307,49 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
       </div>
       <div v-else-if="!settings.loaded && settings.error" class="state-card" role="alert">
         <span class="state-icon state-icon--danger"><AppIcon :path="mdiAlertOutline" :size="22" /></span>
-        <h2>无法读取设置</h2>
+        <h2>{{ $t('无法读取设置') }}</h2>
         <p>{{ settings.error }}</p>
-        <button type="button" class="btn btn--primary" @click="settings.load(true)"><AppIcon :path="mdiRefresh" :size="16" /> 重试</button>
+        <button type="button" class="btn btn--primary" @click="settings.load(true)"><AppIcon :path="mdiRefresh" :size="16" /> {{ $t('重试') }}</button>
       </div>
 
       <template v-else-if="settings.settings">
         <!-- ── 下载 ── -->
-        <div v-if="tab === 'download'" role="tabpanel" aria-label="下载设置">
+        <div v-if="tab === 'download'" role="tabpanel" :aria-label="$t('下载设置')">
           <div v-if="generalError" class="form-alert" role="alert"><AppIcon :path="mdiAlertOutline" :size="16" /><span>{{ generalError }}</span></div>
 
           <section class="set-card panel">
             <div class="card-head">
-              <h2 class="card-title"><AppIcon :path="mdiFolderOutline" :size="17" /> 保存位置</h2>
-              <p class="card-desc">新任务默认保存到该目录；只能选择飞牛已授权的目录。点「从飞牛选择目录」会打开 fnOS 原生弹窗授权，无需再去应用设置。</p>
+              <h2 class="card-title"><AppIcon :path="mdiFolderOutline" :size="17" /> {{ $t('保存位置') }}</h2>
+              <p class="card-desc">{{ $t('新任务默认保存到该目录；只能选择飞牛已授权的目录。点「从飞牛选择目录」会打开 fnOS 原生弹窗授权，无需再去应用设置。') }}</p>
             </div>
             <div v-if="settings.authorizedDirs.length" class="field">
-              <label for="set-default-dir" class="field-label">默认下载目录</label>
+              <label for="set-default-dir" class="field-label">{{ $t('默认下载目录') }}</label>
               <select id="set-default-dir" v-model="draft.default_dir" class="select" :class="{ 'is-invalid': !!errors.default_dir }" :aria-invalid="!!errors.default_dir" @change="clearErr('default_dir')">
                 <option v-for="d in settings.authorizedDirs" :key="d" :value="d">{{ d }}</option>
               </select>
               <p v-if="errors.default_dir" class="field-error">{{ errors.default_dir }}</p>
-              <p v-else class="field-help">当前生效：<code>{{ effective?.default_dir }}</code>。目录来自 fnOS 授权（应用内选择或应用设置），MoDL 无权读取其他路径。</p>
+              <p v-else class="field-help">{{ $t('当前生效：') }}<code>{{ effective?.default_dir }}</code>{{ $t('。目录来自 fnOS 授权（应用内选择或应用设置），MoDL 无权读取其他路径。') }}</p>
             </div>
             <div v-else class="dirs-empty">
               <AppIcon :path="mdiInformationOutline" :size="18" />
               <div>
-                <strong>还没有可用的授权目录</strong>
-                <p>点「从飞牛选择目录」打开系统弹窗授权；也可以到 fnOS「应用设置 → 授权目录」添加后刷新。没有授权目录时仍可保存其他设置，但无法新建下载任务。</p>
+                <strong>{{ $t('还没有可用的授权目录') }}</strong>
+                <p>{{ $t('点「从飞牛选择目录」打开系统弹窗授权；也可以到 fnOS「应用设置 → 授权目录」添加后刷新。没有授权目录时仍可保存其他设置，但无法新建下载任务。') }}</p>
               </div>
               <div class="dir-actions">
                 <button type="button" class="btn btn--primary btn--sm" :disabled="dirPicking || settings.loading" @click="pickDir"><AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="15" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择目录' }}</button>
-                <button type="button" class="btn btn--sm" :disabled="settings.loading" @click="refreshDirs"><AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> 刷新授权目录</button>
+                <button type="button" class="btn btn--sm" :disabled="settings.loading" @click="refreshDirs"><AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> {{ $t('刷新授权目录') }}</button>
               </div>
             </div>
             <div class="dir-list">
               <div class="dir-list-head">
-                <span>已授权目录</span>
+                <span>{{ $t('已授权目录') }}</span>
                 <div class="dir-actions">
                   <button type="button" class="btn btn--primary btn--sm" :disabled="dirPicking || settings.loading" @click="pickDir">
                     <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="14" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择目录' }}
                   </button>
                   <button type="button" class="btn btn--ghost btn--sm" :disabled="settings.loading" @click="refreshDirs">
-                    <AppIcon :path="mdiRefresh" :size="14" :class="{ 'icon-spin': settings.loading }" /> 刷新
+                    <AppIcon :path="mdiRefresh" :size="14" :class="{ 'icon-spin': settings.loading }" /> {{ $t('刷新') }}
                   </button>
                 </div>
               </div>
@@ -356,42 +357,42 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
                 <li v-for="d in settings.authorizedDirs" :key="d">
                   <AppIcon :path="mdiFolderOutline" :size="15" />
                   <code>{{ d }}</code>
-                  <span v-if="d === settings.settings.default_dir" class="mini-tag">当前默认</span>
+                  <span v-if="d === settings.settings.default_dir" class="mini-tag">{{ $t('当前默认') }}</span>
                 </li>
               </ul>
-              <p v-else class="dirs-none">尚未获取到授权目录。</p>
-              <p class="field-help">列表来自 fnOS 的授权配置；可在应用内用系统弹窗新增，或到 fnOS 应用设置增删后点「刷新」。</p>
+              <p v-else class="dirs-none">{{ $t('尚未获取到授权目录。') }}</p>
+              <p class="field-help">{{ $t('列表来自 fnOS 的授权配置；可在应用内用系统弹窗新增，或到 fnOS 应用设置增删后点「刷新」。') }}</p>
             </div>
           </section>
 
           <section class="set-card panel">
             <div class="card-head">
-              <h2 class="card-title"><AppIcon :path="mdiTuneVariant" :size="17" /> 下载性能</h2>
-              <p class="card-desc">控制并发与带宽。下方是待保存的新值；每项会标出当前生效值。</p>
+              <h2 class="card-title"><AppIcon :path="mdiTuneVariant" :size="17" /> {{ $t('下载性能') }}</h2>
+              <p class="card-desc">{{ $t('控制并发与带宽。下方是待保存的新值；每项会标出当前生效值。') }}</p>
             </div>
             <div class="form-grid">
               <div class="field">
-                <label for="set-max-concurrent" class="field-label">同时下载任务数（队列）</label>
-                <input id="set-max-concurrent" v-model="draft.max_concurrent" class="input" type="text" inputmode="numeric" placeholder="1–5，默认 2" :aria-invalid="!!errors.max_concurrent" @input="clearErr('max_concurrent')" @blur="touch('max_concurrent')" />
+                <label for="set-max-concurrent" class="field-label">{{ $t('同时下载任务数（队列）') }}</label>
+                <input id="set-max-concurrent" v-model="draft.max_concurrent" class="input" type="text" inputmode="numeric" :placeholder="$t('1–5，默认 2')" :aria-invalid="!!errors.max_concurrent" @input="clearErr('max_concurrent')" @blur="touch('max_concurrent')" />
                 <p v-if="errors.max_concurrent" class="field-error">{{ errors.max_concurrent }}</p>
                 <p v-else class="field-help">1–5，默认 2。超出的任务进入「等待中」队列；PikPak 等限流网盘建议设为 2。当前生效：{{ effective?.max_concurrent }}</p>
               </div>
               <div class="field">
-                <label for="set-split" class="field-label">单任务连接数（split）</label>
+                <label for="set-split" class="field-label">{{ $t('单任务连接数（split）') }}</label>
                 <input id="set-split" v-model="draft.split" class="input" type="text" inputmode="numeric" :aria-invalid="!!errors.split" @input="clearErr('split')" @blur="touch('split')" />
                 <p v-if="errors.split" class="field-error">{{ errors.split }}</p>
                 <p v-else class="field-help">1–16，仅对 http(s)/ftp 生效。aria2 的 split 是单任务总连接数，与「每服务器连接数」取较小值而不是相乘（16 / 16 只开 16 路，不是 256 路）。当前生效：{{ effective?.split }}</p>
               </div>
               <div class="field">
-                <label for="set-conn" class="field-label">每服务器连接数</label>
+                <label for="set-conn" class="field-label">{{ $t('每服务器连接数') }}</label>
                 <input id="set-conn" v-model="draft.max_connection_per_server" class="input" type="text" inputmode="numeric" :aria-invalid="!!errors.max_connection_per_server" @input="clearErr('max_connection_per_server')" @blur="touch('max_connection_per_server')" />
                 <p v-if="errors.max_connection_per_server" class="field-error">{{ errors.max_connection_per_server }}</p>
                 <p v-else class="field-help">1–16，对同一服务器的最大连接数。当前生效：{{ effective?.max_connection_per_server }}</p>
               </div>
               <div class="field field--span">
                 <div class="alloc-head">
-                  <span id="set-allocation-label" class="field-label">文件空间分配</span>
-                  <span class="alloc-effective">当前生效：<b>{{ effectiveAllocationLabel }}</b></span>
+                  <span id="set-allocation-label" class="field-label">{{ $t('文件空间分配') }}</span>
+                  <span class="alloc-effective">{{ $t('当前生效：') }}<b>{{ effectiveAllocationLabel }}</b></span>
                 </div>
                 <div class="choice-grid choice-grid--2 alloc-grid" role="radiogroup" aria-labelledby="set-allocation-label">
                   <button
@@ -409,17 +410,17 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
                   </button>
                 </div>
                 <p v-if="errors.file_allocation" class="field-error">{{ errors.file_allocation }}</p>
-                <p v-else class="field-help">默认使用「预占空间（falloc）」，保存后按现有设置流程写入 aria2 的 <code>file-allocation</code>。</p>
+                <p v-else class="field-help">{{ $t('默认使用「预占空间（falloc）」，保存后按现有设置流程写入 aria2 的') }} <code>file-allocation</code>{{ $t('。') }}</p>
               </div>
               <div class="field field--span">
                 <div class="limit-row">
                   <div>
-                    <label class="field-label" for="set-limit">全局限速</label>
-                    <p class="field-help limit-hint">对所有任务合计限速，单位 KiB/s（1 MiB/s = 1024 KiB/s）。</p>
+                    <label class="field-label" for="set-limit">{{ $t('全局限速') }}</label>
+                    <p class="field-help limit-hint">{{ $t('对所有任务合计限速，单位 KiB/s（1 MiB/s = 1024 KiB/s）。') }}</p>
                   </div>
                   <button
                     type="button" role="switch" :aria-checked="limitEnabled" class="switch" :class="{ 'is-on': limitEnabled }"
-                    aria-label="启用全局限速" @click="limitEnabled = !limitEnabled; onLimitToggle()"
+                    :aria-label="$t('启用全局限速')" @click="limitEnabled = !limitEnabled; onLimitToggle()"
                   ><span class="switch-knob" /></button>
                 </div>
                 <div v-if="limitEnabled" class="limit-input-row">
@@ -434,53 +435,53 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
         </div>
 
         <!-- ── 网络 ── -->
-        <div v-else-if="tab === 'network'" role="tabpanel" aria-label="网络设置">
+        <div v-else-if="tab === 'network'" role="tabpanel" :aria-label="$t('网络设置')">
           <div v-if="generalError" class="form-alert" role="alert"><AppIcon :path="mdiAlertOutline" :size="16" /><span>{{ generalError }}</span></div>
           <div v-if="settings.restartRequired" class="form-alert form-alert--warn" role="status">
             <AppIcon :path="mdiInformationOutline" :size="16" />
-            <span>有已保存的设置需要重启 MoDL 才能生效。重启不会丢失任务与下载进度。</span>
+            <span>{{ $t('有已保存的设置需要重启 MoDL 才能生效。重启不会丢失任务与下载进度。') }}</span>
           </div>
 
           <section class="set-card panel">
             <div class="card-head">
-              <h2 class="card-title"><AppIcon :path="mdiWeb" :size="17" /> 监听端口与跨域来源</h2>
-              <p class="card-desc">MoDL 的管理界面、API 与 aria2 JSON-RPC 共用同一个端口。</p>
+              <h2 class="card-title"><AppIcon :path="mdiWeb" :size="17" /> {{ $t('监听端口与跨域来源') }}</h2>
+              <p class="card-desc">{{ $t('MoDL 的管理界面、API 与 aria2 JSON-RPC 共用同一个端口。') }}</p>
             </div>
             <div class="field field--narrow">
-              <label for="set-port" class="field-label">监听端口</label>
+              <label for="set-port" class="field-label">{{ $t('监听端口') }}</label>
               <input id="set-port" v-model="draft.listen_port" class="input" type="text" inputmode="numeric" :aria-invalid="!!errors.listen_port" @input="clearErr('listen_port')" @blur="touch('listen_port')" />
               <p v-if="errors.listen_port" class="field-error">{{ errors.listen_port }}</p>
-              <p v-else class="field-help">1024–65535。修改后需重启 MoDL 才生效；当前生效：<code>{{ effective?.listen_port }}</code>。若端口被占用，保存时会提示。</p>
+              <p v-else class="field-help">{{ $t('1024–65535。修改后需重启 MoDL 才生效；当前生效：') }}<code>{{ effective?.listen_port }}</code>{{ $t('。若端口被占用，保存时会提示。') }}</p>
             </div>
 
             <div class="field">
-              <div class="field-label">允许的跨域来源（CORS）</div>
-              <p class="field-help origins-hint">给 PikPakWeb 这类在不同域名下调用 MoDL JSON-RPC 的前端使用。只填写来源（协议 + 主机 + 端口），不带路径；同源访问无需添加。留空则只允许同源。</p>
+              <div class="field-label">{{ $t('允许的跨域来源（CORS）') }}</div>
+              <p class="field-help origins-hint">{{ $t('给 PikPakWeb 这类在不同域名下调用 MoDL JSON-RPC 的前端使用。只填写来源（协议 + 主机 + 端口），不带路径；同源访问无需添加。留空则只允许同源。') }}</p>
               <ul v-if="draft.allowed_origins.length" class="origin-list">
                 <li v-for="(o, i) in draft.allowed_origins" :key="o" class="origin-item">
                   <code>{{ o }}</code>
-                  <button type="button" class="icon-btn origin-remove" :aria-label="`移除来源 ${o}`" title="移除" @click="removeOrigin(i)"><AppIcon :path="mdiClose" :size="15" /></button>
+                  <button type="button" class="icon-btn origin-remove" :aria-label="`移除来源 ${o}`" :title="$t('移除')" @click="removeOrigin(i)"><AppIcon :path="mdiClose" :size="15" /></button>
                 </li>
               </ul>
-              <p v-else class="origins-empty">没有任何跨域来源，仅接受同源请求。</p>
+              <p v-else class="origins-empty">{{ $t('没有任何跨域来源，仅接受同源请求。') }}</p>
               <div class="origin-add">
-                <input id="set-origin" v-model="originInput" class="input input--mono" type="url" placeholder="https://pikpak-web-8dq.pages.dev" :aria-invalid="!!errors.allowed_origins" aria-label="添加跨域来源" @keydown.enter.prevent="addOrigin" @input="clearErr('allowed_origins')" />
-                <button type="button" class="btn btn--sm" @click="addOrigin"><AppIcon :path="mdiPlus" :size="15" /> 添加</button>
+                <input id="set-origin" v-model="originInput" class="input input--mono" type="url" placeholder="https://pikpak-web-8dq.pages.dev" :aria-invalid="!!errors.allowed_origins" :aria-label="$t('添加跨域来源')" @keydown.enter.prevent="addOrigin" @input="clearErr('allowed_origins')" />
+                <button type="button" class="btn btn--sm" @click="addOrigin"><AppIcon :path="mdiPlus" :size="15" /> {{ $t('添加') }}</button>
               </div>
               <p v-if="errors.allowed_origins" class="field-error">{{ errors.allowed_origins }}</p>
-              <p v-else class="field-help">示例：<code>https://pikpak-web-8dq.pages.dev</code>。保存后立即生效，无需重启。</p>
+              <p v-else class="field-help">{{ $t('示例：') }}<code>https://pikpak-web-8dq.pages.dev</code>{{ $t('。保存后立即生效，无需重启。') }}</p>
             </div>
           </section>
         </div>
 
         <!-- ── 外观 ── -->
-        <div v-else-if="tab === 'appearance'" role="tabpanel" aria-label="外观设置">
+        <div v-else-if="tab === 'appearance'" role="tabpanel" :aria-label="$t('外观设置')">
           <section class="set-card panel">
             <div class="card-head">
-              <h2 class="card-title"><AppIcon :path="mdiPaletteOutline" :size="17" /> 主题</h2>
-              <p class="card-desc">选择后立即生效，只保存在这台设备的浏览器里，不影响其他设备。</p>
+              <h2 class="card-title"><AppIcon :path="mdiPaletteOutline" :size="17" /> {{ $t('主题') }}</h2>
+              <p class="card-desc">{{ $t('选择后立即生效，只保存在这台设备的浏览器里，不影响其他设备。') }}</p>
             </div>
-            <div class="choice-grid choice-grid--3" role="radiogroup" aria-label="主题">
+            <div class="choice-grid choice-grid--3" role="radiogroup" :aria-label="$t('主题')">
               <button
                 v-for="opt in themeOptions" :key="opt.id" type="button" role="radio" :aria-checked="ui.themePref === opt.id"
                 class="choice-card" :class="{ 'is-active': ui.themePref === opt.id }" @click="setTheme(opt.id)"
@@ -499,10 +500,10 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
           </section>
           <section class="set-card panel">
             <div class="card-head">
-              <h2 class="card-title"><AppIcon :path="mdiTuneVariant" :size="17" /> 列表密度</h2>
-              <p class="card-desc">只影响任务列表每行的高度，立即生效。</p>
+              <h2 class="card-title"><AppIcon :path="mdiTuneVariant" :size="17" /> {{ $t('列表密度') }}</h2>
+              <p class="card-desc">{{ $t('只影响任务列表每行的高度，立即生效。') }}</p>
             </div>
-            <div class="choice-grid choice-grid--2" role="radiogroup" aria-label="列表密度">
+            <div class="choice-grid choice-grid--2" role="radiogroup" :aria-label="$t('列表密度')">
               <button
                 v-for="opt in densityOptions" :key="opt.id" type="button" role="radio" :aria-checked="ui.density === opt.id"
                 class="choice-card choice-card--density" :class="{ 'is-active': ui.density === opt.id }" @click="setDensity(opt.id)"
@@ -520,7 +521,7 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
         </div>
 
         <!-- ── 快捷键 ── -->
-        <div v-else role="tabpanel" aria-label="快捷键">
+        <div v-else role="tabpanel" :aria-label="$t('快捷键')">
           <div v-for="group in shortcutGroups" :key="group.title" class="set-card panel shortcut-card">
             <h2 class="card-title shortcut-title">{{ group.title }}</h2>
             <ul class="shortcut-list">
@@ -534,15 +535,15 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
               </li>
             </ul>
           </div>
-          <p class="shortcut-foot">在输入框内打字时，单键快捷键不会触发；<kbd class="key">Ctrl</kbd> + <kbd class="key">A</kbd> 在输入框内是选中全部文本。</p>
+          <p class="shortcut-foot">{{ $t('在输入框内打字时，单键快捷键不会触发；') }}<kbd class="key">Ctrl</kbd> + <kbd class="key">A</kbd> {{ $t('在输入框内是选中全部文本。') }}</p>
         </div>
 
         <!-- 未保存更改条 -->
-        <div v-if="dirty && (tab === 'download' || tab === 'network')" class="unsaved-bar" role="region" aria-label="未保存的更改">
+        <div v-if="dirty && (tab === 'download' || tab === 'network')" class="unsaved-bar" role="region" :aria-label="$t('未保存的更改')">
           <span class="unsaved-dot" aria-hidden="true" />
-          <span class="unsaved-text">有未保存的更改</span>
+          <span class="unsaved-text">{{ $t('有未保存的更改') }}</span>
           <span class="unsaved-spacer" />
-          <button type="button" class="btn btn--sm" :disabled="settings.saving" @click="discard"><AppIcon :path="mdiUndoVariant" :size="15" /> 放弃更改</button>
+          <button type="button" class="btn btn--sm" :disabled="settings.saving" @click="discard"><AppIcon :path="mdiUndoVariant" :size="15" /> {{ $t('放弃更改') }}</button>
           <button type="button" class="btn btn--primary btn--sm" :disabled="settings.saving" data-testid="save-settings" @click="save">
             <AppIcon :path="settings.saving ? mdiLoading : mdiCheck" :size="15" :class="{ 'icon-spin': settings.saving }" />
             {{ settings.saving ? '保存中…' : '保存更改' }}

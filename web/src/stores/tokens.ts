@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 import { defineStore } from 'pinia';
 import { getApi } from '@/services';
 import { errorMessage } from '@/utils/errors';
@@ -23,7 +24,7 @@ export const useTokensStore = defineStore('tokens', {
         this.activity = payload.activity;
         this.loaded = true;
       } catch (e) {
-        this.error = errorMessage(e, '加载 RPC 凭据失败，请稍后重试。');
+        this.error = errorMessage(e, tr('加载 RPC 凭据失败，请稍后重试。'));
       } finally {
         this.loading = false;
       }

@@ -1,10 +1,11 @@
+import { t as tr } from '@/i18n';
 import type { ApiToken, RpcScope, AuditEntry } from '@/types/api';
 
 export const SCOPE_INFO: Record<RpcScope, { label: string; description: string }> = {
-  read: { label: 'read', description: '查看任务列表、状态与文件信息' },
-  add: { label: 'add', description: '添加 URL / 磁力 / 种子任务' },
-  control: { label: 'control', description: '暂停、继续、重试、移除与删除任务' },
-  manage: { label: 'manage', description: '修改全局设置、清理下载结果' },
+  read: { label: 'read', get description() { return tr('查看任务列表、状态与文件信息'); } },
+  add: { label: 'add', get description() { return tr('添加 URL / 磁力 / 种子任务'); } },
+  control: { label: 'control', get description() { return tr('暂停、继续、重试、移除与删除任务'); } },
+  manage: { label: 'manage', get description() { return tr('修改全局设置、清理下载结果'); } },
 };
 
 export const ALL_SCOPES: RpcScope[] = ['read', 'add', 'control', 'manage'];
@@ -18,10 +19,10 @@ export interface TokenTemplate {
 }
 
 export const TOKEN_TEMPLATES: TokenTemplate[] = [
-  { id: 'pikpak', name: 'PikPakWeb 推送', hint: 'read + add，够 PikPakWeb 探活、轮询与推送', scopes: ['read', 'add'], recommended: true },
-  { id: 'readonly', name: '只读监控', hint: '只允许查看任务与状态', scopes: ['read'] },
-  { id: 'full', name: '完全控制', hint: '四个 scope 全选，等同于管理员级 RPC 客户端', scopes: ['read', 'add', 'control', 'manage'] },
-  { id: 'custom', name: '自定义', hint: '自己勾选权限范围', scopes: [] },
+  { id: 'pikpak', get name() { return tr('PikPakWeb 推送'); }, get hint() { return tr('read + add，够 PikPakWeb 探活、轮询与推送'); }, scopes: ['read', 'add'], recommended: true },
+  { id: 'readonly', get name() { return tr('只读监控'); }, get hint() { return tr('只允许查看任务与状态'); }, scopes: ['read'] },
+  { id: 'full', get name() { return tr('完全控制'); }, get hint() { return tr('四个 scope 全选，等同于管理员级 RPC 客户端'); }, scopes: ['read', 'add', 'control', 'manage'] },
+  { id: 'custom', get name() { return tr('自定义'); }, get hint() { return tr('自己勾选权限范围'); }, scopes: [] },
 ];
 
 export type TokenStatus = 'active' | 'disabled' | 'expired';
@@ -33,7 +34,7 @@ export function tokenStatus(token: ApiToken, now = Date.now()): TokenStatus {
   return 'active';
 }
 
-export const TOKEN_STATUS_LABELS: Record<TokenStatus, string> = { active: '已启用', disabled: '已禁用', expired: '已过期' };
+export const TOKEN_STATUS_LABELS: Record<TokenStatus, string> = { get active() { return tr('已启用'); }, get disabled() { return tr('已禁用'); }, get expired() { return tr('已过期'); } };
 
 /** “超过 7 天没用”：已启用但最近使用时间超过 7 天，或从未使用。 */
 export function isTokenStale(token: ApiToken, now = Date.now()): boolean {
@@ -58,7 +59,7 @@ export function countTokenFilters(tokens: ApiToken[], now = Date.now()): Record<
   };
 }
 
-export const TOKEN_FILTER_LABELS: Record<TokenFilter, string> = { all: '全部', active: '已启用', disabled: '已禁用', expired: '已过期', stale: '超过 7 天未使用' };
+export const TOKEN_FILTER_LABELS: Record<TokenFilter, string> = { get all() { return tr('全部'); }, get active() { return tr('已启用'); }, get disabled() { return tr('已禁用'); }, get expired() { return tr('已过期'); }, get stale() { return tr('超过 7 天未使用'); } };
 
 export type ExpiryPreset = 'never' | '30' | '90' | '365' | 'custom';
 
@@ -74,22 +75,22 @@ export function expiryFromPreset(preset: ExpiryPreset, customDate?: string, now 
 }
 
 export function scopeSummary(scopes: RpcScope[]): string {
-  return ALL_SCOPES.filter((s) => scopes.includes(s)).join(' + ') || '无权限';
+  return ALL_SCOPES.filter((s) => scopes.includes(s)).join(' + ') || tr('无权限');
 }
 
 export function lastUsedSummary(token: ApiToken, now = Date.now()): string {
-  if (!token.last_used_at) return '从未使用';
+  if (!token.last_used_at) return tr('从未使用');
   const rel = token.last_used_at;
   const diff = now - new Date(rel).getTime();
-  if (diff < 60000) return '刚刚';
-  if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`;
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`;
-  return `${Math.floor(diff / 86400000)} 天前`;
+  if (diff < 60000) return tr('刚刚');
+  if (diff < 3600000) return tr('{n} 分钟前', { n: Math.floor(diff / 60000) });
+  if (diff < 86400000) return tr('{n} 小时前', { n: Math.floor(diff / 3600000) });
+  return tr('{n} 天前', { n: Math.floor(diff / 86400000) });
 }
 
 export function activityOutcomeLabel(e: AuditEntry): string {
-  if (e.outcome === 'ok') return '成功';
-  if (e.outcome === 'denied') return '拒绝';
-  return '错误';
+  if (e.outcome === 'ok') return tr('成功');
+  if (e.outcome === 'denied') return tr('拒绝');
+  return tr('错误');
 }
 

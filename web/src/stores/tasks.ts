@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 import { defineStore } from 'pinia';
 import { getApi } from '@/services';
 import { errorMessage } from '@/utils/errors';
@@ -138,7 +139,7 @@ export const useTasksStore = defineStore('tasks', {
           // 磁链元数据刚解析完成：提示用户确认文件，否则任务会一直停在待确认。
           if (incoming.awaitingConfirmation === true && previous?.awaitingConfirmation !== true) {
             ui.pushToast(`磁链元数据已解析：${taskDisplayName(incoming)}，请选择文件并确认`, {
-              tone: 'default', duration: 6500, actionLabel: '选择文件', action: () => ui.openMagnetConfirm(incoming.gid),
+              tone: 'default', duration: 6500, actionLabel: tr('选择文件'), action: () => ui.openMagnetConfirm(incoming.gid),
             });
           }
           if (i != null) {
@@ -166,7 +167,7 @@ export const useTasksStore = defineStore('tasks', {
       if (event.engine) {
         const wasUnavailable = this.engine?.available === false;
         this.engine = event.engine;
-        if (wasUnavailable && event.engine.available) ui.pushToast('下载引擎已恢复', { tone: 'success' });
+        if (wasUnavailable && event.engine.available) ui.pushToast(tr('下载引擎已恢复'), { tone: 'success' });
       }
       this.lastUpdatedAt = Date.now();
     },
@@ -184,7 +185,7 @@ export const useTasksStore = defineStore('tasks', {
       } catch (e) {
         if (gen !== generation) return;
         this.status = 'error';
-        this.loadError = errorMessage(e, '无法加载任务列表，请稍后重试。');
+        this.loadError = errorMessage(e, tr('无法加载任务列表，请稍后重试。'));
       }
     },
     /** 保留现有行的刷新；失败时按情况保留旧数据并提示（断线由 connection 事件/错误判定）。 */
@@ -203,7 +204,7 @@ export const useTasksStore = defineStore('tasks', {
         if (gen !== generation) return false;
         if (this.tasks.length === 0) {
           this.status = 'error';
-          this.loadError = errorMessage(e, '无法加载任务列表，请稍后重试。');
+          this.loadError = errorMessage(e, tr('无法加载任务列表，请稍后重试。'));
         } else {
           this.connection = 'disconnected';
         }
@@ -241,11 +242,11 @@ export const useTasksStore = defineStore('tasks', {
         if (reconnectTimer != null) { clearTimeout(reconnectTimer); reconnectTimer = null; }
         if (this.status !== 'ready') this.status = 'ready';
         this.loadError = null;
-        if (!auto) useUiStore().pushToast('已重新连接', { tone: 'success' });
+        if (!auto) useUiStore().pushToast(tr('已重新连接'), { tone: 'success' });
       } catch (e) {
         if (gen === generation) {
           this.reconnectAttempt += 1;
-          if (!auto) useUiStore().pushToast(errorMessage(e, '重连失败，请稍后再试。'), { tone: 'error' });
+          if (!auto) useUiStore().pushToast(errorMessage(e, tr('重连失败，请稍后再试。')), { tone: 'error' });
         }
       } finally {
         if (gen === generation) {
@@ -270,7 +271,7 @@ export const useTasksStore = defineStore('tasks', {
         if (this.status !== 'ready') this.status = 'ready';
         this.loadError = null;
       } catch (e) {
-        if (gen === generation) useUiStore().pushToast(errorMessage(e, '重试下载引擎失败，请稍后再试。'), { tone: 'error' });
+        if (gen === generation) useUiStore().pushToast(errorMessage(e, tr('重试下载引擎失败，请稍后再试。')), { tone: 'error' });
       } finally {
         if (gen === generation) this.refreshing = false;
       }
@@ -320,7 +321,7 @@ export const useTasksStore = defineStore('tasks', {
       } catch (e) {
         if (fileContextSeq.get(gid) !== seq) return null;
         delete this.fileContexts[gid];
-        this.fileContextErrors[gid] = errorMessage(e, '无法检查任务文件状态，请稍后重试。');
+        this.fileContextErrors[gid] = errorMessage(e, tr('无法检查任务文件状态，请稍后重试。'));
         return null;
       } finally {
         if (fileContextSeq.get(gid) === seq) delete this.fileContextLoading[gid];

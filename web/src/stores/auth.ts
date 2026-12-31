@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 import { defineStore } from 'pinia';
 import { getApi } from '@/services';
 import { errorMessage } from '@/utils/errors';
@@ -233,7 +234,7 @@ export const useAuthStore = defineStore('auth', {
           }
         }
       } catch (e) {
-        this.error = errorMessage(e, '无法连接到 NAS，请检查网络后刷新页面。');
+        this.error = errorMessage(e, tr('无法连接到 NAS，请检查网络后刷新页面。'));
       } finally {
         this.ready = true;
       }
@@ -249,7 +250,7 @@ export const useAuthStore = defineStore('auth', {
         this.needsSetup = false;
         return true;
       } catch (e) {
-        this.error = errorMessage(e, '登录失败，请稍后重试。');
+        this.error = errorMessage(e, tr('登录失败，请稍后重试。'));
         return false;
       } finally {
         this.loading = false;
@@ -267,7 +268,7 @@ export const useAuthStore = defineStore('auth', {
         this.admin = await getApi().me();
         return true;
       } catch (e) {
-        this.error = errorMessage(e, '初始化失败，请稍后重试。');
+        this.error = errorMessage(e, tr('初始化失败，请稍后重试。'));
         return false;
       } finally {
         this.loading = false;

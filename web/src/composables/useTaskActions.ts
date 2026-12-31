@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 import { nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useTasksStore } from '@/stores/tasks';
@@ -35,16 +36,16 @@ export function useTaskActions() {
     try {
       await tasks.pauseOrResume(task);
     } catch (e) {
-      ui.pushToast(errorMessage(e, '操作失败，任务状态可能已变化。'), { tone: 'error' });
+      ui.pushToast(errorMessage(e, tr('操作失败，任务状态可能已变化。')), { tone: 'error' });
     }
   }
 
   async function retry(task: Task): Promise<void> {
     try {
       await tasks.retryTask(task);
-      ui.pushToast('已重新加入队列', { tone: 'success' });
+      ui.pushToast(tr('已重新加入队列'), { tone: 'success' });
     } catch (e) {
-      ui.pushToast(errorMessage(e, '重试失败，请稍后再试。'), { tone: 'error' });
+      ui.pushToast(errorMessage(e, tr('重试失败，请稍后再试。')), { tone: 'error' });
     }
   }
 
@@ -52,20 +53,20 @@ export function useTaskActions() {
     if (!text) { ui.pushToast(emptyMessage, { tone: 'warning' }); return; }
     const ok = await copyText(text);
     if (ok) ui.pushToast(okMessage, { tone: 'success' });
-    else ui.pushToast('复制失败，请手动选择文本复制。', { tone: 'error' });
+    else ui.pushToast(tr('复制失败，请手动选择文本复制。'), { tone: 'error' });
   }
 
   function copySource(task: Task): Promise<void> {
     const uri = task.uris?.[0];
-    return copyWithToast(uri, '已复制源链接', '这个任务没有可复制的源链接');
+    return copyWithToast(uri, tr('已复制源链接'), tr('这个任务没有可复制的源链接'));
   }
 
   function copyPath(task: Task): Promise<void> {
-    return copyWithToast(task.dir, '已复制路径', '这个任务没有保存路径');
+    return copyWithToast(task.dir, tr('已复制路径'), tr('这个任务没有保存路径'));
   }
 
   function copyGid(task: Task): Promise<void> {
-    return copyWithToast(task.gid, '已复制 GID', '没有 GID');
+    return copyWithToast(task.gid, tr('已复制 GID'), tr('没有 GID'));
   }
 
   // ── 本地文件动作：每次打开前强制重取文件上下文，绝不使用渲染时的旧路径 ──────
@@ -82,13 +83,13 @@ export function useTaskActions() {
       ui.pushToast(FNOS_HOST_ONLY_MESSAGE, { tone: 'warning', duration: 6000 });
       return;
     }
-    ui.pushToast(result.message || '调用飞牛文件功能失败，请稍后重试。', { tone: 'error', duration: 5200 });
+    ui.pushToast(result.message || tr('调用飞牛文件功能失败，请稍后重试。'), { tone: 'error', duration: 5200 });
   }
 
   async function freshFileContext(task: Task): Promise<TaskFileContext | null> {
     const context = await tasks.loadFileContext(task.gid, true);
     if (!context) {
-      ui.pushToast(tasks.fileContextErrors[task.gid] || '无法读取任务文件信息，请稍后重试。', { tone: 'error', duration: 5200 });
+      ui.pushToast(tasks.fileContextErrors[task.gid] || tr('无法读取任务文件信息，请稍后重试。'), { tone: 'error', duration: 5200 });
     }
     return context;
   }
@@ -99,7 +100,7 @@ export function useTaskActions() {
     const context = await freshFileContext(task);
     if (!context) return;
     if (!context.openFilePath) {
-      ui.pushToast('这个任务没有可单独打开的文件；多文件任务请在文件管理器中查看。', { tone: 'warning', duration: 4200 });
+      ui.pushToast(tr('这个任务没有可单独打开的文件；多文件任务请在文件管理器中查看。'), { tone: 'warning', duration: 4200 });
       return;
     }
     handleHostResult(await openFile(context.openFilePath));
@@ -150,12 +151,12 @@ export function useTaskActions() {
     try {
       outcomes = await tasks.runBulk(action, gids);
     } catch (e) {
-      ui.pushToast(errorMessage(e, '批量操作失败，请稍后重试。'), { tone: 'error' });
+      ui.pushToast(errorMessage(e, tr('批量操作失败，请稍后重试。')), { tone: 'error' });
       return;
     }
     const ok = outcomes.filter((o) => o.ok).length;
     const fail = outcomes.length - ok;
-    const verb = action === 'pause' ? '已暂停' : action === 'unpause' ? '已继续' : '已重试';
+    const verb = action === 'pause' ? tr('已暂停') : action === 'unpause' ? tr('已继续') : tr('已重试');
     const summary = `${verb} ${ok} 个任务${fail ? `，${fail} 个失败` : ''}`;
     const items = outcomesToItems(outcomes, before);
     ui.setBatchResult({
@@ -167,9 +168,9 @@ export function useTaskActions() {
     if (fail > 0) ui.pushToast(`${title}：${ok} 个成功，${fail} 个失败，详情见列表上方`, { tone: 'warning', duration: 5000 });
   }
 
-  async function bulkPause(): Promise<void> { await executeBulk('pause', [...tasks.selected], '批量暂停'); }
-  async function bulkResume(): Promise<void> { await executeBulk('unpause', [...tasks.selected], '批量继续'); }
-  async function bulkRetry(): Promise<void> { await executeBulk('retry', [...tasks.selected], '批量重试'); }
+  async function bulkPause(): Promise<void> { await executeBulk('pause', [...tasks.selected], tr('批量暂停')); }
+  async function bulkResume(): Promise<void> { await executeBulk('unpause', [...tasks.selected], tr('批量继续')); }
+  async function bulkRetry(): Promise<void> { await executeBulk('retry', [...tasks.selected], tr('批量重试')); }
 
   function bulkRequestDelete(mode: 'remove' | 'delete'): void {
     if (!tasks.selected.length) return;
@@ -178,26 +179,26 @@ export function useTaskActions() {
 
   async function pauseAll(): Promise<void> {
     const gids = tasks.tasks.filter((t) => t.status === 'active' || t.status === 'waiting').map((t) => t.gid);
-    if (!gids.length) { ui.pushToast('没有可以暂停的任务', { tone: 'default' }); return; }
-    await executeBulk('pause', gids, '全部暂停');
+    if (!gids.length) { ui.pushToast(tr('没有可以暂停的任务'), { tone: 'default' }); return; }
+    await executeBulk('pause', gids, tr('全部暂停'));
   }
 
   async function resumeAll(): Promise<void> {
     // 待确认的磁链任务虽然状态是 paused，但必须由用户确认文件后才能开始。
     const gids = tasks.tasks.filter((t) => t.status === 'paused' && !t.awaitingConfirmation).map((t) => t.gid);
-    if (!gids.length) { ui.pushToast('没有已暂停的任务', { tone: 'default' }); return; }
-    await executeBulk('unpause', gids, '全部继续');
+    if (!gids.length) { ui.pushToast(tr('没有已暂停的任务'), { tone: 'default' }); return; }
+    await executeBulk('unpause', gids, tr('全部继续'));
   }
 
   async function retryAll(): Promise<void> {
     const gids = tasks.tasks.filter((t) => t.status === 'error').map((t) => t.gid);
-    if (!gids.length) { ui.pushToast('没有失败的任务', { tone: 'default' }); return; }
-    await executeBulk('retry', gids, '全部重试');
+    if (!gids.length) { ui.pushToast(tr('没有失败的任务'), { tone: 'default' }); return; }
+    await executeBulk('retry', gids, tr('全部重试'));
   }
 
   function requestClearCompleted(): void {
     const gids = tasks.tasks.filter((t) => t.status === 'complete').map((t) => t.gid);
-    if (!gids.length) { ui.pushToast('没有已完成的任务', { tone: 'default' }); return; }
+    if (!gids.length) { ui.pushToast(tr('没有已完成的任务'), { tone: 'default' }); return; }
     ui.askDelete('clear', gids, 'toolbar');
   }
 
@@ -210,7 +211,7 @@ export function useTaskActions() {
     try {
       outcomes = await tasks.removeTasks(gids, mode === 'delete');
     } catch (e) {
-      ui.pushToast(errorMessage(e, '操作失败，请稍后重试。'), { tone: 'error' });
+      ui.pushToast(errorMessage(e, tr('操作失败，请稍后重试。')), { tone: 'error' });
       return;
     }
     const okOutcomes = outcomes.filter((o) => o.ok);
@@ -228,17 +229,17 @@ export function useTaskActions() {
       const target = removedTargets[0];
       if (ok === 1) {
         if (mode === 'delete') ui.pushToast(`已删除「${target ? taskDisplayName(target) : '任务'}」及其文件`, { tone: 'success', duration: 4200 });
-        else if (mode === 'clear') ui.pushToast('已清除记录，文件保留在原位置', { tone: 'success' });
+        else if (mode === 'clear') ui.pushToast(tr('已清除记录，文件保留在原位置'), { tone: 'success' });
         else ui.pushToast(`已移除，文件保留在 ${target?.dir ?? '原位置'}`, { tone: 'success', duration: 4600 });
       } else {
-        const message = outcomes[0]?.message ?? '操作失败';
+        const message = outcomes[0]?.message ?? tr('操作失败');
         ui.pushToast(message, { tone: 'error' });
-        ui.setBatchResult({ title: mode === 'delete' ? '删除任务和文件' : '移除任务', summary: `操作失败：${message}`, tone: 'danger', items: outcomesToItems(outcomes, before) });
+        ui.setBatchResult({ title: mode === 'delete' ? tr('删除任务和文件') : tr('移除任务'), summary: `操作失败：${message}`, tone: 'danger', items: outcomesToItems(outcomes, before) });
       }
       return;
     }
 
-    const title = mode === 'delete' ? '批量删除' : mode === 'clear' ? '清空已完成' : '批量移除';
+    const title = mode === 'delete' ? tr('批量删除') : mode === 'clear' ? tr('清空已完成') : tr('批量移除');
     let summary: string;
     if (mode === 'delete') summary = `已删除 ${ok} 个任务及其文件${fail ? `，${fail} 个失败` : ''}`;
     else if (mode === 'clear') summary = `已清除 ${ok} 条记录，文件保留在原位置${fail ? `，${fail} 个失败` : ''}`;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import { VNavigationDrawer } from 'vuetify/components';
@@ -29,17 +30,17 @@ const diagnosticsOpen = ref(false);
 const embedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
 
 const tabs = [
-  { name: 'downloads', to: '/downloads', label: '下载', icon: mdiTrayArrowDown },
-  { name: 'completed', to: '/completed', label: '已完成', icon: mdiCheckCircleOutline },
-  { name: 'failed', to: '/failed', label: '失败', icon: mdiAlertCircleOutline },
+  { name: 'downloads', to: '/downloads', label: tr('下载'), icon: mdiTrayArrowDown },
+  { name: 'completed', to: '/completed', label: tr('已完成'), icon: mdiCheckCircleOutline },
+  { name: 'failed', to: '/failed', label: tr('失败'), icon: mdiAlertCircleOutline },
 ];
 
 const createBlockReason = computed(() => {
-  if (tasks.connection === 'disconnected') return '与 NAS 的连接已断开，暂时无法新建任务';
-  if (tasks.status === 'error') return '任务列表加载失败，请先重试加载';
-  if (tasks.status === 'loading' || tasks.status === 'idle') return '正在加载任务列表…';
-  if (tasks.engineBlocked) return tasks.engine?.restarting ? '下载引擎正在重启，暂时无法新建任务' : '下载引擎未就绪，暂时无法新建任务';
-  if (!settings.hasDirs) return '尚未授权下载目录，请先在设置页用「从飞牛选择目录」授权';
+  if (tasks.connection === 'disconnected') return tr('与 NAS 的连接已断开，暂时无法新建任务');
+  if (tasks.status === 'error') return tr('任务列表加载失败，请先重试加载');
+  if (tasks.status === 'loading' || tasks.status === 'idle') return tr('正在加载任务列表…');
+  if (tasks.engineBlocked) return tasks.engine?.restarting ? tr('下载引擎正在重启，暂时无法新建任务') : tr('下载引擎未就绪，暂时无法新建任务');
+  if (!settings.hasDirs) return tr('尚未授权下载目录，请先在设置页用「从飞牛选择目录」授权');
   return '';
 });
 
@@ -121,26 +122,26 @@ onBeforeUnmount(() => {
 
       <VNavigationDrawer
         v-model="ui.mobileNavOpen" location="start" temporary :width="272" class="mobile-drawer"
-        aria-label="导航菜单"
+        :aria-label="$t('导航菜单')"
       >
         <AppSidebar mobile @navigate="ui.setMobileNav(false)" @diagnostics="openDiagnostics" />
       </VNavigationDrawer>
 
       <div class="main-col">
         <header class="mobile-bar">
-          <button type="button" class="icon-btn mobile-menu" aria-label="打开导航菜单" @click="ui.setMobileNav(true)">
+          <button type="button" class="icon-btn mobile-menu" :aria-label="$t('打开导航菜单')" @click="ui.setMobileNav(true)">
             <AppIcon :path="mdiMenu" :size="22" />
           </button>
-          <RouterLink to="/downloads" class="mobile-brand-mark" aria-label="MoDL 首页" @click="ui.setMobileNav(false)">
+          <RouterLink to="/downloads" class="mobile-brand-mark" :aria-label="$t('MoDL 首页')" @click="ui.setMobileNav(false)">
             <img src="/favicon.svg" width="24" height="24" alt="" />
           </RouterLink>
           <span class="mobile-page-title">{{ route.meta.title ?? 'MoDL' }}</span>
           <span class="mobile-bar-spacer" />
           <button
             v-if="isTasksView" type="button" class="btn btn--primary mobile-new"
-            :disabled="!!createBlockReason" :title="createBlockReason || '新建任务（N）'" @click="openNewTask"
+            :disabled="!!createBlockReason" :title="createBlockReason || tr('新建任务（N）')" @click="openNewTask"
           >
-            <AppIcon :path="mdiPlus" :size="17" /> 新建
+            <AppIcon :path="mdiPlus" :size="17" /> {{ $t('新建') }}
           </button>
         </header>
 
@@ -150,7 +151,7 @@ onBeforeUnmount(() => {
           <component :is="Component" :key="route.name ?? route.path" />
         </RouterView>
 
-        <nav class="mobile-tabs" aria-label="主要页面">
+        <nav class="mobile-tabs" :aria-label="$t('主要页面')">
           <RouterLink
             v-for="tab in tabs" :key="tab.name" :to="tab.to" class="mtab"
             :class="{ 'is-active': route.name === tab.name }"

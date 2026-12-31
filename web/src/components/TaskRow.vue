@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, onMounted, ref, watch } from 'vue';
 import { VList, VListItem, VMenu, VTooltip, VDivider } from 'vuetify/components';
 import {
@@ -40,22 +41,22 @@ const percent = computed(() => {
   return Math.min(99, Math.floor(percentOf(props.task.completedBytes, props.task.totalBytes)));
 });
 const statusInfo = computed<{ label: string; tone: 'active' | 'waiting' | 'paused' | 'complete' | 'error' | 'removing' | 'meta' | 'confirm' }>(() => {
-  if (isMeta.value) return { label: '获取元数据', tone: 'meta' };
-  if (isConfirm.value) return { label: '待确认', tone: 'confirm' };
+  if (isMeta.value) return { label: tr('获取元数据'), tone: 'meta' };
+  if (isConfirm.value) return { label: tr('待确认'), tone: 'confirm' };
   switch (props.task.status) {
-    case 'active': return { label: '下载中', tone: 'active' };
-    case 'waiting': return { label: '等待中', tone: 'waiting' };
-    case 'paused': return { label: '已暂停', tone: 'paused' };
-    case 'complete': return { label: '已完成', tone: 'complete' };
-    case 'error': return { label: '失败', tone: 'error' };
-    case 'removing': return { label: '移除中', tone: 'removing' };
-    default: return { label: '未知', tone: 'waiting' };
+    case 'active': return { label: tr('下载中'), tone: 'active' };
+    case 'waiting': return { label: tr('等待中'), tone: 'waiting' };
+    case 'paused': return { label: tr('已暂停'), tone: 'paused' };
+    case 'complete': return { label: tr('已完成'), tone: 'complete' };
+    case 'error': return { label: tr('失败'), tone: 'error' };
+    case 'removing': return { label: tr('移除中'), tone: 'removing' };
+    default: return { label: tr('未知'), tone: 'waiting' };
   }
 });
 const sizeText = computed(() => (props.task.totalBytes > 0 ? formatBytes(props.task.totalBytes) : '—'));
 const sizeTitle = computed(() => (props.task.totalBytes > 0
-  ? '已完成 ' + formatBytes(props.task.completedBytes) + ' / 共 ' + formatBytes(props.task.totalBytes)
-  : '大小未知'));
+  ? tr('已完成 ') + formatBytes(props.task.completedBytes) + tr(' / 共 ') + formatBytes(props.task.totalBytes)
+  : tr('大小未知')));
 const etaText = computed(() => {
   if (props.task.status !== 'active' || isMeta.value) return '—';
   return formatEta(props.task.etaSeconds).replace(/^剩余\s*/, '') || '—';
@@ -63,22 +64,22 @@ const etaText = computed(() => {
 const connText = computed(() => (props.task.status === 'active' && !isMeta.value ? String(props.task.connections ?? 0) : '—'));
 const timeValue = computed(() => (props.view === 'completed' ? props.task.completedAt : props.task.addedAt));
 const timeText = computed(() => formatSmartDateTime(timeValue.value ?? null));
-const timeTitle = computed(() => (props.view === 'completed' ? '完成时间：' : '添加时间：') + (timeValue.value ?? '—'));
+const timeTitle = computed(() => (props.view === 'completed' ? tr('完成时间：') : tr('添加时间：')) + (timeValue.value ?? '—'));
 const sublineText = computed(() => {
   if (isConfirm.value) {
-    return '已解析 ' + props.task.filesCount + ' 个文件 · 共 ' + formatBytes(props.task.totalBytes) + ' · 确认后开始下载';
+    return tr('已解析 ') + props.task.filesCount + tr(' 个文件 · 共 ') + formatBytes(props.task.totalBytes) + tr(' · 确认后开始下载');
   }
   const dir = props.task.dir?.trim();
   if (props.task.status === 'waiting' && props.task.queuePosition != null) {
-    return '排队第 ' + props.task.queuePosition + ' 位' + (dir ? ' · ' + dir : '');
+    return tr('排队第 ') + props.task.queuePosition + tr(' 位') + (dir ? ' · ' + dir : '');
   }
-  return dir ? '保存到 ' + dir : '';
+  return dir ? tr('保存到 ') + dir : '';
 });
 const errorText = computed(() => describeTaskError(props.task));
 const speedText = computed(() => (props.task.status === 'active' && !isMeta.value ? formatSpeed(props.task.downloadSpeed) : ''));
 const completedLabel = computed(() => formatSmartDateTime(props.task.completedAt));
 const canToggle = computed(() => props.view === 'downloads' && !isConfirm.value && (props.task.status === 'active' || props.task.status === 'waiting' || props.task.status === 'paused'));
-const pauseLabel = computed(() => (props.task.status === 'paused' ? '继续' : '暂停'));
+const pauseLabel = computed(() => (props.task.status === 'paused' ? tr('继续') : tr('暂停')));
 
 // 已完成任务：本地文件存在性（按需加载，不轮询）。
 const fileContext = computed(() => tasks.fileContexts[props.task.gid] ?? null);
@@ -99,18 +100,18 @@ const fileState = computed(() => {
 const fileManagerItem = computed<MenuItem>(() => {
   const ctx = fileContext.value;
   if (host.hostKind.value === null) {
-    return { key: 'open-file-manager', label: '在文件管理器中打开', icon: mdiFolderOpenOutline, disabled: true, hint: '正在检测运行环境…' };
+    return { key: 'open-file-manager', label: tr('在文件管理器中打开'), icon: mdiFolderOpenOutline, disabled: true, hint: tr('正在检测运行环境…') };
   }
   if (!host.hostSupported.value) {
     return {
-      key: 'open-file-manager', label: '在文件管理器中打开（仅 fnOS 宿主）', icon: mdiFolderOpenOutline, disabled: true,
-      hint: '请在 fnOS 桌面端或手机 App 中使用',
+      key: 'open-file-manager', label: tr('在文件管理器中打开（仅 fnOS 宿主）'), icon: mdiFolderOpenOutline, disabled: true,
+      hint: tr('请在 fnOS 桌面端或手机 App 中使用'),
     };
   }
-  if (fileContextLoading.value) return { key: 'open-file-manager', label: '在文件管理器中打开', icon: mdiFolderOpenOutline, disabled: true, hint: '正在检查任务文件…' };
-  if (!ctx) return { key: 'open-file-manager', label: '在文件管理器中打开', icon: mdiFolderOpenOutline, disabled: true, hint: fileContextError.value || '文件状态未知，请打开详情重新检查' };
-  if (!ctx.fileManagerPath) return { key: 'open-file-manager', label: '在文件管理器中打开', icon: mdiFolderOpenOutline, disabled: true, hint: fileContextLabel(ctx) };
-  return { key: 'open-file-manager', label: '在文件管理器中打开', icon: mdiFolderOpenOutline };
+  if (fileContextLoading.value) return { key: 'open-file-manager', label: tr('在文件管理器中打开'), icon: mdiFolderOpenOutline, disabled: true, hint: tr('正在检查任务文件…') };
+  if (!ctx) return { key: 'open-file-manager', label: tr('在文件管理器中打开'), icon: mdiFolderOpenOutline, disabled: true, hint: fileContextError.value || tr('文件状态未知，请打开详情重新检查') };
+  if (!ctx.fileManagerPath) return { key: 'open-file-manager', label: tr('在文件管理器中打开'), icon: mdiFolderOpenOutline, disabled: true, hint: fileContextLabel(ctx) };
+  return { key: 'open-file-manager', label: tr('在文件管理器中打开'), icon: mdiFolderOpenOutline };
 });
 
 type MenuKey = 'details' | 'open-file-manager' | 'confirm' | 'toggle' | 'retry' | 'copy-source' | 'copy-path' | 'remove' | 'delete' | 'divider';
@@ -118,27 +119,27 @@ interface MenuItem { key: MenuKey; label?: string; icon?: string; danger?: boole
 
 const menuItems = computed<MenuItem[]>(() => {
   const t = props.task;
-  const items: MenuItem[] = [{ key: 'details', label: '查看详情', icon: mdiEyeOutline }];
+  const items: MenuItem[] = [{ key: 'details', label: tr('查看详情'), icon: mdiEyeOutline }];
   if (t.status === 'complete') items.push(fileManagerItem.value);
   if (isConfirm.value) {
-    items.push({ key: 'confirm', label: '选择文件并开始下载', icon: mdiFileCheckOutline, disabled: blocked.value || pending.value });
+    items.push({ key: 'confirm', label: tr('选择文件并开始下载'), icon: mdiFileCheckOutline, disabled: blocked.value || pending.value });
   }
   if (props.view === 'downloads' && canToggle.value) {
     items.push({ key: 'toggle', label: pauseLabel.value, icon: t.status === 'paused' ? mdiPlay : mdiPause, disabled: blocked.value || pending.value });
   }
   if (props.view === 'failed') {
-    items.push({ key: 'retry', label: '重试', icon: mdiRestart, disabled: blocked.value || pending.value });
+    items.push({ key: 'retry', label: tr('重试'), icon: mdiRestart, disabled: blocked.value || pending.value });
   }
   items.push({ key: 'divider' });
-  items.push({ key: 'copy-source', label: '复制源链接', icon: mdiLinkVariant, disabled: !(t.uris?.length) });
-  items.push({ key: 'copy-path', label: '复制保存路径', icon: mdiFolderOutline });
+  items.push({ key: 'copy-source', label: tr('复制源链接'), icon: mdiLinkVariant, disabled: !(t.uris?.length) });
+  items.push({ key: 'copy-path', label: tr('复制保存路径'), icon: mdiFolderOutline });
   items.push({ key: 'divider' });
   if (props.view === 'completed') {
-    items.push({ key: 'remove', label: '移除记录（保留文件）', icon: mdiDeleteOutline, disabled: blocked.value });
+    items.push({ key: 'remove', label: tr('移除记录（保留文件）'), icon: mdiDeleteOutline, disabled: blocked.value });
   } else {
-    items.push({ key: 'remove', label: '移除任务', icon: mdiDeleteOutline, disabled: blocked.value });
+    items.push({ key: 'remove', label: tr('移除任务'), icon: mdiDeleteOutline, disabled: blocked.value });
   }
-  items.push({ key: 'delete', label: '删除任务和文件…', icon: mdiTrashCanOutline, danger: true, disabled: blocked.value });
+  items.push({ key: 'delete', label: tr('删除任务和文件…'), icon: mdiTrashCanOutline, danger: true, disabled: blocked.value });
   return items;
 });
 
@@ -213,7 +214,7 @@ void mdiContentCopy;
     <div class="cell cell-check task-col-check" @click.stop>
       <button
         type="button" class="check" role="checkbox" :aria-checked="selected ? 'true' : 'false'"
-        :aria-label="'选择 ' + name" @click="onCheckClick"
+        :aria-label="tr('选择 ') + name" @click="onCheckClick"
       >
         <AppIcon v-if="selected" :path="mdiCheck" :size="12" />
       </button>
@@ -247,7 +248,7 @@ void mdiContentCopy;
           </span>
           <span class="sub-text" :title="sublineText">{{ sublineText }}</span>
           <button v-if="isConfirm" type="button" class="inline-confirm" :disabled="blocked || pending" @click.stop="actions.openMagnetConfirm(task)">
-            选择文件
+            {{ $t('选择文件') }}
           </button>
         </div>
       </div>
@@ -258,7 +259,7 @@ void mdiContentCopy;
     <div
       class="cell cell-progress task-col-progress"
       :role="isMeta ? undefined : 'progressbar'" :aria-valuenow="isMeta ? undefined : percent"
-      aria-valuemin="0" aria-valuemax="100" :aria-label="name + ' 下载进度'"
+      aria-valuemin="0" aria-valuemax="100" :aria-label="name + tr(' 下载进度')"
     >
       <div class="progress" :class="'tone-' + statusInfo.tone">
         <div class="progress-fill" :style="{ width: percent + '%' }" />
@@ -279,22 +280,22 @@ void mdiContentCopy;
 
     <div class="cell cell-actions task-col-actions" @click.stop>
       <button
-        v-if="isConfirm" type="button" class="icon-btn row-act row-confirm" :aria-label="'选择文件并确认：' + name"
-        :title="blocked ? '下载引擎暂不可用，无法操作' : '选择文件并确认'" :disabled="blocked || pending"
+        v-if="isConfirm" type="button" class="icon-btn row-act row-confirm" :aria-label="tr('选择文件并确认：') + name"
+        :title="blocked ? tr('下载引擎暂不可用，无法操作') : tr('选择文件并确认')" :disabled="blocked || pending"
         @click="actions.openMagnetConfirm(task)"
       >
         <AppIcon :path="pending ? mdiLoading : mdiFileCheckOutline" :size="17" :class="{ 'icon-spin': pending }" />
       </button>
       <button
         v-if="canToggle" type="button" class="icon-btn row-act row-pause"
-        :aria-label="pauseLabel + ' ' + name" :title="blocked ? '下载引擎暂不可用，无法操作' : pauseLabel"
+        :aria-label="pauseLabel + ' ' + name" :title="blocked ? tr('下载引擎暂不可用，无法操作') : pauseLabel"
         :disabled="blocked || pending" @click="actions.togglePause(task)"
       >
         <AppIcon :path="pending ? mdiLoading : task.status === 'paused' ? mdiPlay : mdiPause" :size="17" :class="{ 'icon-spin': pending }" />
       </button>
       <VMenu content-class="app-menu" location="bottom end" :offset="[0, 4]" @update:model-value="onMenuModel">
         <template #activator="{ props: menuProps }">
-          <button type="button" class="icon-btn row-act" v-bind="menuProps" :aria-label="'更多操作：' + name" title="更多操作">
+          <button type="button" class="icon-btn row-act" v-bind="menuProps" :aria-label="tr('更多操作：') + name" :title="$t('更多操作')">
             <AppIcon :path="mdiDotsVertical" :size="17" />
           </button>
         </template>

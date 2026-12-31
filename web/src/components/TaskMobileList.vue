@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t as tr } from '@/i18n';
 import { computed, onMounted, ref, watch } from 'vue';
 import { VList, VListItem, VMenu, VDivider } from 'vuetify/components';
 import {
@@ -39,19 +40,19 @@ interface MobileCard {
 const cards = computed<MobileCard[]>(() => props.tasks.map((task) => {
   const isMeta = task.metaPending === true && task.status === 'active';
   const percent = task.status === 'complete' ? 100 : Math.min(99, Math.floor(percentOf(task.completedBytes, task.totalBytes)));
-  let statusLabel = '未知';
+  let statusLabel = tr('未知');
   let tone: Tone = 'waiting';
-  if (isMeta) { statusLabel = '获取元数据'; tone = 'meta'; }
-  else if (task.status === 'active') { statusLabel = '下载中'; tone = 'active'; }
-  else if (task.status === 'waiting') { statusLabel = '等待中'; tone = 'waiting'; }
-  else if (task.status === 'paused') { statusLabel = '已暂停'; tone = 'paused'; }
-  else if (task.status === 'complete') { statusLabel = '已完成'; tone = 'complete'; }
-  else if (task.status === 'error') { statusLabel = '失败'; tone = 'error'; }
-  else if (task.status === 'removing') { statusLabel = '移除中'; tone = 'removing'; }
+  if (isMeta) { statusLabel = tr('获取元数据'); tone = 'meta'; }
+  else if (task.status === 'active') { statusLabel = tr('下载中'); tone = 'active'; }
+  else if (task.status === 'waiting') { statusLabel = tr('等待中'); tone = 'waiting'; }
+  else if (task.status === 'paused') { statusLabel = tr('已暂停'); tone = 'paused'; }
+  else if (task.status === 'complete') { statusLabel = tr('已完成'); tone = 'complete'; }
+  else if (task.status === 'error') { statusLabel = tr('失败'); tone = 'error'; }
+  else if (task.status === 'removing') { statusLabel = tr('移除中'); tone = 'removing'; }
   const dir = task.dir?.trim() ?? '';
   const subline = task.status === 'waiting' && task.queuePosition != null
-    ? '排队第 ' + task.queuePosition + ' 位' + (dir ? ' · ' + dir : '')
-    : (dir ? '保存到 ' + dir : '');
+    ? tr('排队第 ') + task.queuePosition + tr(' 位') + (dir ? ' · ' + dir : '')
+    : (dir ? tr('保存到 ') + dir : '');
   const pending = tasksStore.pendingGids[task.gid] === true;
   const fc = tasksStore.fileContexts[task.gid] ?? null;
   const fcLoading = tasksStore.fileContextLoading[task.gid] === true;
@@ -69,9 +70,9 @@ const cards = computed<MobileCard[]>(() => props.tasks.map((task) => {
     errorText: describeTaskError(task),
     subline,
     canToggle: props.view === 'downloads' && (task.status === 'active' || task.status === 'waiting' || task.status === 'paused'),
-    pauseLabel: task.status === 'paused' ? '继续' : '暂停',
+    pauseLabel: task.status === 'paused' ? tr('继续') : tr('暂停'),
     pending, blocked: !tasksStore.canMutate,
-    fileLabel, fileTone: fileContextTone(fc, fcLoading, fcError), fileTitle: fileNote ? fullLabel + '：' + fileNote : fullLabel,
+    fileLabel, fileTone: fileContextTone(fc, fcLoading, fcError), fileTitle: fileNote ? fullLabel + tr('：') + fileNote : fullLabel,
   };
 }));
 
@@ -87,7 +88,7 @@ interface MenuItem { key: MenuKey; label?: string; icon?: string; danger?: boole
 
 function menuItems(card: MobileCard): MenuItem[] {
   const t = card.task;
-  const items: MenuItem[] = [{ key: 'details', label: '查看详情', icon: mdiEyeOutline }];
+  const items: MenuItem[] = [{ key: 'details', label: tr('查看详情'), icon: mdiEyeOutline }];
   if (t.status === 'complete') {
     const ctx = tasksStore.fileContexts[t.gid] ?? null;
     const loading = tasksStore.fileContextLoading[t.gid] === true;
@@ -95,27 +96,27 @@ function menuItems(card: MobileCard): MenuItem[] {
     const disabled = host.hostKind.value === null || !supported || loading || !ctx || !ctx.fileManagerPath;
     items.push({
       key: 'open-file-manager',
-      label: supported ? '在文件管理器中打开' : '在文件管理器中打开（仅 fnOS 宿主）',
+      label: supported ? tr('在文件管理器中打开') : tr('在文件管理器中打开（仅 fnOS 宿主）'),
       icon: mdiFolderOpenOutline,
       disabled,
-      hint: host.hostKind.value === null ? '正在检测运行环境…'
-        : !supported ? '请在 fnOS 桌面端或手机 App 中使用'
-          : loading ? '正在检查任务文件…'
-            : !ctx ? (tasksStore.fileContextErrors[t.gid] || '文件状态未知，请打开详情重新检查')
+      hint: host.hostKind.value === null ? tr('正在检测运行环境…')
+        : !supported ? tr('请在 fnOS 桌面端或手机 App 中使用')
+          : loading ? tr('正在检查任务文件…')
+            : !ctx ? (tasksStore.fileContextErrors[t.gid] || tr('文件状态未知，请打开详情重新检查'))
               : !ctx.fileManagerPath ? fileContextLabel(ctx) : undefined,
     });
   }
   if (props.view === 'downloads' && card.canToggle) {
     items.push({ key: 'toggle', label: card.pauseLabel, icon: t.status === 'paused' ? mdiPlay : mdiPause, disabled: card.blocked || card.pending });
   }
-  if (props.view === 'failed') items.push({ key: 'retry', label: '重试', icon: mdiRestart, disabled: card.blocked || card.pending });
+  if (props.view === 'failed') items.push({ key: 'retry', label: tr('重试'), icon: mdiRestart, disabled: card.blocked || card.pending });
   items.push({ key: 'divider' });
-  items.push({ key: 'copy-source', label: '复制源链接', icon: mdiLinkVariant, disabled: !(t.uris?.length) });
-  items.push({ key: 'copy-path', label: '复制保存路径', icon: mdiFolderOutline });
+  items.push({ key: 'copy-source', label: tr('复制源链接'), icon: mdiLinkVariant, disabled: !(t.uris?.length) });
+  items.push({ key: 'copy-path', label: tr('复制保存路径'), icon: mdiFolderOutline });
   items.push({ key: 'divider' });
-  if (props.view === 'completed') items.push({ key: 'remove', label: '移除记录（保留文件）', icon: mdiDeleteOutline, disabled: card.blocked });
-  else items.push({ key: 'remove', label: '移除任务', icon: mdiDeleteOutline, disabled: card.blocked });
-  items.push({ key: 'delete', label: '删除任务和文件…', icon: mdiTrashCanOutline, danger: true, disabled: card.blocked });
+  if (props.view === 'completed') items.push({ key: 'remove', label: tr('移除记录（保留文件）'), icon: mdiDeleteOutline, disabled: card.blocked });
+  else items.push({ key: 'remove', label: tr('移除任务'), icon: mdiDeleteOutline, disabled: card.blocked });
+  items.push({ key: 'delete', label: tr('删除任务和文件…'), icon: mdiTrashCanOutline, danger: true, disabled: card.blocked });
   return items;
 }
 
@@ -145,7 +146,7 @@ function onMenuModel(gid: string, value: boolean): void { openMenuGid.value = va
 </script>
 
 <template>
-  <div class="task-mobile-list" role="list" aria-label="任务列表">
+  <div class="task-mobile-list" role="list" :aria-label="$t('任务列表')">
     <article
       v-for="card in cards" :key="card.task.gid" class="task-card" role="listitem"
       :class="{ 'is-selected': selectedSet.has(card.task.gid), 'is-highlight': highlightSet.has(card.task.gid), 'is-menu-open': openMenuGid === card.task.gid }"
@@ -155,7 +156,7 @@ function onMenuModel(gid: string, value: boolean): void { openMenuGid.value = va
       <div class="card-top">
         <button
           type="button" class="check" role="checkbox" :aria-checked="selectedSet.has(card.task.gid) ? 'true' : 'false'"
-          :aria-label="'选择 ' + card.name" @click.stop="emit('toggle-select', { gid: card.task.gid, shift: $event.shiftKey })"
+          :aria-label="tr('选择 ') + card.name" @click.stop="emit('toggle-select', { gid: card.task.gid, shift: $event.shiftKey })"
         >
           <AppIcon v-if="selectedSet.has(card.task.gid)" :path="mdiCheck" :size="12" />
         </button>
@@ -186,12 +187,12 @@ function onMenuModel(gid: string, value: boolean): void { openMenuGid.value = va
           <AppIcon :path="card.pending ? mdiLoading : card.task.status === 'paused' ? mdiPlay : mdiPause" :size="15" :class="{ 'icon-spin': card.pending }" /> {{ card.pauseLabel }}
         </button>
         <button v-if="props.view === 'failed'" type="button" class="card-btn" :disabled="card.blocked || card.pending" @click.stop="actions.retry(card.task)">
-          <AppIcon :path="mdiRestart" :size="15" /> 重试
+          <AppIcon :path="mdiRestart" :size="15" /> {{ $t('重试') }}
         </button>
         <VMenu content-class="app-menu" location="bottom end" :offset="[0, 4]" @update:model-value="(value: boolean) => onMenuModel(card.task.gid, value)">
           <template #activator="{ props: menuProps }">
-            <button type="button" class="card-btn card-more" v-bind="menuProps" :aria-label="'更多操作：' + card.name" @click.stop>
-              <AppIcon :path="mdiDotsVertical" :size="17" /> 更多
+            <button type="button" class="card-btn card-more" v-bind="menuProps" :aria-label="tr('更多操作：') + card.name" @click.stop>
+              <AppIcon :path="mdiDotsVertical" :size="17" /> {{ $t('更多') }}
             </button>
           </template>
           <VList density="compact" role="menu">

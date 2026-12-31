@@ -1,17 +1,22 @@
+import { t as tr } from '@/i18n';
 import type { SortKey, Task, TaskFilter, TaskView } from '@/types/api';
 
-export const FILTER_LABELS: Record<TaskFilter, string> = { all: '全部', active: '下载中', waiting: '等待中', paused: '已暂停' };
+export const FILTER_LABELS: Record<TaskFilter, string> = {
+  get all() { return tr('全部'); }, get active() { return tr('下载中'); }, get waiting() { return tr('等待中'); }, get paused() { return tr('已暂停'); },
+};
 export const TASK_FILTERS: TaskFilter[] = ['all', 'active', 'waiting', 'paused'];
-export const SORT_LABELS: Record<SortKey, string> = { added: '加入顺序', name: '名称', size: '大小', progress: '进度', speed: '速度' };
+export const SORT_LABELS: Record<SortKey, string> = {
+  get added() { return tr('加入顺序'); }, get name() { return tr('名称'); }, get size() { return tr('大小'); }, get progress() { return tr('进度'); }, get speed() { return tr('速度'); },
+};
 export const SORT_KEYS: SortKey[] = ['added', 'name', 'size', 'progress', 'speed'];
 
 export function taskDisplayName(task: Task): string {
-  if (task.metaPending) return '正在获取元数据…';
+  if (task.metaPending) return tr('正在获取元数据…');
   const name = task.name?.trim();
   if (name) return name;
   const firstFile = task.files?.[0]?.name;
   if (firstFile) return firstFile;
-  return '未命名任务';
+  return tr('未命名任务');
 }
 
 export function basename(path: string): string {
@@ -152,11 +157,11 @@ export function truncateMiddle(text: string, max = 56): string {
 }
 
 export function pluralTasks(n: number): string {
-  return `${n} 个任务`;
+  return tr('{n} 个任务', { n });
 }
 
 export function sortLabelFor(view: TaskView, key: SortKey): string {
-  if (view === 'completed' && key === 'added') return '完成时间';
+  if (view === 'completed' && key === 'added') return tr('完成时间');
   return SORT_LABELS[key];
 }
 

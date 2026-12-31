@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 // @trimjs/web-app is the official fnOS micro-app SDK. It is loaded lazily so standalone/
 // development builds never pay for it unless a page asks for the native directory picker.
 import type { TrimApp } from '@trimjs/web-app';
@@ -53,7 +54,7 @@ function errorMessage(error: unknown): string {
 
 function isAdminMessage(message: string): boolean {
   const normalized = message.toLowerCase();
-  return normalized.includes('仅管理员') || normalized.includes('administrator') || normalized.includes('admin permission');
+  return normalized.includes(tr('仅管理员')) || normalized.includes('administrator') || normalized.includes('admin permission');
 }
 
 function isUnsupportedMessage(message: string): boolean {
@@ -71,8 +72,8 @@ export async function pickSharedDirectory(): Promise<SharedDirectoryPickResult> 
   if (!app || kind === 'standalone' || kind === 'unavailable') return result('unsupported');
   try {
     const response = await app.pickSharedFile({
-      title: '选择 MoDL 下载目录',
-      okText: '授权此目录',
+      title: tr('选择 MoDL 下载目录'),
+      okText: tr('授权此目录'),
       creatable: true,
       sidebarGroup: ['myFiles', 'otherShare', 'external', 'remote', 'favorites', 'team'],
     });

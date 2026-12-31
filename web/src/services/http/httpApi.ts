@@ -1,3 +1,4 @@
+import { t as tr } from '@/i18n';
 import { ApiError } from '@/services/contract';
 import type { ModlApi } from '@/services/contract';
 import type {
@@ -36,7 +37,7 @@ export function createHttpApi(): ModlApi {
 
   async function toApiError(res: Response): Promise<ApiError> {
     let code = `http_${res.status}`;
-    let message = res.status >= 500 ? '服务暂时不可用，请稍后重试。' : '请求失败，请稍后重试。';
+    let message = res.status >= 500 ? tr('服务暂时不可用，请稍后重试。') : tr('请求失败，请稍后重试。');
     let fields: Record<string, string> | undefined;
     try {
       const data = (await res.json()) as { error?: { code?: string; message?: string; fields?: Record<string, string> } };
@@ -62,7 +63,7 @@ export function createHttpApi(): ModlApi {
     try {
       res = await fetch(buildUrl(path, options.query), { method, headers, body, credentials: 'omit' });
     } catch {
-      throw new ApiError(0, 'network_error', '与 NAS 的连接已断开，请检查网络后重试。');
+      throw new ApiError(0, 'network_error', tr('与 NAS 的连接已断开，请检查网络后重试。'));
     }
     if (res.status === 401 && !options.noRetry && refreshHandler) {
       const probe = await res.clone().json().catch(() => null) as { error?: { code?: string } } | null;
@@ -97,7 +98,7 @@ export function createHttpApi(): ModlApi {
       try {
         res = await fetch(path, { method: 'GET', headers, credentials: 'omit', cache: 'no-store' });
       } catch {
-        throw new ApiError(0, 'network_error', '与 NAS 的连接已断开，请检查网络后重试。');
+        throw new ApiError(0, 'network_error', tr('与 NAS 的连接已断开，请检查网络后重试。'));
       }
       if (res.status === 401 && !refreshed && refreshHandler) {
         const probe = await res.clone().json().catch(() => null) as { error?: { code?: string } } | null;
