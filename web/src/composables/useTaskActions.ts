@@ -2,10 +2,13 @@ import { nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useTasksStore } from '@/stores/tasks';
 import { useUiStore } from '@/stores/ui';
+import { FNOS_HOST_ONLY_MESSAGE, useFnosHost } from '@/composables/useFnosHost';
+import { openFile, openFileManager, showFileDetails, type FnosHostActionResult } from '@/services/fnosHost';
 import { errorMessage } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
+import { fileContextLabel } from '@/utils/fileContext';
 import { taskDisplayName } from '@/utils/task';
-import type { BulkAction, BulkOutcome, Task } from '@/types/api';
+import type { BulkAction, BulkOutcome, Task, TaskFileContext } from '@/types/api';
 
 export interface BatchInputItem { gid: string; name: string; ok: boolean; message?: string; }
 
@@ -14,6 +17,7 @@ export function useTaskActions() {
   const route = useRoute();
   const tasks = useTasksStore();
   const ui = useUiStore();
+  const host = useFnosHost();
 
   function openTask(task: Task): void {
     if (route.query.task === task.gid) return;
@@ -57,6 +61,67 @@ export function useTaskActions() {
 
   function copyGid(task: Task): Promise<void> {
     return copyWithToast(task.gid, '已复制 GID', '没有 GID');
+  }
+
+  // ── 本地文件动作：每次打开前强制重取文件上下文，绝不使用渲染时的旧路径 ──────
+  async function ensureHostForFileAction(): Promise<boolean> {
+    const kind = await host.detect();
+    if (kind === 'hosted' || kind === 'mobile') return true;
+    ui.pushToast(FNOS_HOST_ONLY_MESSAGE, { tone: 'warning', duration: 6000 });
+    return false;
+  }
+
+  function handleHostResult(result: FnosHostActionResult): void {
+    if (result.status === 'opened') return;
+    if (result.status === 'unsupported') {
+      ui.pushToast(FNOS_HOST_ONLY_MESSAGE, { tone: 'warning', duration: 6000 });
+      return;
+    }
+    ui.pushToast(result.message || '调用飞牛文件功能失败，请稍后重试。', { tone: 'error', duration: 5200 });
+  }
+
+  async function freshFileContext(task: Task): Promise<TaskFileContext | null> {
+    const context = await tasks.loadFileContext(task.gid, true);
+    if (!context) {
+      ui.pushToast(tasks.fileContextErrors[task.gid] || '无法读取任务文件信息，请稍后重试。', { tone: 'error', duration: 5200 });
+    }
+    return context;
+  }
+
+  /** 单文件任务：用 fnOS 默认应用打开；路径取自刚重新检查的上下文。 */
+  async function openTaskFile(task: Task): Promise<void> {
+    if (!(await ensureHostForFileAction())) return;
+    const context = await freshFileContext(task);
+    if (!context) return;
+    if (!context.openFilePath) {
+      ui.pushToast('这个任务没有可单独打开的文件；多文件任务请在文件管理器中查看。', { tone: 'warning', duration: 4200 });
+      return;
+    }
+    handleHostResult(await openFile(context.openFilePath));
+  }
+
+  /** 在 fnOS 文件管理器中定位文件 / 打开任务目录。 */
+  async function openTaskFileManager(task: Task): Promise<void> {
+    if (!(await ensureHostForFileAction())) return;
+    const context = await freshFileContext(task);
+    if (!context) return;
+    if (!context.fileManagerPath) {
+      ui.pushToast(fileContextLabel(context), { tone: 'warning', duration: 4200 });
+      return;
+    }
+    handleHostResult(await openFileManager(context.fileManagerPath));
+  }
+
+  /** 打开 fnOS 原生的文件详情面板。 */
+  async function showTaskFileDetails(task: Task): Promise<void> {
+    if (!(await ensureHostForFileAction())) return;
+    const context = await freshFileContext(task);
+    if (!context) return;
+    if (!context.detailPaths.length) {
+      ui.pushToast(fileContextLabel(context), { tone: 'warning', duration: 4200 });
+      return;
+    }
+    handleHostResult(await showFileDetails(context.detailPaths));
   }
 
   function askDelete(mode: 'remove' | 'delete' | 'clear', gids: string[], origin: 'row' | 'menu' | 'bulk' | 'drawer' | 'shortcut' | 'toolbar' = 'row'): void {
@@ -191,6 +256,7 @@ export function useTaskActions() {
 
   return {
     openTask, togglePause, retry, copySource, copyPath, copyGid, askDelete,
+    openTaskFile, openTaskFileManager, showTaskFileDetails,
     bulkPause, bulkResume, bulkRetry, bulkRequestDelete, executeBulk, executeDelete,
     pauseAll, resumeAll, retryAll, requestClearCompleted, notifyTasksAdded,
   };

@@ -40,6 +40,46 @@ export interface Task {
   metaReadyAt?: number;
 }
 
+export type TaskFileContextStatus = 'available' | 'partial' | 'missing' | 'unavailable';
+
+export type TaskFileContextReason =
+  | 'task_not_complete'
+  | 'no_files'
+  | 'no_authorized_dir'
+  | 'path_unauthorized'
+  | 'path_unsafe'
+  | 'dir_unavailable'
+  | 'check_failed';
+
+export interface TaskFileContextFile {
+  index: number;
+  name: string;
+  path: string;
+  exists: boolean;
+  /** 实际磁盘大小（字节）；文件不存在时为 null。 */
+  sizeBytes: number | null;
+}
+
+/** GET /api/tasks/:gid/file-context：只读检查任务文件是否仍在磁盘上。 */
+export interface TaskFileContext {
+  gid: string;
+  status: TaskFileContextStatus;
+  /** status 为 unavailable 时的细分原因（其余状态为 null）。 */
+  reason: TaskFileContextReason | null;
+  taskStatus: TaskStatus;
+  dir: string;
+  dirExists: boolean;
+  files: TaskFileContextFile[];
+  existingFiles: string[];
+  missingFiles: string[];
+  /** 仅单文件任务且文件存在时给出。 */
+  openFilePath: string | null;
+  /** 单个存在的文件，否则为存在的任务目录；不能安全打开时为 null。 */
+  fileManagerPath: string | null;
+  detailPaths: string[];
+  checkedAt: string;
+}
+
 export interface TaskStats {
   active: number;
   waiting: number;

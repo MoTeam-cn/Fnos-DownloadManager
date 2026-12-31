@@ -13,6 +13,7 @@ pub mod db;
 pub mod engine;
 pub mod error;
 pub mod extract;
+pub mod file_context;
 pub mod fnos;
 pub mod handlers;
 pub mod hub;

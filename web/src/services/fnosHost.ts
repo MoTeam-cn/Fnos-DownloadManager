@@ -90,5 +90,52 @@ export async function pickSharedDirectory(): Promise<SharedDirectoryPickResult> 
   }
 }
 
+export type FnosHostActionStatus = 'opened' | 'unsupported' | 'failed';
+
+export interface FnosHostActionResult {
+  status: FnosHostActionStatus;
+  message?: string;
+}
+
+function isUnsupportedError(error: unknown, message: string): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'NotSupportedInExtensionHost') return true;
+  return isUnsupportedMessage(message) || message.includes('not a function');
+}
+
+async function runHostAction(action: (app: TrimApp) => Promise<unknown> | unknown): Promise<FnosHostActionResult> {
+  const { kind, app } = await runtime();
+  if (!app || kind === 'standalone' || kind === 'unavailable') return { status: 'unsupported' };
+  try {
+    await action(app);
+    return { status: 'opened' };
+  } catch (error) {
+    const message = errorMessage(error);
+    if (isUnsupportedError(error, message)) return { status: 'unsupported', message };
+    return { status: 'failed', message };
+  }
+}
+
+/** Open a single file with the host's default app (fnOS desktop iframe or mobile app only). */
+export async function openFile(path: string): Promise<FnosHostActionResult> {
+  const target = path.trim();
+  if (!target) return { status: 'failed' };
+  return runHostAction((app) => app.openFile(target));
+}
+
+/** Reveal a file or directory in the fnOS file manager (desktop iframe or mobile app only). */
+export async function openFileManager(path: string): Promise<FnosHostActionResult> {
+  const target = path.trim();
+  if (!target) return { status: 'failed' };
+  return runHostAction((app) => app.openFileManager(target));
+}
+
+/** Show fnOS's native file details sheet for one or more paths. */
+export async function showFileDetails(paths: string[]): Promise<FnosHostActionResult> {
+  const targets = paths.map((path) => path.trim()).filter((path) => path.length > 0);
+  if (targets.length === 0) return { status: 'failed' };
+  return runHostAction((app) => app.showFileDetails(targets));
+}
+
 /** Test hook: reset the lazily initialised host runtime. */
 export function resetFnosHostRuntimeForTests(): void { runtimePromise = null; }

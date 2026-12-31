@@ -1,7 +1,7 @@
 import type {
   AdminInfo, AddTaskOptions, AddTorrentOutcome, AddUriOutcome, ApiToken, AppSettings, AuditEntry, AuthTokens,
   BulkAction, BulkOutcome, EngineInfo, HubEvent, MockDevTools, SetupStatus, SettingsPayload, Snapshot,
-  SystemInfo, Task, TokenCreateInput, TokenSecretResult, TokensPayload,
+  SystemInfo, Task, TaskFileContext, TokenCreateInput, TokenSecretResult, TokensPayload,
 } from '@/types/api';
 
 /** 统一的 API 错误：HTTP 状态 + 业务 code + 可直接展示的中文 message + 字段级错误。 */
@@ -43,6 +43,8 @@ export interface ModlApi {
   getSystem(): Promise<SystemInfo>;
   getSnapshot(): Promise<Snapshot>;
   getTask(gid: string): Promise<Task>;
+  /** 只读检查任务文件是否仍在磁盘上（用于「已完成」视图的本地文件状态与打开动作）。 */
+  getTaskFileContext(gid: string): Promise<TaskFileContext>;
   addUris(input: { urls: string[]; dir?: string; options?: AddTaskOptions }): Promise<AddUriOutcome[]>;
   addTorrent(input: { file: File; dir?: string; options?: AddTaskOptions }): Promise<AddTorrentOutcome>;
   pauseTask(gid: string): Promise<void>;

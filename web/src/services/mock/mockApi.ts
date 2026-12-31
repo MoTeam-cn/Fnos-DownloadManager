@@ -3,7 +3,8 @@ import type { ModlApi } from '@/services/contract';
 import type {
   AdminInfo, AddTaskOptions, AddTorrentOutcome, AddUriOutcome, ApiToken, AppSettings, AuditEntry, AuthTokens, BulkAction,
   BulkOutcome, DemoScenario, EngineInfo, HubEvent, MockDevTools, RpcScope, SetupStatus, SettingsPayload, Snapshot,
-  SystemInfo, Task, TaskFile, TokenCreateInput, TokenSecretResult, TokensPayload,
+  SystemInfo, Task, TaskFile, TaskFileContext, TaskFileContextFile, TaskFileContextReason, TaskFileContextStatus,
+  TokenCreateInput, TokenSecretResult, TokensPayload,
 } from '@/types/api';
 import {
   AUTHORIZED_DIRS, DEFAULT_SETTINGS, MOCK_DB_VERSION, createSeedActivity, createSeedTasks, createSeedTokens, makeGid,
@@ -428,6 +429,49 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
       const t = findTask(gid);
       if (!t) throw new ApiError(404, 'task_not_found', '任务不存在或已被移除。');
       return clone(t);
+    },
+
+    async getTaskFileContext(gid: string): Promise<TaskFileContext> {
+      await sleep(90);
+      const task = findTask(gid);
+      if (!task) throw new ApiError(404, 'task_not_found', '任务不存在或已被移除。');
+      const checkedAt = new Date().toISOString();
+      const unavailable = (reason: TaskFileContextReason): TaskFileContext => ({
+        gid, status: 'unavailable', reason, taskStatus: task.status, dir: task.dir, dirExists: false,
+        files: [], existingFiles: [], missingFiles: [], openFilePath: null, fileManagerPath: null, detailPaths: [], checkedAt,
+      });
+      if (task.status !== 'complete') return unavailable('task_not_complete');
+      // 单文件 HTTP 任务在原型种子数据里没有 files[]，按 dir/name 还原真实任务文件路径。
+      const sourceFiles = task.files.length
+        ? task.files.map((file) => ({ index: file.index, name: file.name, path: file.path, length: file.length }))
+        : task.name
+          ? [{ index: 1, name: task.name, path: `${task.dir.replace(/[\\/]+$/, '')}/${task.name}`, length: task.totalBytes }]
+          : [];
+      if (!sourceFiles.length) return unavailable('no_files');
+      const authorized = authorizedDirs.some((root) => {
+        const clean = root.replace(/[\\/]+$/, '');
+        return task.dir === clean || task.dir.startsWith(`${clean}/`);
+      });
+      if (!authorized) return unavailable('path_unauthorized');
+      // 原型演示：用稳定哈希模拟少数已完成任务的文件被移动 / 删除，便于查看 partial / missing 状态。
+      const seed = hashString(task.gid);
+      const allMissing = seed % 29 === 0;
+      const someMissing = !allMissing && sourceFiles.length > 1 && seed % 13 === 5;
+      const files: TaskFileContextFile[] = sourceFiles.map((file, index) => {
+        const exists = !allMissing && !(someMissing && index === sourceFiles.length - 1);
+        return { index: file.index, name: file.name, path: file.path, exists, sizeBytes: exists ? file.length : null };
+      });
+      const existingFiles = files.filter((file) => file.exists).map((file) => file.path);
+      const missingFiles = files.filter((file) => !file.exists).map((file) => file.path);
+      const status: TaskFileContextStatus = missingFiles.length === 0 ? 'available' : existingFiles.length === 0 ? 'missing' : 'partial';
+      const singleExists = files.length === 1 && files[0].exists;
+      const openFilePath = singleExists ? files[0].path : null;
+      const fileManagerPath = singleExists ? files[0].path : task.dir;
+      const detailPaths = singleExists ? [files[0].path] : [task.dir];
+      return {
+        gid, status, reason: null, taskStatus: task.status, dir: task.dir, dirExists: true, files,
+        existingFiles, missingFiles, openFilePath, fileManagerPath, detailPaths, checkedAt,
+      };
     },
 
     async addUris(input: { urls: string[]; dir?: string; options?: AddTaskOptions }): Promise<AddUriOutcome[]> {

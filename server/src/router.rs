@@ -54,6 +54,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/tasks/{gid}",
             get(tasks::get_task).delete(tasks::delete_task),
         )
+        .route(
+            "/api/tasks/{gid}/file-context",
+            get(tasks::get_task_file_context),
+        )
         .route("/api/tasks/{gid}/pause", post(tasks::pause_task))
         .route("/api/tasks/{gid}/unpause", post(tasks::unpause_task))
         .route("/api/tasks/{gid}/retry", post(tasks::retry_task))

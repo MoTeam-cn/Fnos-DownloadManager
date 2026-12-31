@@ -2,15 +2,18 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  mdiAlertOutline, mdiCheckCircleOutline, mdiChevronRight, mdiClose, mdiContentCopy, mdiDeleteOutline, mdiFolderOutline,
-  mdiLinkVariant, mdiLoading, mdiPause, mdiPlay, mdiRestart, mdiTrashCanOutline,
+  mdiAlertCircleOutline, mdiAlertOutline, mdiCheckCircleOutline, mdiChevronRight, mdiClose, mdiContentCopy, mdiDeleteOutline,
+  mdiFileDocumentOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiInformationOutline,
+  mdiLinkVariant, mdiLoading, mdiPause, mdiPlay, mdiRefresh, mdiRestart, mdiTrashCanOutline,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
 import { useTasksStore } from '@/stores/tasks';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 import { useTaskActions } from '@/composables/useTaskActions';
+import { FNOS_HOST_ONLY_MESSAGE, useFnosHost } from '@/composables/useFnosHost';
 import { describeTaskError } from '@/utils/errors';
+import { fileContextLabel, fileContextNote, fileContextPathList, fileContextTone } from '@/utils/fileContext';
 import { formatBytes, formatEta, formatFullDateTime, formatSmartDateTime, formatSpeed, percentOf } from '@/utils/format';
 import { categoryForTask, fileCategory, iconForCategory, iconForTask, kindLabel } from '@/utils/icons';
 import { taskDisplayName } from '@/utils/task';
@@ -23,6 +26,7 @@ const tasks = useTasksStore();
 const settings = useSettingsStore();
 const ui = useUiStore();
 const actions = useTaskActions();
+const host = useFnosHost();
 
 const panelRef = ref<HTMLElement | null>(null);
 const bodyRef = ref<HTMLElement | null>(null);
@@ -51,6 +55,46 @@ const percentFraction = computed(() => {
 const pending = computed(() => (gid.value ? tasks.pendingGids[gid.value] === true : false));
 const blocked = computed(() => !tasks.canMutate);
 const errorText = computed(() => (task.value ? describeTaskError(task.value) : ''));
+
+// 已完成任务：本地文件存在性（按需重新检查，不轮询）。
+const fileContext = computed(() => (gid.value ? tasks.fileContexts[gid.value] ?? null : null));
+const fileContextLoading = computed(() => (gid.value ? tasks.fileContextLoading[gid.value] === true : false));
+const fileContextError = computed(() => (gid.value ? tasks.fileContextErrors[gid.value] ?? '' : ''));
+const hostSupported = computed(() => host.hostSupported.value);
+const hostChecked = computed(() => host.hostKind.value !== null);
+const fileState = computed(() => {
+  const tone = fileContextTone(fileContext.value, fileContextLoading.value, fileContextError.value);
+  const label = fileContextLabel(fileContext.value, fileContextLoading.value, fileContextError.value);
+  const note = fileContextNote(fileContext.value, fileContextLoading.value, fileContextError.value);
+  const icon = tone === 'ok' ? mdiCheckCircleOutline
+    : tone === 'danger' ? mdiAlertCircleOutline
+      : tone === 'warn' ? mdiAlertOutline
+        : tone === 'loading' ? mdiLoading : mdiInformationOutline;
+  return { tone, label, note, icon };
+});
+const missingNames = computed(() => (fileContext.value && fileContext.value.status === 'partial' ? fileContextPathList(fileContext.value) : ''));
+const fileExistsMap = computed(() => new Map((fileContext.value?.files ?? []).map((file) => [file.path, file.exists])));
+
+function fileExistsInContext(file: { path: string }): boolean | null {
+  const exists = fileExistsMap.value.get(file.path);
+  return exists === undefined ? null : exists;
+}
+
+function fileActionTitle(kind: 'file' | 'manager' | 'details'): string {
+  if (!hostChecked.value) return '正在检测 fnOS 宿主环境…';
+  if (!hostSupported.value) return FNOS_HOST_ONLY_MESSAGE;
+  if (fileContextLoading.value) return '正在检查任务文件…';
+  const ctx = fileContext.value;
+  if (!ctx) return fileContextError.value || '文件状态未知';
+  if (kind === 'manager' && !ctx.fileManagerPath) return fileContextLabel(ctx);
+  if (kind === 'file' && !ctx.openFilePath) return '仅单文件任务且文件存在时可用';
+  if (kind === 'details' && !ctx.detailPaths.length) return fileContextLabel(ctx);
+  return '';
+}
+
+function recheckFileContext(): void {
+  if (gid.value) void tasks.loadFileContext(gid.value, true);
+}
 
 const statusInfo = computed<{ label: string; tone: string }>(() => {
   const t = task.value;
@@ -180,6 +224,15 @@ watch(gid, async (value) => {
   }
 });
 
+// 打开抽屉 / 任务完成时强制重查文件状态；打开动作前还会再取一次，绝不使用渲染时的旧路径。
+watch(
+  () => [gid.value, task.value?.status] as const,
+  ([currentGid, status]) => {
+    if (currentGid && status === 'complete') void tasks.loadFileContext(currentGid, true);
+  },
+  { immediate: true },
+);
+
 function overlayActive(): boolean {
   return !!document.querySelector('.v-overlay-container .v-overlay--active');
 }
@@ -209,7 +262,7 @@ function onWindowKeydown(event: KeyboardEvent): void {
   }
 }
 
-onMounted(() => { document.addEventListener('keydown', onWindowKeydown, true); });
+onMounted(() => { document.addEventListener('keydown', onWindowKeydown, true); void host.detect(); });
 onBeforeUnmount(() => { document.removeEventListener('keydown', onWindowKeydown, true); });
 
 void iconForTask;
@@ -343,6 +396,49 @@ void categoryForTask;
               </button>
             </div>
 
+            <!-- 本地文件（已完成任务） -->
+            <section v-if="task.status === 'complete'" class="sheet-section" aria-labelledby="sheet-local-files-title">
+              <h3 id="sheet-local-files-title" class="section-title">本地文件</h3>
+              <div class="file-context" :class="'tone-' + fileState.tone">
+                <div class="file-context-head">
+                  <AppIcon :path="fileState.icon" :size="16" :class="{ 'icon-spin': fileState.tone === 'loading' }" />
+                  <span class="file-context-label">{{ fileState.label }}</span>
+                  <button
+                    type="button" class="icon-btn file-context-recheck" aria-label="重新检查本地文件" title="重新检查本地文件"
+                    :disabled="fileContextLoading" @click="recheckFileContext"
+                  >
+                    <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': fileContextLoading }" />
+                  </button>
+                </div>
+                <p v-if="fileState.note" class="file-context-note">{{ fileState.note }}</p>
+                <p v-if="missingNames" class="file-context-missing" :title="fileContext?.missingFiles.join('\n')">缺失：{{ missingNames }}</p>
+                <div class="file-context-actions">
+                  <button
+                    v-if="fileContext?.openFilePath" type="button" class="btn btn--sm file-action-btn"
+                    :disabled="!hostSupported || fileContextLoading" :title="fileActionTitle('file')"
+                    @click="actions.openTaskFile(task)"
+                  >
+                    <AppIcon :path="mdiFileDocumentOutline" :size="15" /> 打开文件
+                  </button>
+                  <button
+                    type="button" class="btn btn--sm file-action-btn"
+                    :disabled="!hostSupported || fileContextLoading || !fileContext?.fileManagerPath" :title="fileActionTitle('manager')"
+                    @click="actions.openTaskFileManager(task)"
+                  >
+                    <AppIcon :path="mdiFolderOpenOutline" :size="15" /> 在文件管理器中打开
+                  </button>
+                  <button
+                    v-if="fileContext?.detailPaths.length" type="button" class="btn btn--sm file-action-btn"
+                    :disabled="!hostSupported || fileContextLoading" :title="fileActionTitle('details')"
+                    @click="actions.showTaskFileDetails(task)"
+                  >
+                    <AppIcon :path="mdiInformationOutline" :size="15" /> 文件详情
+                  </button>
+                </div>
+                <p v-if="hostChecked && !hostSupported" class="file-context-host">{{ FNOS_HOST_ONLY_MESSAGE }}</p>
+              </div>
+            </section>
+
             <!-- 信息 -->
             <section class="sheet-section" aria-labelledby="sheet-info-title">
               <h3 id="sheet-info-title" class="section-title">任务信息</h3>
@@ -420,6 +516,11 @@ void categoryForTask;
                 <div v-for="file in files" :key="file.index" class="file-row" :title="file.path">
                   <AppIcon :path="iconForCategory(fileCategory(file.name))" :size="16" class="file-row-icon" />
                   <span class="file-row-name">{{ file.name }}</span>
+                  <AppIcon
+                    v-if="fileExistsInContext(file) !== null" :path="fileExistsInContext(file) ? mdiCheckCircleOutline : mdiAlertCircleOutline"
+                    :size="13" class="file-row-state" :class="fileExistsInContext(file) ? 'is-ok' : 'is-missing'"
+                    :title="fileExistsInContext(file) ? '文件存在' : '文件不存在'"
+                  />
                   <span v-if="filePercent(file) < 100" class="file-row-pct">{{ filePercent(file) }}%</span>
                   <span class="file-row-size">{{ formatBytes(file.length) }}</span>
                 </div>
@@ -520,6 +621,25 @@ void categoryForTask;
 .section-title { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-2); letter-spacing: 0.01em; }
 .section-count { margin-left: 4px; color: var(--text-3); font-weight: 500; font-variant-numeric: tabular-nums; }
 .section-note { margin: 6px 0 0; font-size: 12px; color: var(--text-3); }
+.file-context { border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-subtle); padding: 10px 11px; }
+.file-context.tone-danger { border-color: var(--danger-border); background: var(--danger-bg); }
+.file-context.tone-warn { border-color: var(--warn-border); background: var(--warn-bg); }
+.file-context-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; line-height: 1.4; color: var(--text-1); min-width: 0; }
+.file-context-label { min-width: 0; overflow-wrap: anywhere; }
+.file-context.tone-ok .file-context-head { color: var(--success-text); }
+.file-context.tone-warn .file-context-head { color: var(--warn-text); }
+.file-context.tone-danger .file-context-head { color: var(--danger); }
+.file-context.tone-muted .file-context-head { color: var(--text-2); }
+.file-context-recheck { margin-left: auto; width: 24px; height: 24px; flex: none; color: var(--text-3); }
+.file-context-recheck:hover:not(:disabled) { color: var(--text-1); background: var(--hover); }
+.file-context-recheck:disabled { opacity: 0.5; cursor: default; }
+.file-context-note { margin: 4px 0 0; font-size: 12px; line-height: 1.55; color: var(--text-2); overflow-wrap: anywhere; }
+.file-context.tone-danger .file-context-note { color: var(--danger-text); }
+.file-context-missing { margin: 4px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--text-3); overflow-wrap: anywhere; }
+.file-context-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.file-context-actions .btn { height: 30px; font-size: 12px; padding: 0 9px; gap: 5px; }
+.file-context-actions .btn:disabled { opacity: 0.5; cursor: default; }
+.file-context-host { margin: 6px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--text-3); }
 .info-list { margin: 0; }
 .info-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) 26px; align-items: start; gap: 8px; padding: 5px 0; font-size: 12.5px; line-height: 1.55; min-height: 30px; }
 .info-row dt { color: var(--text-3); }
@@ -538,6 +658,9 @@ void categoryForTask;
 .file-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-row-pct { flex: none; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .file-row-size { flex: none; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.file-row-state { flex: none; color: var(--text-3); }
+.file-row-state.is-ok { color: var(--success); }
+.file-row-state.is-missing { color: var(--danger); }
 .sheet-danger { margin-bottom: 4px; }
 .danger-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; padding: 8px 9px; margin: 0 -9px; border: 0; background: transparent; border-radius: 6px; color: var(--text-1); cursor: pointer; font-family: inherit; }
 .danger-row:hover { background: var(--hover); }

@@ -7,7 +7,7 @@ import {
   SORT_KEYS, countDownloadFilters, countViews, selectVisibleTasks, taskDisplayName, totalSpeed as calcTotalSpeed,
 } from '@/utils/task';
 import type {
-  BulkAction, BulkOutcome, ConnectionState, DemoScenario, EngineInfo, HubEvent, Snapshot, SortKey, Task, TaskFilter,
+  BulkAction, BulkOutcome, ConnectionState, DemoScenario, EngineInfo, HubEvent, Snapshot, SortKey, Task, TaskFileContext, TaskFilter,
   TaskView,
 } from '@/types/api';
 
@@ -22,6 +22,8 @@ function readStoredSort(): SortKey {
 
 let unsubscribe: (() => void) | null = null;
 let generation = 0;
+// Per-gid request sequence for file-context checks: a late response must never overwrite a newer one.
+const fileContextSeq = new Map<string, number>();
 let highlightTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -48,6 +50,10 @@ function emptyState() {
     pendingGids: {} as Record<string, boolean>,
     bulkBusy: false,
     reconnectAttempt: 0,
+    // Read-only local file existence context, loaded lazily for completed tasks (no polling).
+    fileContexts: {} as Record<string, TaskFileContext>,
+    fileContextLoading: {} as Record<string, boolean>,
+    fileContextErrors: {} as Record<string, string>,
   };
 }
 
@@ -84,6 +90,7 @@ export const useTasksStore = defineStore('tasks', {
       if (unsubscribe) { unsubscribe(); unsubscribe = null; }
       if (highlightTimer) { clearTimeout(highlightTimer); highlightTimer = null; }
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      fileContextSeq.clear();
       this.$patch(emptyState());
     },
     onEvent(event: HubEvent): void {
@@ -104,6 +111,18 @@ export const useTasksStore = defineStore('tasks', {
       this.selected = this.selected.filter((gid) => alive.has(gid));
       if (this.lastFocusedGid && !alive.has(this.lastFocusedGid)) this.lastFocusedGid = null;
       this.highlightGids = this.highlightGids.filter((gid) => alive.has(gid));
+      // Drop file-context state for tasks that disappeared, then recheck the contexts we
+      // already loaded (manual refresh / reconnect). Contexts that were never loaded stay
+      // lazy: visible rows and the drawer request them on demand, so a large completed
+      // list does not fan out into hundreds of checks and nothing polls continuously.
+      const loadedContextGids = Object.keys(this.fileContexts).filter((gid) => alive.has(gid));
+      for (const gid of Object.keys(this.fileContexts)) if (!alive.has(gid)) delete this.fileContexts[gid];
+      for (const gid of Object.keys(this.fileContextLoading)) if (!alive.has(gid)) delete this.fileContextLoading[gid];
+      for (const gid of Object.keys(this.fileContextErrors)) if (!alive.has(gid)) delete this.fileContextErrors[gid];
+      for (const gid of loadedContextGids) {
+        const t = this.tasks.find((task) => task.gid === gid);
+        if (t && t.status === 'complete') void this.loadFileContext(gid, true);
+      }
     },
     applyDelta(event: Extract<HubEvent, { type: 'delta' }>): void {
       const ui = useUiStore();
@@ -122,6 +141,12 @@ export const useTasksStore = defineStore('tasks', {
             index.set(incoming.gid, this.tasks.length);
             this.tasks.push(incoming);
           }
+          if (incoming.status === 'complete' && previous?.status !== 'complete') {
+            // Newly completed: check its files right away (once — no polling afterwards).
+            void this.loadFileContext(incoming.gid, true);
+          } else if (incoming.status !== 'complete' && previous?.status === 'complete') {
+            this.forgetFileContext(incoming.gid);
+          }
         }
       }
       if (event.remove?.length) {
@@ -130,6 +155,7 @@ export const useTasksStore = defineStore('tasks', {
         this.selected = this.selected.filter((gid) => !gone.has(gid));
         this.highlightGids = this.highlightGids.filter((gid) => !gone.has(gid));
         if (this.lastFocusedGid && gone.has(this.lastFocusedGid)) this.lastFocusedGid = null;
+        for (const gid of gone) this.forgetFileContext(gid);
       }
       if (event.engine) {
         const wasUnavailable = this.engine?.available === false;
@@ -259,6 +285,40 @@ export const useTasksStore = defineStore('tasks', {
       if (!api.dev) return;
       api.dev.simulateSnapshotFailure();
       await this.hardReload();
+    },
+
+    // ── 文件存在性检查（只读，按需加载；不轮询） ─────────────────────────────
+    forgetFileContext(gid: string): void {
+      fileContextSeq.set(gid, (fileContextSeq.get(gid) ?? 0) + 1);
+      delete this.fileContexts[gid];
+      delete this.fileContextLoading[gid];
+      delete this.fileContextErrors[gid];
+    },
+    /**
+     * 读取（或 `force` 重新检查）任务文件的本地存在性上下文。
+     * 不带 `force` 时复用已缓存/进行中的结果；始终返回本次最新结果供调用方使用（失败或过期返回 null）。
+     */
+    async loadFileContext(gid: string, force = false): Promise<TaskFileContext | null> {
+      if (!gid) return null;
+      if (!force && (this.fileContexts[gid] || this.fileContextLoading[gid])) return this.fileContexts[gid] ?? null;
+      const seq = (fileContextSeq.get(gid) ?? 0) + 1;
+      fileContextSeq.set(gid, seq);
+      this.fileContextLoading[gid] = true;
+      delete this.fileContextErrors[gid];
+      try {
+        const context = await getApi().getTaskFileContext(gid);
+        if (fileContextSeq.get(gid) !== seq) return null;
+        if (!this.tasks.some((t) => t.gid === gid)) return null;
+        this.fileContexts[gid] = context;
+        return context;
+      } catch (e) {
+        if (fileContextSeq.get(gid) !== seq) return null;
+        delete this.fileContexts[gid];
+        this.fileContextErrors[gid] = errorMessage(e, '无法检查任务文件状态，请稍后重试。');
+        return null;
+      } finally {
+        if (fileContextSeq.get(gid) === seq) delete this.fileContextLoading[gid];
+      }
     },
 
     // ── 列表查询状态（由 TasksView 与 URL 同步） ─────────────────────────────

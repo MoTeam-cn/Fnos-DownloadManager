@@ -3,7 +3,7 @@ import type { ModlApi } from '@/services/contract';
 import type {
   AdminInfo, AddTaskOptions, AddTorrentOutcome, AddUriOutcome, ApiToken, AppSettings, AuthTokens, BulkAction,
   BulkOutcome, EngineInfo, HubEvent, RpcScope, SetupStatus, SettingsPayload, Snapshot, SystemInfo, Task,
-  TokenCreateInput, TokenSecretResult, TokensPayload,
+  TaskFileContext, TokenCreateInput, TokenSecretResult, TokensPayload,
 } from '@/types/api';
 
 /**
@@ -235,6 +235,9 @@ export function createHttpApi(): ModlApi {
     },
     async getTask(gid: string): Promise<Task> {
       return raw<Task>('GET', `/api/tasks/${encodeURIComponent(gid)}`);
+    },
+    async getTaskFileContext(gid: string): Promise<TaskFileContext> {
+      return raw<TaskFileContext>('GET', `/api/tasks/${encodeURIComponent(gid)}/file-context`);
     },
     async addUris(input: { urls: string[]; dir?: string; options?: AddTaskOptions }): Promise<AddUriOutcome[]> {
       const data = await raw<AddUriOutcome[] | { results: AddUriOutcome[] }>('POST', '/api/tasks/uri', {

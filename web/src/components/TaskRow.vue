@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { VList, VListItem, VMenu, VTooltip, VDivider } from 'vuetify/components';
 import {
-  mdiAlertOutline, mdiCheck, mdiCheckCircleOutline, mdiClockOutline, mdiContentCopy, mdiDeleteOutline, mdiDotsVertical,
-  mdiEyeOutline, mdiFolderOutline, mdiLinkVariant, mdiLoading, mdiPause, mdiPlay, mdiRestart, mdiTrashCanOutline,
+  mdiAlertCircleOutline, mdiAlertOutline, mdiCheck, mdiCheckCircleOutline, mdiClockOutline, mdiContentCopy, mdiDeleteOutline, mdiDotsVertical,
+  mdiEyeOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiHelpCircleOutline, mdiLinkVariant, mdiLoading, mdiPause, mdiPlay, mdiRestart, mdiTrashCanOutline,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
 import { useTasksStore } from '@/stores/tasks';
 import { useTaskActions } from '@/composables/useTaskActions';
+import { useFnosHost } from '@/composables/useFnosHost';
 import { describeTaskError } from '@/utils/errors';
+import { fileContextLabel, fileContextNote, fileContextShortLabel, fileContextTone } from '@/utils/fileContext';
 import { formatBytes, formatEta, formatSmartDateTime, formatSpeed, percentOf } from '@/utils/format';
 import { iconForTask, categoryForTask } from '@/utils/icons';
 import { taskDisplayName } from '@/utils/task';
@@ -22,6 +24,7 @@ const emit = defineEmits<{
 
 const tasks = useTasksStore();
 const actions = useTaskActions();
+const host = useFnosHost();
 const menuOpen = ref(false);
 
 const task = computed(() => props.task);
@@ -72,12 +75,46 @@ const completedLabel = computed(() => formatSmartDateTime(props.task.completedAt
 const canToggle = computed(() => props.view === 'downloads' && (props.task.status === 'active' || props.task.status === 'waiting' || props.task.status === 'paused'));
 const pauseLabel = computed(() => (props.task.status === 'paused' ? '继续' : '暂停'));
 
-type MenuKey = 'details' | 'toggle' | 'retry' | 'copy-source' | 'copy-path' | 'remove' | 'delete' | 'divider';
-interface MenuItem { key: MenuKey; label?: string; icon?: string; danger?: boolean; disabled?: boolean; }
+// 已完成任务：本地文件存在性（按需加载，不轮询）。
+const fileContext = computed(() => tasks.fileContexts[props.task.gid] ?? null);
+const fileContextLoading = computed(() => tasks.fileContextLoading[props.task.gid] === true);
+const fileContextError = computed(() => tasks.fileContextErrors[props.task.gid] ?? '');
+const fileState = computed(() => {
+  const tone = fileContextTone(fileContext.value, fileContextLoading.value, fileContextError.value);
+  const label = fileContextShortLabel(fileContext.value, fileContextLoading.value, fileContextError.value);
+  const fullLabel = fileContextLabel(fileContext.value, fileContextLoading.value, fileContextError.value);
+  const note = fileContextNote(fileContext.value, fileContextLoading.value, fileContextError.value);
+  const icon = tone === 'ok' ? mdiCheckCircleOutline
+    : tone === 'danger' ? mdiAlertCircleOutline
+      : tone === 'warn' ? mdiAlertOutline
+        : tone === 'loading' ? mdiLoading : mdiHelpCircleOutline;
+  return { tone, label, icon, title: note ? `${fullLabel}：${note}` : fullLabel };
+});
+
+const fileManagerItem = computed<MenuItem>(() => {
+  const ctx = fileContext.value;
+  if (host.hostKind.value === null) {
+    return { key: 'open-file-manager', label: '在文件管理器中打开', icon: mdiFolderOpenOutline, disabled: true, hint: '正在检测运行环境…' };
+  }
+  if (!host.hostSupported.value) {
+    return {
+      key: 'open-file-manager', label: '在文件管理器中打开（仅 fnOS 宿主）', icon: mdiFolderOpenOutline, disabled: true,
+      hint: '请在 fnOS 桌面端或手机 App 中使用',
+    };
+  }
+  if (fileContextLoading.value) return { key: 'open-file-manager', label: '在文件管理器中打开', icon: mdiFolderOpenOutline, disabled: true, hint: '正在检查任务文件…' };
+  if (!ctx) return { key: 'open-file-manager', label: '在文件管理器中打开', icon: mdiFolderOpenOutline, disabled: true, hint: fileContextError.value || '文件状态未知，请打开详情重新检查' };
+  if (!ctx.fileManagerPath) return { key: 'open-file-manager', label: '在文件管理器中打开', icon: mdiFolderOpenOutline, disabled: true, hint: fileContextLabel(ctx) };
+  return { key: 'open-file-manager', label: '在文件管理器中打开', icon: mdiFolderOpenOutline };
+});
+
+type MenuKey = 'details' | 'open-file-manager' | 'toggle' | 'retry' | 'copy-source' | 'copy-path' | 'remove' | 'delete' | 'divider';
+interface MenuItem { key: MenuKey; label?: string; icon?: string; danger?: boolean; disabled?: boolean; hint?: string; }
 
 const menuItems = computed<MenuItem[]>(() => {
   const t = props.task;
   const items: MenuItem[] = [{ key: 'details', label: '查看详情', icon: mdiEyeOutline }];
+  if (t.status === 'complete') items.push(fileManagerItem.value);
   if (props.view === 'downloads' && canToggle.value) {
     items.push({ key: 'toggle', label: pauseLabel.value, icon: t.status === 'paused' ? mdiPlay : mdiPause, disabled: blocked.value || pending.value });
   }
@@ -133,6 +170,7 @@ function onMenuClick(key: MenuKey): void {
   const t = props.task;
   switch (key) {
     case 'details': emit('open', t); break;
+    case 'open-file-manager': void actions.openTaskFileManager(t); break;
     case 'toggle': void actions.togglePause(t); break;
     case 'retry': void actions.retry(t); break;
     case 'copy-source': void actions.copySource(t); break;
@@ -143,6 +181,16 @@ function onMenuClick(key: MenuKey): void {
 }
 
 function onMenuModel(value: boolean): void { menuOpen.value = value; }
+
+onMounted(() => {
+  void host.detect();
+  // Visible completed rows check their files once; cached afterwards, rechecked on refresh/drawer open.
+  if (props.task.status === 'complete') void tasks.loadFileContext(props.task.gid);
+});
+
+watch(() => props.task.status, (status, previous) => {
+  if (status === 'complete' && previous !== 'complete') void tasks.loadFileContext(props.task.gid);
+});
 
 void mdiContentCopy;
 </script>
@@ -180,6 +228,13 @@ void mdiContentCopy;
           </button>
         </div>
         <div v-else class="name-sub">
+          <span
+            v-if="task.status === 'complete'" class="file-state" :class="'tone-' + fileState.tone"
+            :title="fileState.title"
+          >
+            <AppIcon :path="fileState.icon" :size="12" :class="{ 'icon-spin': fileState.tone === 'loading' }" />
+            <span class="file-state-text">{{ fileState.label }}</span>
+          </span>
           <span class="sub-text" :title="sublineText">{{ sublineText }}</span>
         </div>
       </div>
@@ -227,7 +282,7 @@ void mdiContentCopy;
           <template v-for="item in menuItems" :key="item.key">
             <VDivider v-if="item.key === 'divider'" class="menu-divider" />
             <VListItem
-              v-else :prepend-icon="item.icon" :title="item.label" :disabled="item.disabled"
+              v-else :prepend-icon="item.icon" :title="item.label" :subtitle="item.hint" :disabled="item.disabled"
               :class="{ 'menu-danger': item.danger }" role="menuitem" @click="onMenuClick(item.key)"
             />
           </template>
@@ -299,6 +354,13 @@ void mdiContentCopy;
 .name-sub { display: flex; align-items: center; gap: 6px; min-width: 0; height: 16px; font-size: 11px; line-height: 16px; color: var(--text-3); }
 .name-sub.is-error { color: var(--danger); font-weight: 500; gap: 4px; }
 .sub-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.file-state { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+.file-state::after { content: '·'; margin-left: 2px; color: var(--text-3); font-weight: 400; }
+.file-state.tone-ok { color: var(--success-text); }
+.file-state.tone-warn { color: var(--warn-text); }
+.file-state.tone-danger { color: var(--danger); }
+.file-state.tone-muted { color: var(--text-3); }
+.file-state.tone-loading { color: var(--text-3); font-weight: 500; }
 .error-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .inline-retry {
   flex: none; display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px;
