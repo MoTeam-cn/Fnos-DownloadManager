@@ -1,5 +1,17 @@
 # MoDL 更新日志
 
+## v0.7.0 — 2026-12-31
+
+### 新增
+- 受保护的直接 API 响应统一为 `{ errno, data, msg, time }`：成功 `errno=0`、`data` 为原载荷；错误码为 HTTP 状态、`data.error` 保留原错误明细；`204` 规范化为 `200` 空 data。JSON-RPC、公开接口（setup/login/refresh）、SSE 与诊断 ZIP 保持原格式。
+- 直接 API 请求签名：所有受保护 `/api/*` 调用（含 SSE、诊断包下载）必须携带 `X-Modl-Sign`、`X-Modl-Nonce`、`X-Modl-Time`；基于 access token 派生 HMAC-SHA256、规范化请求、±300 秒时间窗与一次性 nonce，新增 `missing_signature` / `invalid_signature` / `signature_expired` / `nonce_replayed`。
+- 签名客户端从后端动态加载：`/api/pre.js` 注入 `/api/hash.js`；hash.js 由 VM 字节码与加密字符串表组成（`server/scripts/build-auth-hash.mjs` 生成），仅暴露 `window.__MODL_HASH__.sign(...)`。公开脚本接口与 `/jsonrpc` 不参与签名。
+- 文档 `docs/api-auth-envelope.md`；Rust 单元与 `tests/signing_envelope.rs` 契约测试；前端 `httpApi` 统一签名、解包与 token 刷新兼容。
+
+### 变更
+- 前端对受保护 API 的读取改为自动解包 envelope；登录/初始化等公开接口保持旧载荷；`Authorization: Bearer` 仍是主鉴权，请求签名是其上的附加门禁。
+- 版本升至 `0.7.0`。
+
 ## v0.6.1 — 2026-12-31
 
 ### 修复

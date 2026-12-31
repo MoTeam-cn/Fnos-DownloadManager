@@ -13,7 +13,7 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 use super::fake_aria2::{FakeAria2, INTERNAL_SECRET};
-use super::{ReqBuilder, TestApp, TestResponse};
+use super::{split_envelope, ReqBuilder, TestApp, TestResponse};
 
 pub struct Harness {
     pub app: TestApp,
@@ -75,6 +75,22 @@ impl Harness {
     }
 }
 
+/// Signature headers for an empty-body GET that bypasses `send_raw` (used by streaming SSE tests).
+pub fn signature_headers(token: &str, method: &str, path: &str) -> Vec<(String, String)> {
+    let (sign_path, sign_query) = path.split_once('?').map_or((path, ""), |(p, q)| (p, q));
+    let time = super::now_unix();
+    let nonce = modl_server::auth::signature::new_nonce();
+    let digest = modl_server::auth::signature::body_digest(b"");
+    let sign = modl_server::auth::signature::expected_signature(
+        token, method, sign_path, sign_query, &digest, time, &nonce,
+    );
+    vec![
+        ("x-modl-time".to_string(), time.to_string()),
+        ("x-modl-nonce".to_string(), nonce),
+        ("x-modl-sign".to_string(), sign),
+    ]
+}
+
 /// Send a raw request through the router (for text/plain, multipart, OPTIONS, SSE).
 pub async fn send_raw(
     app: &Router,
@@ -84,12 +100,44 @@ pub async fn send_raw(
     body: Vec<u8>,
     bearer: Option<&str>,
 ) -> TestResponse {
+    let method_str = method.as_str().to_string();
     let mut builder = Request::builder().method(method).uri(path);
     for (name, value) in headers {
         builder = builder.header(*name, *value);
     }
     if let Some(token) = bearer {
         builder = builder.header("authorization", format!("Bearer {token}"));
+        if path.starts_with("/api/") {
+            let (sign_path, sign_query) = path.split_once('?').map_or((path, ""), |(p, q)| (p, q));
+            let content_type = headers
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+                .map(|(_, value)| *value)
+                .unwrap_or("");
+            let digest = if content_type
+                .to_ascii_lowercase()
+                .starts_with("multipart/form-data")
+            {
+                "-".to_string()
+            } else {
+                modl_server::auth::signature::body_digest(&body)
+            };
+            let time = super::now_unix();
+            let nonce = modl_server::auth::signature::new_nonce();
+            let sign = modl_server::auth::signature::expected_signature(
+                token,
+                &method_str,
+                sign_path,
+                sign_query,
+                &digest,
+                time,
+                &nonce,
+            );
+            builder = builder
+                .header("x-modl-time", time.to_string())
+                .header("x-modl-nonce", nonce)
+                .header("x-modl-sign", sign);
+        }
     }
     let mut request = builder.body(Body::from(body)).expect("build raw request");
     request
@@ -109,13 +157,15 @@ pub async fn send_raw(
         .expect("collect response body")
         .to_bytes();
     let text = String::from_utf8_lossy(&bytes).into_owned();
-    let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let (body, envelope) = split_envelope(parsed);
     TestResponse {
         status,
         headers,
         body,
         text,
         bytes: bytes.to_vec(),
+        envelope,
     }
 }
 

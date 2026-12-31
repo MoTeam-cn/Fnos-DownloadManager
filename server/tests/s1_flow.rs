@@ -265,7 +265,13 @@ async fn token_lifecycle_rotation_disable_audit_and_one_time_secret() {
     assert_eq!(ok.body["result"]["version"], "1.37.0");
 
     let r = h.delete(&format!("/api/tokens/{id}")).send().await;
-    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.text);
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(
+        r.body.is_null(),
+        "delete token should have an empty envelope data: {}",
+        r.text
+    );
+    assert_eq!(r.envelope.as_ref().unwrap()["errno"], 0);
     let r = h
         .post(&format!("/api/tokens/{id}/rotate"))
         .json(json!({}))
@@ -1154,13 +1160,15 @@ async fn sse_snapshot_then_delta_and_auth_required() {
     assert_eq!(r.error_code(), "invalid_token");
     let r = add_uris(&h, &["https://example.com/first.bin"], Some(&root), None).await;
     let first_gid = r.body[0]["gid"].as_str().unwrap().to_string();
-    let request = Request::builder()
+    let mut builder = Request::builder()
         .method(Method::GET)
         .uri("/api/events")
         .header(header::AUTHORIZATION, format!("Bearer {}", h.access))
-        .header(header::ACCEPT, "text/event-stream")
-        .body(Body::empty())
-        .unwrap();
+        .header(header::ACCEPT, "text/event-stream");
+    for (name, value) in common::s1::signature_headers(&h.access, "GET", "/api/events") {
+        builder = builder.header(name, value);
+    }
+    let request = builder.body(Body::empty()).unwrap();
     let response = h
         .app
         .app

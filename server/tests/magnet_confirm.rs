@@ -369,17 +369,38 @@ async fn call_json(
     path: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    let method_str = method.as_str().to_string();
+    let (sign_path, sign_query) = path.split_once('?').map_or((path, ""), |(p, q)| (p, q));
+    let (body_bytes, content_type) = match body {
+        Some(value) => (
+            serde_json::to_vec(&value).unwrap(),
+            Some("application/json"),
+        ),
+        None => (Vec::new(), None),
+    };
+    let digest = modl_server::auth::signature::body_digest(&body_bytes);
+    let time = common::now_unix();
+    let nonce = modl_server::auth::signature::new_nonce();
+    let sign = modl_server::auth::signature::expected_signature(
+        token,
+        &method_str,
+        sign_path,
+        sign_query,
+        &digest,
+        time,
+        &nonce,
+    );
     let mut builder = Request::builder()
         .method(method)
         .uri(path)
-        .header(header::AUTHORIZATION, format!("Bearer {token}"));
-    let body = match body {
-        Some(value) => {
-            builder = builder.header(header::CONTENT_TYPE, "application/json");
-            Body::from(serde_json::to_vec(&value).unwrap())
-        }
-        None => Body::empty(),
-    };
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header("x-modl-time", time.to_string())
+        .header("x-modl-nonce", nonce)
+        .header("x-modl-sign", sign);
+    if let Some(content_type) = content_type {
+        builder = builder.header(header::CONTENT_TYPE, content_type);
+    }
+    let body = Body::from(body_bytes);
     let mut request = builder.body(body).unwrap();
     request
         .extensions_mut()
@@ -391,10 +412,19 @@ async fn call_json(
         .expect("router infallible");
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    (
-        status,
-        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-    )
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    let unwrapped = if parsed.as_object().is_some_and(|object| {
+        object.len() == 4
+            && object.contains_key("errno")
+            && object.contains_key("data")
+            && object.contains_key("msg")
+            && object.contains_key("time")
+    }) {
+        parsed["data"].clone()
+    } else {
+        parsed
+    };
+    (status, unwrapped)
 }
 
 #[tokio::test]

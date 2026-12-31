@@ -10,10 +10,13 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
 
+use crate::api_envelope::api_envelope;
 use crate::auth;
 use crate::auth::middleware::require_auth;
 use crate::error::AppError;
-use crate::handlers::{diagnostics, events, rpc, settings, setup, spa, system, tasks, tokens};
+use crate::handlers::{
+    diagnostics, events, rpc, settings, setup, signing, spa, system, tasks, tokens,
+};
 use crate::state::AppState;
 
 /// Raised global body cap (torrent multipart + base64 JSON-RPC addTorrent). JSON API bodies
@@ -26,7 +29,11 @@ pub fn build_router(state: AppState) -> Router {
     let public = Router::new()
         .route("/api/setup", get(setup::get_setup).post(setup::post_setup))
         .route("/api/auth/login", post(auth::login))
-        .route("/api/auth/refresh", post(auth::refresh));
+        .route("/api/auth/refresh", post(auth::refresh))
+        // Signer bootstrap: pre.js loads the VM-bytecode hash.js. Public by design and excluded
+        // from the direct-API envelope/signature guard (they cannot require a signature).
+        .route("/api/pre.js", get(signing::pre_js))
+        .route("/api/hash.js", get(signing::hash_js));
 
     // Everything below requires a valid admin access JWT (and an active, non-revoked session).
     let protected = Router::new()
@@ -91,6 +98,8 @@ pub fn build_router(state: AppState) -> Router {
         .layer(middleware::from_fn_with_state(state.clone(), origin_guard))
         .layer(middleware::from_fn(security_headers))
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
+        // Outermost: normalize protected direct JSON responses to { errno, data, msg, time }.
+        .layer(middleware::from_fn_with_state(state.clone(), api_envelope))
         .with_state(state)
 }
 

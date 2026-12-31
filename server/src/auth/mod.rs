@@ -8,6 +8,7 @@ pub mod limiter;
 pub mod middleware;
 pub mod password;
 pub mod reset;
+pub mod signature;
 
 use std::net::IpAddr;
 

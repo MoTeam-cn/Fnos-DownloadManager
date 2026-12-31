@@ -53,6 +53,14 @@ cargo test
 - 前端：`npm --prefix web run typecheck`、`npm --prefix web run build` 通过（仅既有 Vuetify CSS order warning）；英文词典覆盖全部 573 个静态 `tr()`/`$t()` key（另含动态/片段条目共 1052 条）。`git diff --check` 通过。
 - 未做：fnOS 真机安装/浏览、真实 aria2-next 的磁链确认 e2e 与文件管理器/文件详情宿主调用（本机无 fnOS/真机；这些只经单元/集成测试与类型/构建验证）。v0.6.0 已发布（main c2bfe34，tag v0.6.0）。
 
+## 已验证（2026-12-31 · v0.7.0）
+
+- 后端：`cargo fmt --all -- --check` 通过；`cargo test --locked` **170 passed / 0 failed**（lib 96、auth_flow 20、authorized_dirs_p0 6、auto_migrate 10、db_backup 3、diagnostics 5、file_context 4、listen_port 1、magnet_confirm 5、max_concurrent 1、rpc_settings_persist 2、s1_flow 7、signing_envelope 3、static_spa 6、task_scale 1）。
+- 新增签名/响应包契约：精确四字段成功包、错误包（`errno`=HTTP 状态、`data.error` 原错误）、公开接口不套包、缺签名、伪造签名、过期时间、改 path、nonce 重放；Rust HMAC 向量与 VM 签名 golden `91da62ca...` 一致。
+- 前端：`npm --prefix web run typecheck`、`npm --prefix web run build` 通过（仅既有 Vuetify CSS order warning）。
+- 真实 HTTP 模式（debug server + 构建后 web，临时 8841 端口）：Playwright 完成 setup → login → 观察 `/api/pre.js` → `/api/hash.js?v=1` → `/api/auth/me`、`/api/snapshot`、`/api/settings`、`/api/tokens`、`/api/events` 均 200；SSE 连接成功且 15s 后 `/api/auth/me` 复查也 200；浏览器 console Errors 0、Warnings 0；`window.__MODL_HASH__.sign` 为 function。公开 `/api/setup` 仍返回旧 `{ok:true}` 且无需签名。
+- 未做：fnOS 真机安装后的端到端、TLS 部署验证、已有 v0.6.1 客户端与 v0.7.0 后端的兼容（本变更为接口破坏性更新，需前后端一起升级）。
+
 ## 已验证（2026-12-31 · v0.6.1）
 
 - 修复 iframe 等矮视口中的「删除任务和文件」确认弹窗：Playwright 724×724 与 724×500 下弹窗限高、正文内部滚动，底部确认按钮在视口内且可命中；展开全部 17 个任务后仍可点击。

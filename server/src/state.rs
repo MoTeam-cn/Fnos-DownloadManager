@@ -13,6 +13,7 @@ use sqlx::SqlitePool;
 use crate::auth::jwt::JwtService;
 use crate::auth::limiter::LoginLimiter;
 use crate::auth::password::PasswordService;
+use crate::auth::signature::SignatureGuard;
 use crate::authorized_dirs;
 use crate::clock::{Clock, SystemClock};
 use crate::config::AppConfig;
@@ -38,6 +39,8 @@ pub struct AppInner {
     pub started_at_unix: i64,
     pub engine: Arc<Aria2Manager>,
     pub hub: Arc<Hub>,
+    /// Per-process one-time nonce cache for direct-API request signatures.
+    pub signature: SignatureGuard,
     /// Live fnOS shared-directory allow-list. Seeded from TRIM_DATA_ACCESSIBLE_PATHS and
     /// replaced atomically after an in-app picker refresh via the fnOS gateway. On startup a
     /// valid persisted snapshot (see `authorized_dirs`) overrides the env seed.
@@ -104,6 +107,7 @@ impl AppState {
                 started_at_unix,
                 engine,
                 hub,
+                signature: SignatureGuard::new(),
                 authorized_dirs,
                 authorized_dirs_refresh: tokio::sync::Mutex::new(()),
                 listen_port: AtomicU16::new(listen_port),

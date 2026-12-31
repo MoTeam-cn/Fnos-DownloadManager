@@ -306,13 +306,15 @@ async fn snapshot_and_sse_first_frame_handle_600_mixed_tasks() {
     );
 
     // SSE first frame must be a snapshot containing all 600 tasks, within the same loose bound.
-    let request = Request::builder()
+    let mut builder = Request::builder()
         .method(Method::GET)
         .uri("/api/events")
         .header(header::AUTHORIZATION, format!("Bearer {}", h.access))
-        .header(header::ACCEPT, "text/event-stream")
-        .body(Body::empty())
-        .unwrap();
+        .header(header::ACCEPT, "text/event-stream");
+    for (name, value) in common::s1::signature_headers(&h.access, "GET", "/api/events") {
+        builder = builder.header(name, value);
+    }
+    let request = builder.body(Body::empty()).unwrap();
     let sse_started = Instant::now();
     let response =
         tokio::time::timeout(Duration::from_secs(10), h.app.app.clone().oneshot(request))

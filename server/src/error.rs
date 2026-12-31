@@ -71,6 +71,38 @@ impl AppError {
         e
     }
 
+    pub fn missing_signature() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "missing_signature",
+            "Request signature headers are required",
+        )
+    }
+
+    pub fn invalid_signature() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid_signature",
+            "Request signature is invalid",
+        )
+    }
+
+    pub fn signature_expired() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "signature_expired",
+            "Request signature has expired; sync your clock and retry",
+        )
+    }
+
+    pub fn nonce_replayed() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "nonce_replayed",
+            "Request nonce was already used",
+        )
+    }
+
     pub fn invalid_credentials() -> Self {
         Self::new(
             StatusCode::UNAUTHORIZED,

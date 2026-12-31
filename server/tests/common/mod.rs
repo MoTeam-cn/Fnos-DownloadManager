@@ -34,6 +34,8 @@ pub struct TestResponse {
     pub text: String,
     /// Raw response bytes (needed for binary downloads such as the diagnostics ZIP).
     pub bytes: Vec<u8>,
+    /// The full `{ errno, data, msg, time }` envelope when this was a protected direct API call.
+    pub envelope: Option<Value>,
 }
 
 impl TestResponse {
@@ -92,6 +94,16 @@ impl TestResponse {
             "error envelope missing: {}",
             self.text
         );
+        if self.envelope.is_some() {
+            let envelope = self.envelope.as_ref().unwrap();
+            assert_eq!(envelope["errno"], expected_status.as_u16());
+            assert_eq!(envelope["msg"], self.error_message());
+            assert!(
+                envelope["time"].as_i64().is_some(),
+                "envelope time missing: {}",
+                self.text
+            );
+        }
         assert_no_cookie(self);
         self
     }
@@ -143,6 +155,10 @@ impl TestApp {
             body: None,
             headers: Vec::new(),
             ip: SocketAddr::from(([127, 0, 0, 1], 40000)),
+            clock: self.clock.clone(),
+            auto_sign: true,
+            sign_time: None,
+            sign_nonce: None,
         }
     }
 
@@ -234,6 +250,10 @@ pub struct ReqBuilder {
     body: Option<Value>,
     headers: Vec<(String, String)>,
     ip: SocketAddr,
+    clock: Arc<ManualClock>,
+    auto_sign: bool,
+    sign_time: Option<i64>,
+    sign_nonce: Option<String>,
 }
 
 impl ReqBuilder {
@@ -266,7 +286,24 @@ impl ReqBuilder {
         self
     }
 
+    /// Disable automatic MODL-AUTH-V1 signing (for missing/forged signature tests).
+    pub fn no_sign(mut self) -> Self {
+        self.auto_sign = false;
+        self
+    }
+
+    pub fn sign_time(mut self, time: i64) -> Self {
+        self.sign_time = Some(time);
+        self
+    }
+
+    pub fn sign_nonce(mut self, nonce: &str) -> Self {
+        self.sign_nonce = Some(nonce.to_string());
+        self
+    }
+
     pub async fn send(self) -> TestResponse {
+        let method_str = self.method.as_str().to_string();
         let mut builder = Request::builder()
             .method(self.method)
             .uri(self.path.as_str());
@@ -276,13 +313,49 @@ impl ReqBuilder {
         if let Some(token) = &self.token {
             builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
         }
-        let body = match self.body {
+        let (body, sign_digest) = match &self.body {
             Some(value) => {
                 builder = builder.header(header::CONTENT_TYPE, "application/json");
-                Body::from(serde_json::to_vec(&value).expect("serialize test body"))
+                let bytes = serde_json::to_vec(value).expect("serialize test body");
+                (
+                    Body::from(bytes.clone()),
+                    modl_server::auth::signature::body_digest(&bytes),
+                )
             }
-            None => Body::empty(),
+            None => (
+                Body::empty(),
+                modl_server::auth::signature::body_digest(b""),
+            ),
         };
+        // Every protected direct API test now speaks the real signed protocol by default.
+        if self.auto_sign {
+            if let Some(token) = &self.token {
+                if self.path.starts_with("/api/") {
+                    let (sign_path, sign_query) = self
+                        .path
+                        .split_once('?')
+                        .map_or((self.path.as_str(), ""), |(p, q)| (p, q));
+                    let time = self.sign_time.unwrap_or_else(|| self.clock.now_unix());
+                    let nonce = self
+                        .sign_nonce
+                        .clone()
+                        .unwrap_or_else(modl_server::auth::signature::new_nonce);
+                    let sign = modl_server::auth::signature::expected_signature(
+                        token,
+                        &method_str,
+                        sign_path,
+                        sign_query,
+                        &sign_digest,
+                        time,
+                        &nonce,
+                    );
+                    builder = builder
+                        .header("x-modl-time", time.to_string())
+                        .header("x-modl-nonce", nonce)
+                        .header("x-modl-sign", sign);
+                }
+            }
+        }
         let mut request = builder.body(body).expect("build test request");
         request.extensions_mut().insert(ConnectInfo(self.ip));
         let response = self
@@ -300,14 +373,34 @@ impl ReqBuilder {
             .expect("collect response body")
             .to_bytes();
         let text = String::from_utf8_lossy(&bytes).into_owned();
-        let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let (body, envelope) = split_envelope(parsed);
         TestResponse {
             status,
             headers,
             body,
             text,
             bytes: bytes.to_vec(),
+            envelope,
         }
+    }
+}
+
+/// Protected direct JSON responses are wrapped in `{ errno, data, msg, time }`.  Existing tests
+/// assert handler payloads, so expose `data` as `body` and keep the full object in `envelope`.
+fn split_envelope(parsed: Value) -> (Value, Option<Value>) {
+    let is_envelope = parsed.as_object().is_some_and(|object| {
+        object.len() == 4
+            && object.contains_key("errno")
+            && object.contains_key("data")
+            && object.contains_key("msg")
+            && object.contains_key("time")
+    });
+    if is_envelope {
+        let data = parsed["data"].clone();
+        (data, Some(parsed))
+    } else {
+        (parsed, None)
     }
 }
 

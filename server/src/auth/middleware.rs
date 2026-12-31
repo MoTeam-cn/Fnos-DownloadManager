@@ -5,15 +5,20 @@
 //! the auth session. `auth_version` mismatch, a revoked session or a missing session all
 //! yield 401 `invalid_token`; an expired JWT yields 401 `token_expired`.
 
+use axum::body::{to_bytes, Body};
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap};
 use axum::middleware::Next;
 use axum::response::Response;
 
 use crate::auth::jwt::TokenError;
+use crate::auth::signature::{body_digest, SignedHeaders};
 use crate::clock::parse_rfc3339;
 use crate::error::AppError;
 use crate::state::AppState;
+
+/// Upper bound for buffering a signed direct-API request body while hashing it.
+const MAX_SIGNED_BODY_BYTES: usize = 16 * 1024 * 1024 + 1;
 
 /// Verified admin identity for the current request, inserted into request extensions.
 #[derive(Debug, Clone)]
@@ -47,9 +52,11 @@ pub async fn require_auth(
     mut request: Request,
     next: Next,
 ) -> Result<Response, AppError> {
-    let token = bearer_token(request.headers()).ok_or_else(AppError::invalid_token)?;
+    let token = bearer_token(request.headers())
+        .map(str::to_owned)
+        .ok_or_else(AppError::invalid_token)?;
     let now = state.clock.now_unix();
-    let claims = match state.jwt.verify(token, now) {
+    let claims = match state.jwt.verify(&token, now) {
         Ok(claims) => claims,
         Err(TokenError::Expired) => return Err(AppError::token_expired()),
         Err(TokenError::Invalid) => return Err(AppError::invalid_token()),
@@ -78,6 +85,40 @@ pub async fn require_auth(
         return Err(AppError::token_expired());
     }
 
+    // Every protected direct API call must also carry the three signature headers. The JSON-RPC
+    // route and public routes never pass through this middleware. We hash the exact body bytes;
+    // multipart uploads are signed without body binding because browsers generate the boundary
+    // themselves (the one-time nonce still prevents replay).
+    let signed = SignedHeaders::from_headers(request.headers())?;
+    let is_multipart = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .to_ascii_lowercase()
+                .starts_with("multipart/form-data")
+        });
+    let (parts, request_body) = request.into_parts();
+    let (request_body, digest) = if is_multipart {
+        (request_body, "-".to_string())
+    } else {
+        let bytes = to_bytes(request_body, MAX_SIGNED_BODY_BYTES)
+            .await
+            .map_err(|_| AppError::payload_too_large())?;
+        let digest = body_digest(&bytes);
+        (Body::from(bytes), digest)
+    };
+    state.signature.verify(
+        &token,
+        parts.method.as_str(),
+        parts.uri.path(),
+        parts.uri.query().unwrap_or(""),
+        &digest,
+        &signed,
+        now,
+    )?;
+    let mut request = Request::from_parts(parts, request_body);
     request.extensions_mut().insert(AuthContext {
         admin_id: 1,
         sid: claims.sid,

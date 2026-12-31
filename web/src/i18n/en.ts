@@ -864,6 +864,7 @@ export const en: Record<string, string> = {
   "有效期必须晚于当前时间。": "Expiry must be later than the current time.",
   "有已保存的设置需要重启 MoDL 才能生效。重启不会丢失任务与下载进度。": "Some saved settings require restarting MoDL to take effect. Restarting will not lose tasks or download progress.",
   "与": "and",
+  "安全校验脚本加载失败，请刷新页面后重试。": "Security check script failed to load. Refresh the page and try again.",
   "与 NAS 的连接可能已断开，请稍后重试。": "The connection to the NAS may have been lost. Please try again later.",
   "与 NAS 的连接已断开，请检查网络后重试。": "Connection to the NAS was lost. Check the network and try again.",
   "与 NAS 的连接已断开，暂时无法新建任务": "Connection to the NAS was lost; cannot create tasks right now",

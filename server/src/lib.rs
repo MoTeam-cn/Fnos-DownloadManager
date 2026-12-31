@@ -4,6 +4,7 @@
 // Lets `modl_macro::Model` expansions inside this crate refer to `::modl_server::schema`.
 extern crate self as modl_server;
 
+pub mod api_envelope;
 pub mod audit;
 pub mod auth;
 pub mod authorized_dirs;

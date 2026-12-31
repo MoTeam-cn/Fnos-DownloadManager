@@ -1,6 +1,7 @@
 import { t as tr } from '@/i18n';
 import { ApiError } from '@/services/contract';
 import type { ModlApi } from '@/services/contract';
+import { signedRequestHeaders } from './signing';
 import type {
   AdminInfo, AddTaskOptions, AddTorrentOutcome, AddUriOutcome, ApiToken, AppSettings, AuthTokens, BulkAction,
   BulkOutcome, ClearDiagnosticsLogsResult, DebugLogLevel, DiagnosticsBundleDownload, DiagnosticsInfo,
@@ -16,6 +17,27 @@ import type {
 export function createHttpApi(): ModlApi {
   let accessToken: string | null = null;
   let refreshHandler: (() => Promise<boolean>) | null = null;
+
+  interface ApiEnvelope { errno: number; data: unknown; msg: string; time: number; }
+  function isEnvelope(value: unknown): value is ApiEnvelope {
+    if (!value || typeof value !== 'object') return false;
+    const object = value as Record<string, unknown>;
+    return object.errno !== undefined && 'data' in object && object.msg !== undefined && object.time !== undefined;
+  }
+
+  /// Errors travel as `envelope.data.error`; public routes still return the legacy `{ error }`.
+  function errorFromPayload(value: unknown): { code?: string; message?: string; fields?: Record<string, string> } | undefined {
+    if (!value || typeof value !== 'object') return undefined;
+    if (isEnvelope(value)) {
+      const data = value.data as { error?: { code?: string; message?: string; fields?: Record<string, string> } } | null;
+      return data && typeof data === 'object' ? data.error : undefined;
+    }
+    return (value as { error?: { code?: string; message?: string; fields?: Record<string, string> } }).error;
+  }
+
+  function unwrapEnvelope<T>(value: unknown): T {
+    return (isEnvelope(value) ? value.data : value) as T;
+  }
 
   interface RequestOptions {
     body?: unknown;
@@ -40,11 +62,11 @@ export function createHttpApi(): ModlApi {
     let message = res.status >= 500 ? tr('服务暂时不可用，请稍后重试。') : tr('请求失败，请稍后重试。');
     let fields: Record<string, string> | undefined;
     try {
-      const data = (await res.json()) as { error?: { code?: string; message?: string; fields?: Record<string, string> } };
-      if (data?.error) {
-        code = data.error.code ?? code;
-        message = data.error.message ?? message;
-        fields = data.error.fields;
+      const error = errorFromPayload(await res.json());
+      if (error) {
+        code = error.code ?? code;
+        message = error.message ?? message;
+        fields = error.fields;
       }
     } catch { /* 非 JSON 响应 */ }
     return new ApiError(res.status, code, message, fields);
@@ -52,22 +74,36 @@ export function createHttpApi(): ModlApi {
 
   async function raw<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     let body: BodyInit | undefined;
-    if (options.form) body = options.form;
+    let signBody: string | null = '';
+    if (options.form) { body = options.form; signBody = null; }
     else if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json';
-      body = JSON.stringify(options.body);
+      const serialized = JSON.stringify(options.body);
+      body = serialized;
+      signBody = serialized;
+    }
+    const url = buildUrl(path, options.query);
+    if (accessToken) {
+      const queryAt = url.indexOf('?');
+      const signPath = queryAt >= 0 ? url.slice(0, queryAt) : url;
+      const signQuery = queryAt >= 0 ? url.slice(queryAt + 1) : '';
+      try {
+        Object.assign(headers, await signedRequestHeaders(accessToken, method, signPath, signQuery, signBody));
+      } catch {
+        throw new ApiError(0, 'sign_unavailable', tr('安全校验脚本加载失败，请刷新页面后重试。'));
+      }
+      headers.Authorization = `Bearer ${accessToken}`;
     }
     let res: Response;
     try {
-      res = await fetch(buildUrl(path, options.query), { method, headers, body, credentials: 'omit' });
+      res = await fetch(url, { method, headers, body, credentials: 'omit' });
     } catch {
       throw new ApiError(0, 'network_error', tr('与 NAS 的连接已断开，请检查网络后重试。'));
     }
     if (res.status === 401 && !options.noRetry && refreshHandler) {
-      const probe = await res.clone().json().catch(() => null) as { error?: { code?: string } } | null;
-      if (probe?.error?.code === 'token_expired') {
+      const probe = await res.clone().json().catch(() => null);
+      if (errorFromPayload(probe)?.code === 'token_expired') {
         const refreshed = await refreshHandler();
         if (refreshed) return raw<T>(method, path, { ...options, noRetry: true });
       }
@@ -77,8 +113,8 @@ export function createHttpApi(): ModlApi {
     const text = await res.text();
     if (!text) return undefined as T;
     const ct = res.headers.get('content-type') ?? '';
-    if (ct.includes('application/json')) return JSON.parse(text) as T;
-    try { return JSON.parse(text) as T; } catch { return text as unknown as T; }
+    if (ct.includes('application/json')) return unwrapEnvelope<T>(JSON.parse(text));
+    try { return unwrapEnvelope<T>(JSON.parse(text)); } catch { return text as unknown as T; }
   }
 
   function normalizeList<T>(data: T[] | { results: T[] }, key = 'results'): T[] {
@@ -93,7 +129,14 @@ export function createHttpApi(): ModlApi {
     let refreshed = false;
     for (;;) {
       const headers: Record<string, string> = { Accept: 'application/zip, application/octet-stream;q=0.9, */*;q=0.5' };
-      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      if (accessToken) {
+        try {
+          Object.assign(headers, await signedRequestHeaders(accessToken, 'GET', path, '', ''));
+        } catch {
+          throw new ApiError(0, 'sign_unavailable', tr('安全校验脚本加载失败，请刷新页面后重试。'));
+        }
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
       let res: Response;
       try {
         res = await fetch(path, { method: 'GET', headers, credentials: 'omit', cache: 'no-store' });
@@ -101,8 +144,8 @@ export function createHttpApi(): ModlApi {
         throw new ApiError(0, 'network_error', tr('与 NAS 的连接已断开，请检查网络后重试。'));
       }
       if (res.status === 401 && !refreshed && refreshHandler) {
-        const probe = await res.clone().json().catch(() => null) as { error?: { code?: string } } | null;
-        if (probe?.error?.code === 'token_expired') {
+        const probe = await res.clone().json().catch(() => null);
+        if (errorFromPayload(probe)?.code === 'token_expired') {
           refreshed = true;
           if (await refreshHandler()) continue;
         }
@@ -189,8 +232,11 @@ export function createHttpApi(): ModlApi {
       const generationAtStart = ++generation;
       controller = new AbortController();
       const headers: Record<string, string> = { Accept: 'text/event-stream' };
-      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
       try {
+        if (accessToken) {
+          Object.assign(headers, await signedRequestHeaders(accessToken, 'GET', '/api/events', '', ''));
+          headers.Authorization = `Bearer ${accessToken}`;
+        }
         const res = await fetch('/api/events', { headers, signal: controller.signal, credentials: 'omit', cache: 'no-store' });
         if (stopped || generationAtStart !== generation) return;
         if (res.status === 401 && refreshHandler) {
