@@ -283,7 +283,7 @@ onMounted(() => {
         <h2 class="card-title"><AppIcon :path="mdiShieldCheckOutline" :size="17" /> 开源许可</h2>
         <p class="license-text">MoDL 以 <strong>GPL-2.0-only</strong>（GNU General Public License v2.0）许可证开源。你可以在许可证条款下使用、修改与分发本软件；本软件不提供任何担保。</p>
         <div class="link-row">
-          <a class="ext-link" href="https://github.com/MoTeam-cn/MoDL" target="_blank" rel="noopener noreferrer"><AppIcon :path="mdiGithub" :size="17" /> github.com/MoTeam-cn/MoDL</a>
+          <a class="ext-link" href="https://github.com/MoTeam-cn/Fnos-DownloadManager" target="_blank" rel="noopener noreferrer"><AppIcon :path="mdiGithub" :size="17" /> github.com/MoTeam-cn/Fnos-DownloadManager</a>
           <a class="ext-link" href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html" target="_blank" rel="noopener noreferrer">GPL-2.0 许可证全文 ↗</a>
         </div>
         <div class="license-third">
