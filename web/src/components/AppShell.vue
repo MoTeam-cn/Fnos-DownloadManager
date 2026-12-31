@@ -29,11 +29,11 @@ const isTasksView = computed(() => !!route.meta.view);
 const diagnosticsOpen = ref(false);
 const embedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
 
-const tabs = [
+const tabs = computed(() => [
   { name: 'downloads', to: '/downloads', label: tr('下载'), icon: mdiTrayArrowDown },
   { name: 'completed', to: '/completed', label: tr('已完成'), icon: mdiCheckCircleOutline },
   { name: 'failed', to: '/failed', label: tr('失败'), icon: mdiAlertCircleOutline },
-];
+]);
 
 const createBlockReason = computed(() => {
   if (tasks.connection === 'disconnected') return tr('与 NAS 的连接已断开，暂时无法新建任务');
@@ -135,7 +135,7 @@ onBeforeUnmount(() => {
           <RouterLink to="/downloads" class="mobile-brand-mark" :aria-label="$t('MoDL 首页')" @click="ui.setMobileNav(false)">
             <img src="/favicon.svg" width="24" height="24" alt="" />
           </RouterLink>
-          <span class="mobile-page-title">{{ route.meta.title ?? 'MoDL' }}</span>
+          <span class="mobile-page-title">{{ route.meta.title ? $t(route.meta.title) : 'MoDL' }}</span>
           <span class="mobile-bar-spacer" />
           <button
             v-if="isTasksView" type="button" class="btn btn--primary mobile-new"

@@ -157,7 +157,7 @@ export function useTaskActions() {
     const ok = outcomes.filter((o) => o.ok).length;
     const fail = outcomes.length - ok;
     const verb = action === 'pause' ? tr('已暂停') : action === 'unpause' ? tr('已继续') : tr('已重试');
-    const summary = `${verb} ${ok} 个任务${fail ? `，${fail} 个失败` : ''}`;
+    const summary = tr('{verb} {ok} 个任务{fail}', { verb, ok, fail: fail ? tr('，{n} 个失败', { n: fail }) : '' });
     const items = outcomesToItems(outcomes, before);
     ui.setBatchResult({
       title,
@@ -165,7 +165,7 @@ export function useTaskActions() {
       tone: fail === 0 ? 'success' : ok === 0 ? 'danger' : 'warning',
       items,
     });
-    if (fail > 0) ui.pushToast(`${title}：${ok} 个成功，${fail} 个失败，详情见列表上方`, { tone: 'warning', duration: 5000 });
+    if (fail > 0) ui.pushToast(tr('{title}：{ok} 个成功，{fail} 个失败，详情见列表上方', { title, ok, fail }), { tone: 'warning', duration: 5000 });
   }
 
   async function bulkPause(): Promise<void> { await executeBulk('pause', [...tasks.selected], tr('批量暂停')); }
@@ -228,31 +228,31 @@ export function useTaskActions() {
     if (gids.length === 1) {
       const target = removedTargets[0];
       if (ok === 1) {
-        if (mode === 'delete') ui.pushToast(`已删除「${target ? taskDisplayName(target) : '任务'}」及其文件`, { tone: 'success', duration: 4200 });
+        if (mode === 'delete') ui.pushToast(tr('已删除「{name}」及其文件', { name: target ? taskDisplayName(target) : tr('任务') }), { tone: 'success', duration: 4200 });
         else if (mode === 'clear') ui.pushToast(tr('已清除记录，文件保留在原位置'), { tone: 'success' });
-        else ui.pushToast(`已移除，文件保留在 ${target?.dir ?? '原位置'}`, { tone: 'success', duration: 4600 });
+        else ui.pushToast(tr('已移除，文件保留在 {dir}', { dir: target?.dir ?? tr('原位置') }), { tone: 'success', duration: 4600 });
       } else {
         const message = outcomes[0]?.message ?? tr('操作失败');
         ui.pushToast(message, { tone: 'error' });
-        ui.setBatchResult({ title: mode === 'delete' ? tr('删除任务和文件') : tr('移除任务'), summary: `操作失败：${message}`, tone: 'danger', items: outcomesToItems(outcomes, before) });
+        ui.setBatchResult({ title: mode === 'delete' ? tr('删除任务和文件') : tr('移除任务'), summary: tr('操作失败：{message}', { message }), tone: 'danger', items: outcomesToItems(outcomes, before) });
       }
       return;
     }
 
     const title = mode === 'delete' ? tr('批量删除') : mode === 'clear' ? tr('清空已完成') : tr('批量移除');
     let summary: string;
-    if (mode === 'delete') summary = `已删除 ${ok} 个任务及其文件${fail ? `，${fail} 个失败` : ''}`;
-    else if (mode === 'clear') summary = `已清除 ${ok} 条记录，文件保留在原位置${fail ? `，${fail} 个失败` : ''}`;
-    else summary = `已移除 ${ok} 个任务，文件保留在原位置${fail ? `，${fail} 个失败` : ''}`;
+    if (mode === 'delete') summary = tr('已删除 {ok} 个任务及其文件{fail}', { ok, fail: fail ? tr('，{n} 个失败', { n: fail }) : '' });
+    else if (mode === 'clear') summary = tr('已清除 {ok} 条记录，文件保留在原位置{fail}', { ok, fail: fail ? tr('，{n} 个失败', { n: fail }) : '' });
+    else summary = tr('已移除 {ok} 个任务，文件保留在原位置{fail}', { ok, fail: fail ? tr('，{n} 个失败', { n: fail }) : '' });
     ui.setBatchResult({ title, summary, tone: fail === 0 ? 'success' : ok === 0 ? 'danger' : 'warning', items: outcomesToItems(outcomes, before) });
-    if (fail > 0) ui.pushToast(`${title}：${ok} 个成功，${fail} 个失败，详情见列表上方`, { tone: 'warning', duration: 5000 });
+    if (fail > 0) ui.pushToast(tr('{title}：{ok} 个成功，{fail} 个失败，详情见列表上方', { title, ok, fail }), { tone: 'warning', duration: 5000 });
   }
 
   /** 新建任务全部成功后：关闭对话框、切到下载视图并滚动 / 高亮新任务。 */
   async function notifyTasksAdded(gids: string[], opts: { magnetPending?: boolean } = {}): Promise<void> {
     ui.closeNewTask();
     ui.pushToast(
-      opts.magnetPending ? `已添加 ${gids.length} 个任务，磁链解析完成后请选择文件并确认` : `已添加 ${gids.length} 个任务`,
+      opts.magnetPending ? tr('已添加 {n} 个任务，磁链解析完成后请选择文件并确认', { n: gids.length }) : tr('已添加 {n} 个任务', { n: gids.length }),
       { tone: 'success', duration: opts.magnetPending ? 5200 : 3600 },
     );
     if (route.name !== 'downloads') await router.push({ name: 'downloads' });

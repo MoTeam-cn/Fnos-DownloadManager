@@ -94,7 +94,7 @@ const fileState = computed(() => {
     : tone === 'danger' ? mdiAlertCircleOutline
       : tone === 'warn' ? mdiAlertOutline
         : tone === 'loading' ? mdiLoading : mdiHelpCircleOutline;
-  return { tone, label, icon, title: note ? `${fullLabel}：${note}` : fullLabel };
+  return { tone, label, icon, title: note ? tr('{label}：{note}', { label: fullLabel, note }) : fullLabel };
 });
 
 const fileManagerItem = computed<MenuItem>(() => {
@@ -235,7 +235,7 @@ void mdiContentCopy;
           <span class="error-text" :title="errorText">{{ errorText }}</span>
           <button type="button" class="inline-retry" :disabled="blocked || pending" @click.stop="actions.retry(task)">
             <AppIcon v-if="pending" :path="mdiLoading" :size="12" class="icon-spin" />
-            {{ pending ? '重试中…' : '重试' }}
+            {{ pending ? $t('重试中…') : $t('重试') }}
           </button>
         </div>
         <div v-else class="name-sub">

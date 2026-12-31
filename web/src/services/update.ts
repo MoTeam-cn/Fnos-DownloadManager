@@ -174,10 +174,10 @@ async function fetchLatestRelease(): Promise<GitHubReleasePayload> {
     if (response.status === 404) throw new UpdateFetchError('no_release', tr('GitHub 仓库还没有已发布的 Release。'));
     if (response.status === 403 || response.status === 429) {
       const reset = response.headers.get('x-ratelimit-reset');
-      const suffix = reset ? tr('（配额重置时间 ') + new Date(Number(reset) * 1000).toLocaleTimeString() + tr('）') : '';
-      throw new UpdateFetchError('error', tr('GitHub API 请求受限，请稍后再试') + suffix + tr('。'));
+      const resetText = reset ? tr('（配额重置时间 {time}）', { time: new Date(Number(reset) * 1000).toLocaleTimeString() }) : '';
+      throw new UpdateFetchError('error', tr('GitHub API 请求受限，请稍后再试{reset}。', { reset: resetText }));
     }
-    if (!response.ok) throw new UpdateFetchError('error', tr('GitHub API 返回 HTTP ') + response.status + tr('。'));
+    if (!response.ok) throw new UpdateFetchError('error', tr('GitHub API 返回 HTTP {status}。', { status: response.status }));
     return (await response.json()) as GitHubReleasePayload;
   } catch (error) {
     if (error instanceof UpdateFetchError) throw error;
@@ -227,10 +227,10 @@ export async function checkForUpdate(currentVersion: string, currentSha: string,
       status = 'available';
     }
     const message = status === 'available'
-      ? tr('发现新版本 ') + latest.tag
+      ? tr('发现新版本 {tag}', { tag: latest.tag })
       : status === 'ahead'
-        ? tr('当前版本 v') + currentVersion + tr(' 高于最新 Release ') + latest.tag + tr('（开发构建尚未发布）。')
-        : tr('当前版本已是最新 (') + latest.tag + ')。';
+        ? tr('当前版本 v{current} 高于最新 Release {tag}（开发构建尚未发布）。', { current: currentVersion, tag: latest.tag })
+        : tr('当前版本已是最新 ({tag})。', { tag: latest.tag });
     const result: UpdateCheckResult = {
       status,
       currentVersion,

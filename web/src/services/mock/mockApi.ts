@@ -305,7 +305,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
       if (t.metaPending) {
         if (t.metaReadyAt != null && now >= t.metaReadyAt) {
           const meta = magnetMeta(t.uris[0] ?? '');
-          const name = meta.name || `磁力任务 ${t.gid.slice(0, 6)}`;
+          const name = meta.name || tr('磁力任务 {gid}', { gid: t.gid.slice(0, 6) });
           const total = meta.total || deterministicSize(`magnet:${t.gid}`);
           t.name = name;
           t.totalBytes = total;
@@ -377,8 +377,8 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
   }
 
   function validatePassword(password: string, min: number, max = 256): string | null {
-    if (typeof password !== 'string' || password.length < min) return `密码至少需要 ${min} 个字符。`;
-    if (password.length > max) return `密码不能超过 ${max} 个字符。`;
+    if (typeof password !== 'string' || password.length < min) return tr('密码至少需要 {min} 个字符。', { min });
+    if (password.length > max) return tr('密码不能超过 {max} 个字符。', { max });
     return null;
   }
 
@@ -454,7 +454,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
     async getSystem(): Promise<SystemInfo> {
       await sleep(90);
       return {
-        version: '0.5.0',
+        version: '0.6.0',
         build: { sha: '9a3f1c2', date: '2026-12-30', profile: 'prototype', target: 'web-mock' },
         engine: clone(engine),
         started_at: startedAt,
@@ -777,7 +777,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
               const u = new URL(origin);
               ok = (u.protocol === 'http:' || u.protocol === 'https:') && u.origin === origin.replace(/\/$/, '');
             } catch { ok = false; }
-            if (!ok) { fields.allowed_origins = `来源格式不正确：${origin}。请填写完整的 http(s)://主机[:端口]。`; break; }
+            if (!ok) { fields.allowed_origins = tr('来源格式不正确：{origin}。请填写完整的 http(s)://主机[:端口]。', { origin }); break; }
           }
         }
         if (Object.keys(fields).length) {
@@ -830,7 +830,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
           last_used_at: null, last_used_ip: null, created_at: new Date(now).toISOString(), disabled: false,
         };
         db.tokens.unshift(token);
-        addActivity({ kind: 'token', outcome: 'ok', method: 'token.create', token_name: name, ip: '192.168.1.37', note: `创建凭据「${name}」` });
+        addActivity({ kind: 'token', outcome: 'ok', method: 'token.create', token_name: name, ip: '192.168.1.37', note: tr('创建凭据「{name}」', { name }) });
         return { token: clone(token), secret };
       });
     },
@@ -849,7 +849,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
         if (token.expires_at && new Date(token.expires_at).getTime() <= now) {
           token.expires_at = new Date(now + 30 * DAY).toISOString();
         }
-        addActivity({ kind: 'token', outcome: 'ok', method: 'token.rotate', token_name: token.name, ip: '192.168.1.37', note: `轮换凭据「${token.name}」，旧 token 已失效` });
+        addActivity({ kind: 'token', outcome: 'ok', method: 'token.rotate', token_name: token.name, ip: '192.168.1.37', note: tr('轮换凭据「{name}」，旧 token 已失效', { name: token.name }) });
         return { token: clone(token), secret };
       });
     },
@@ -860,7 +860,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
       if (!token) throw new ApiError(404, 'token_not_found', tr('凭据不存在或已被删除。'));
       return withDelta(() => {
         token.disabled = disabled;
-        addActivity({ kind: 'token', outcome: 'ok', method: disabled ? 'token.disable' : 'token.enable', token_name: token.name, ip: '192.168.1.37', note: `${disabled ? '禁用' : '启用'}凭据「${token.name}」` });
+        addActivity({ kind: 'token', outcome: 'ok', method: disabled ? 'token.disable' : 'token.enable', token_name: token.name, ip: '192.168.1.37', note: tr('{action}凭据「{name}」', { action: disabled ? tr('禁用') : tr('启用'), name: token.name }) });
         return clone(token);
       });
     },
@@ -871,7 +871,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
       if (idx < 0) throw new ApiError(404, 'token_not_found', tr('凭据不存在或已被删除。'));
       withDelta(() => {
         const [removed] = db.tokens.splice(idx, 1);
-        if (removed) addActivity({ kind: 'token', outcome: 'ok', method: 'token.delete', token_name: removed.name, ip: '192.168.1.37', note: `删除凭据「${removed.name}」` });
+        if (removed) addActivity({ kind: 'token', outcome: 'ok', method: 'token.delete', token_name: removed.name, ip: '192.168.1.37', note: tr('删除凭据「{name}」', { name: removed.name }) });
       });
     },
 

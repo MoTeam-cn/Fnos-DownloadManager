@@ -30,11 +30,11 @@ const items = computed(() => [
   { name: 'failed', to: '/failed', label: tr('失败'), icon: mdiAlertCircleOutline, count: tasks.counts.failed, tone: 'danger' },
 ]);
 
-const secondary = [
+const secondary = computed(() => [
   { name: 'settings', to: '/settings', label: tr('设置'), icon: mdiCogOutline },
   { name: 'rpc', to: '/rpc', label: tr('RPC 凭据'), icon: mdiKeyOutline },
   { name: 'about', to: '/about', label: tr('关于'), icon: mdiInformationOutline },
-];
+]);
 
 const engineState = computed<{ dot: 'ok' | 'warn' | 'danger' | 'idle'; label: string; title: string }>(() => {
   if (tasks.connection === 'disconnected' || tasks.connection === 'reconnecting') {
@@ -114,7 +114,7 @@ function onLogout(): void {
         <span class="engine-dot" aria-hidden="true" />
         <span class="engine-text">{{ engineState.label }}</span>
       </span>
-      <span v-if="speedText" class="engine-speed" :title="`当前总下载速度 ${speedText}`">{{ speedText }}</span>
+      <span v-if="speedText" class="engine-speed" :title="$t('当前总下载速度 {speed}', { speed: speedText })">{{ speedText }}</span>
       <span v-else-if="collapsed" class="visually-hidden">{{ engineState.label }}</span>
     </div>
   </aside>

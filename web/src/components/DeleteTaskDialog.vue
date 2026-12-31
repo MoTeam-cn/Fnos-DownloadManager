@@ -63,26 +63,26 @@ const copy = computed(() => {
     return {
       title: tr('删除任务和文件？'),
       icon: mdiTrashCanOutline,
-      lead: n > 1 ? `将删除 ${n} 个任务，并永久删除磁盘上已下载的文件。` : tr('将删除这个任务，并永久删除磁盘上已下载的文件。'),
+      lead: n > 1 ? tr('将删除 {n} 个任务，并永久删除磁盘上已下载的文件。', { n }) : tr('将删除这个任务，并永久删除磁盘上已下载的文件。'),
       irreversible: tr('此操作无法恢复。文件将从磁盘上永久删除，不会进入回收站。'),
-      confirm: n > 1 ? `删除 ${n} 个任务和文件` : tr('删除任务和文件'),
+      confirm: n > 1 ? tr('删除 {n} 个任务和文件', { n }) : tr('删除任务和文件'),
     };
   }
   if (kind.value === 'clear') {
     return {
       title: isClearAll.value ? tr('清空已完成？') : tr('清除已完成记录？'),
       icon: mdiDeleteOutline,
-      lead: n > 1 ? `将清除列表中的 ${n} 条已完成记录，不会删除文件。` : tr('将清除列表中的这条已完成记录，不会删除文件。'),
+      lead: n > 1 ? tr('将清除列表中的 {n} 条已完成记录，不会删除文件。', { n }) : tr('将清除列表中的这条已完成记录，不会删除文件。'),
       irreversible: '',
-      confirm: n > 1 ? `清除 ${n} 条记录` : tr('清除记录'),
+      confirm: n > 1 ? tr('清除 {n} 条记录', { n }) : tr('清除记录'),
     };
   }
   return {
     title: tr('移除任务？'),
     icon: mdiDeleteOutline,
-    lead: n > 1 ? `将停止并从列表中移除 ${n} 个任务，已下载的文件会保留在原位置。` : tr('将停止并从列表中移除这个任务，已下载的文件会保留在原位置。'),
+    lead: n > 1 ? tr('将停止并从列表中移除 {n} 个任务，已下载的文件会保留在原位置。', { n }) : tr('将停止并从列表中移除这个任务，已下载的文件会保留在原位置。'),
     irreversible: '',
-    confirm: n > 1 ? `移除 ${n} 个任务` : tr('移除任务'),
+    confirm: n > 1 ? tr('移除 {n} 个任务', { n }) : tr('移除任务'),
   };
 });
 
@@ -125,7 +125,7 @@ void mdiCheckCircleOutline;
         </span>
         <div class="dialog-head-text">
           <h2 class="dialog-title">{{ copy.title }}</h2>
-          <p class="dialog-sub">共 {{ count }} {{ kind === 'clear' ? '条记录' : '个任务' }}<template v-if="totalBytes > 0"> · 合计 {{ formatBytes(totalBytes) }}</template></p>
+          <p class="dialog-sub">{{ $t('共 {n} {unit}', { n: count, unit: kind === 'clear' ? $t('条记录') : $t('个任务') }) }}<template v-if="totalBytes > 0">{{ $t(' · 合计 {size}', { size: formatBytes(totalBytes) }) }}</template></p>
         </div>
         <button type="button" class="icon-btn dialog-close" :aria-label="$t('关闭')" :disabled="busy" @click="close">
           <AppIcon :path="mdiClose" :size="20" />
@@ -142,13 +142,13 @@ void mdiCheckCircleOutline;
               <span class="del-name" :title="taskDisplayName(t)">{{ taskDisplayName(t) }}</span>
               <span class="del-dir" :title="t.dir">{{ t.dir }}</span>
             </span>
-            <span class="del-size">{{ t.totalBytes > 0 ? formatBytes(t.totalBytes) : '大小未知' }}</span>
+            <span class="del-size">{{ t.totalBytes > 0 ? formatBytes(t.totalBytes) : $t('大小未知') }}</span>
           </div>
           <div v-if="targets.length === 0" class="del-empty">{{ $t('任务信息已更新，请关闭后重试。') }}</div>
         </div>
         <button v-if="hiddenCount > 0" type="button" class="del-more" :aria-expanded="expanded" @click="expanded = !expanded">
           <AppIcon :path="expanded ? mdiChevronUp : mdiChevronDown" :size="16" />
-          {{ expanded ? '收起' : `展开其余 ${hiddenCount} 个任务` }}
+          {{ expanded ? $t('收起') : $t('展开其余 {n} 个任务', { n: hiddenCount }) }}
         </button>
 
         <!-- 删除：不可恢复警告 -->
@@ -156,7 +156,7 @@ void mdiCheckCircleOutline;
           <AppIcon :path="mdiAlertOutline" :size="17" />
           <div>
             <strong>{{ copy.irreversible }}</strong>
-            <p v-if="unfinished > 0">其中 {{ unfinished }} 个任务尚未结束，会先停止下载再删除；未完成的文件也会一并移除。</p>
+            <p v-if="unfinished > 0">{{ $t('其中 {n} 个任务尚未结束，会先停止下载再删除；未完成的文件也会一并移除。', { n: unfinished }) }}</p>
             <p v-if="uniqueDirs.length">{{ $t('涉及目录：') }}<code v-for="d in uniqueDirs" :key="d" class="notice-dir">{{ d }}</code></p>
           </div>
         </div>
@@ -181,7 +181,7 @@ void mdiCheckCircleOutline;
         >
           <AppIcon v-if="busy" :path="mdiLoading" :size="16" class="icon-spin" />
           <AppIcon v-else-if="kind === 'delete'" :path="mdiTrashCanOutline" :size="16" />
-          {{ busy ? '正在处理…' : copy.confirm }}
+          {{ busy ? $t('正在处理…') : copy.confirm }}
         </button>
       </footer>
     </div>

@@ -134,11 +134,11 @@ export const useTasksStore = defineStore('tasks', {
           const i = index.get(incoming.gid);
           const previous = i != null ? this.tasks[i] : undefined;
           if (previous && previous.status !== 'complete' && incoming.status === 'complete') {
-            ui.pushToast(`下载完成：${taskDisplayName(incoming)}`, { tone: 'success', duration: 4200 });
+            ui.pushToast(tr('下载完成：{name}', { name: taskDisplayName(incoming) }), { tone: 'success', duration: 4200 });
           }
           // 磁链元数据刚解析完成：提示用户确认文件，否则任务会一直停在待确认。
           if (incoming.awaitingConfirmation === true && previous?.awaitingConfirmation !== true) {
-            ui.pushToast(`磁链元数据已解析：${taskDisplayName(incoming)}，请选择文件并确认`, {
+            ui.pushToast(tr('磁链元数据已解析：{name}，请选择文件并确认', { name: taskDisplayName(incoming) }), {
               tone: 'default', duration: 6500, actionLabel: tr('选择文件'), action: () => ui.openMagnetConfirm(incoming.gid),
             });
           }

@@ -25,15 +25,15 @@ const open = computed({
 });
 
 type LevelFilter = 'all' | DebugLogLevel;
-const LEVEL_OPTIONS: { value: LevelFilter; label: string }[] = [
+const LEVEL_OPTIONS = computed<{ value: LevelFilter; label: string }[]>(() => [
   { value: 'all', label: tr('全部级别') },
   { value: 'error', label: tr('错误') },
   { value: 'warn', label: tr('警告') },
   { value: 'info', label: tr('信息') },
   { value: 'debug', label: tr('调试') },
   { value: 'trace', label: tr('跟踪') },
-];
-const LEVEL_LABEL: Record<string, string> = { error: tr('错误'), warn: tr('警告'), info: tr('信息'), debug: tr('调试'), trace: tr('跟踪') };
+]);
+const LEVEL_LABEL: Record<string, string> = { get error() { return tr('错误'); }, get warn() { return tr('警告'); }, get info() { return tr('信息'); }, get debug() { return tr('调试'); }, get trace() { return tr('跟踪'); } };
 
 const info = ref<DiagnosticsInfo | null>(null);
 const entries = ref<DebugLogEntry[]>([]);
@@ -217,17 +217,17 @@ watch(level, () => {
           <div class="stat-tile">
             <span class="stat-label">{{ $t('运行时长') }}</span>
             <span class="stat-value">{{ info ? formatUptime(info.system.uptime_seconds) : '—' }}</span>
-            <span class="stat-sub">启动于 {{ startedLabel }}</span>
+            <span class="stat-sub">{{ $t('启动于 {time}', { time: startedLabel }) }}</span>
           </div>
           <div class="stat-tile">
             <span class="stat-label">{{ $t('内存日志') }}</span>
             <span class="stat-value">{{ logCount }} <span class="stat-unit">/ {{ capacity }}</span></span>
-            <span class="stat-sub">错误 {{ counts.error ?? 0 }} · 警告 {{ counts.warn ?? 0 }} · 已丢弃 {{ stats?.dropped ?? 0 }}</span>
+            <span class="stat-sub">{{ $t('错误 {error} · 警告 {warn} · 已丢弃 {dropped}', { error: counts.error ?? 0, warn: counts.warn ?? 0, dropped: stats?.dropped ?? 0 }) }}</span>
           </div>
           <div class="stat-tile">
             <span class="stat-label">{{ $t('日志文件') }}</span>
             <span class="stat-value">{{ fileCount }} <span class="stat-unit">{{ $t('个') }}</span></span>
-            <span class="stat-sub">{{ formatBytes(fileTotal) }} · 数据库 {{ formatBytes(info?.db_size_bytes ?? 0) }}</span>
+            <span class="stat-sub">{{ formatBytes(fileTotal) }} · {{ $t('数据库 {size}', { size: formatBytes(info?.db_size_bytes ?? 0) }) }}</span>
           </div>
         </section>
 
@@ -235,7 +235,7 @@ watch(level, () => {
           <div class="sec-head">
             <div>
               <h3 class="sec-title">{{ $t('调试日志') }}</h3>
-              <p class="sec-desc">最近的内存调试日志（环形缓冲 {{ capacity }} 条，进程重启后清空，写入前已自动脱敏）。连续重复的日志会合并并标注次数。</p>
+              <p class="sec-desc">{{ $t('最近的内存调试日志（环形缓冲 {capacity} 条，进程重启后清空，写入前已自动脱敏）。连续重复的日志会合并并标注次数。', { capacity }) }}</p>
             </div>
             <div class="sec-actions">
               <label class="level-field">
@@ -262,7 +262,7 @@ watch(level, () => {
             </div>
             <div v-else-if="!entries.length" class="log-empty">
               <AppIcon :path="mdiTextBoxOutline" :size="22" />
-              <span>{{ level === 'all' ? '暂无内存调试日志。' : '当前级别下没有日志，试试切换到「全部级别」。' }}</span>
+              <span>{{ level === 'all' ? $t('暂无内存调试日志。') : $t('当前级别下没有日志，试试切换到「全部级别」。') }}</span>
             </div>
             <ol v-else class="log-list" :aria-label="$t('内存调试日志')">
               <li v-for="entry in entries" :key="entry.seq" class="log-row" :class="'is-' + entry.level">
@@ -275,8 +275,8 @@ watch(level, () => {
             </ol>
           </div>
           <div class="log-foot">
-            <span>共 {{ stats?.count ?? 0 }} 条 · 已合并重复 · 已丢弃 {{ stats?.dropped ?? 0 }} 条 · 约 {{ formatBytes(stats?.approx_bytes ?? 0) }}</span>
-            <span v-if="lastLoadedAt">更新于 {{ formatClock(lastLoadedAt) }}</span>
+            <span>{{ $t('共 {count} 条 · 已合并重复 · 已丢弃 {dropped} 条 · 约 {size}', { count: stats?.count ?? 0, dropped: stats?.dropped ?? 0, size: formatBytes(stats?.approx_bytes ?? 0) }) }}</span>
+            <span v-if="lastLoadedAt">{{ $t('更新于 {time}', { time: formatClock(lastLoadedAt) }) }}</span>
           </div>
 
           <div class="clear-row">
@@ -287,11 +287,11 @@ watch(level, () => {
               </button>
             </template>
             <template v-else>
-              <span class="clear-hint">确认清空内存中的 {{ logCount }} 条调试日志？磁盘上的 modl.log 不受影响。</span>
+              <span class="clear-hint">{{ $t('确认清空内存中的 {n} 条调试日志？磁盘上的 modl.log 不受影响。', { n: logCount }) }}</span>
               <button type="button" class="btn btn--sm" :disabled="clearing" @click="confirmClear = false">{{ $t('取消') }}</button>
               <button type="button" class="btn btn--sm btn--danger" :disabled="clearing" data-testid="diag-clear-confirm" @click="clearLogs">
                 <AppIcon v-if="clearing" :path="mdiLoading" :size="15" class="icon-spin" />
-                {{ clearing ? '清空中…' : '确认清空' }}
+                {{ clearing ? $t('清空中…') : $t('确认清空') }}
               </button>
             </template>
           </div>
@@ -305,7 +305,7 @@ watch(level, () => {
             </div>
             <button type="button" class="btn btn--primary" :disabled="downloading" data-testid="diag-download" @click="downloadBundle">
               <AppIcon :path="downloading ? mdiLoading : mdiDownloadOutline" :size="16" :class="{ 'icon-spin': downloading }" />
-              {{ downloading ? '正在生成…' : '下载诊断包' }}
+              {{ downloading ? $t('正在生成…') : $t('下载诊断包') }}
             </button>
           </div>
           <div v-if="downloadError" class="inline-alert" role="alert">
@@ -313,10 +313,10 @@ watch(level, () => {
             <span>{{ downloadError }}</span>
           </div>
           <div class="bundle-meta">
-            <span class="meta-chip">格式：{{ (info?.bundle.format ?? 'zip').toUpperCase() }}</span>
-            <span class="meta-chip">上限：{{ formatBytes(info?.bundle.max_bytes ?? 8 * 1024 * 1024) }}</span>
-            <span class="meta-chip">单文件末尾：{{ formatBytes(info?.bundle.per_file_tail_bytes ?? 512 * 1024) }}</span>
-            <span class="meta-chip">最多 {{ info?.bundle.max_log_files ?? 6 }} 个日志文件</span>
+            <span class="meta-chip">{{ $t('格式：{value}', { value: (info?.bundle.format ?? 'zip').toUpperCase() }) }}</span>
+            <span class="meta-chip">{{ $t('上限：{value}', { value: formatBytes(info?.bundle.max_bytes ?? 8 * 1024 * 1024) }) }}</span>
+            <span class="meta-chip">{{ $t('单文件末尾：{value}', { value: formatBytes(info?.bundle.per_file_tail_bytes ?? 512 * 1024) }) }}</span>
+            <span class="meta-chip">{{ $t('最多 {n} 个日志文件', { n: info?.bundle.max_log_files ?? 6 }) }}</span>
           </div>
           <div v-if="info?.logs.files.length" class="file-list">
             <div class="file-list-title">{{ $t('将尝试包含的日志文件') }}</div>
@@ -324,7 +324,7 @@ watch(level, () => {
               <AppIcon :path="mdiFileDocumentOutline" :size="15" />
               <span class="file-name" :title="file.name">{{ file.name }}</span>
               <span class="file-size">{{ formatBytes(file.size_bytes) }}</span>
-              <span class="file-note">{{ file.included ? '保留末尾 ' + formatBytes(file.tail_bytes) : '超出数量上限，不包含' }}</span>
+              <span class="file-note">{{ file.included ? $t('保留末尾 {size}', { size: formatBytes(file.tail_bytes) }) : $t('超出数量上限，不包含') }}</span>
             </div>
           </div>
           <p v-else class="bundle-none">{{ $t('数据目录中暂未发现日志文件；诊断包仍会包含内存日志与运行状态。') }}</p>
@@ -334,7 +334,7 @@ watch(level, () => {
 
       <footer class="diag-foot">
         <span class="foot-meta">
-          <template v-if="info">v{{ info.system.version }} · {{ buildShort }} · PID {{ info.process.pid }} · 端口 {{ info.process.listen_port }} · {{ info.data_dir }}</template>
+          <template v-if="info">v{{ info.system.version }} · {{ buildShort }} · PID {{ info.process.pid }} · {{ $t('端口 {port}', { port: info.process.listen_port }) }} · {{ info.data_dir }}</template>
           <template v-else>{{ $t('MoDL 诊断') }}</template>
         </span>
         <div class="foot-actions">

@@ -26,12 +26,12 @@ interface DraftForm {
   allowed_origins: string[];
 }
 
-const TABS: { id: Tab; label: string }[] = [
+const TABS = computed<{ id: Tab; label: string }[]>(() => [
   { id: 'download', label: tr('下载') },
   { id: 'network', label: tr('网络') },
   { id: 'appearance', label: tr('外观') },
   { id: 'shortcuts', label: tr('快捷键') },
-];
+]);
 
 const route = useRoute();
 const router = useRouter();
@@ -40,7 +40,7 @@ const ui = useUiStore();
 const { picking: dirPicking, pickDirectory } = useFnosDirectoryPicker();
 
 function parseTab(raw: unknown): Tab {
-  return TABS.some((t) => t.id === raw) ? (raw as Tab) : 'download';
+  return TABS.value.some((t) => t.id === raw) ? (raw as Tab) : 'download';
 }
 const tab = ref<Tab>(parseTab(route.query.tab));
 
@@ -145,10 +145,10 @@ const hasBlockingError = computed(() => Object.keys(localErrors.value).length > 
 const generalError = computed(() => (settings.error && !Object.keys(settings.fieldErrors).length ? settings.error : ''));
 const effective = computed(() => settings.effective ?? settings.settings);
 
-const allocationOptions: { id: FileAllocation; label: string; hint: string }[] = [
+const allocationOptions = computed<{ id: FileAllocation; label: string; hint: string }[]>(() => [
   { id: 'falloc', label: tr('预占空间（falloc，默认）'), hint: tr('开始下载前一次性预留完整文件空间，类似 Motrix，机械盘更友好；会立即占用整份文件大小。') },
   { id: 'none', label: tr('边下边占（none）'), hint: tr('写到哪占到哪，未下完占用较少；机械盘可能产生碎片。') },
-];
+]);
 const effectiveAllocationLabel = computed(() => (effective.value?.file_allocation === 'none' ? tr('边下边占（none）') : tr('预占空间（falloc）')));
 function setAllocation(next: FileAllocation): void {
   draft.file_allocation = next;
@@ -249,19 +249,19 @@ watch(() => settings.settings, (s) => {
 onMounted(() => { void settings.load(); });
 
 // 外观（本机偏好，立即生效，无需保存）
-const themeOptions: { id: ThemePref; label: string; hint: string; icon: string }[] = [
+const themeOptions = computed<{ id: ThemePref; label: string; hint: string; icon: string }[]>(() => [
   { id: 'system', label: tr('跟随系统'), hint: tr('跟随操作系统的深浅色设置'), icon: mdiWhiteBalanceSunny },
   { id: 'light', label: tr('浅色'), hint: tr('明亮的界面'), icon: mdiWhiteBalanceSunny },
   { id: 'dark', label: tr('深色'), hint: tr('适合夜间使用'), icon: mdiWeatherNight },
-];
-const densityOptions: { id: Density; label: string; hint: string }[] = [
+]);
+const densityOptions = computed<{ id: Density; label: string; hint: string }[]>(() => [
   { id: 'comfortable', label: tr('舒适'), hint: tr('每行 64px，信息更舒展') },
   { id: 'compact', label: tr('紧凑'), hint: tr('每行 52px，同屏显示更多任务') },
-];
+]);
 function setTheme(id: ThemePref): void { ui.setThemePref(id); }
 function setDensity(id: Density): void { ui.setDensity(id); }
 
-const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[] }[] = [
+const shortcutGroups = computed<{ title: string; rows: { keys: string[]; label: string }[] }[]>(() => [
   { title: tr('全局'), rows: [
     { keys: ['N'], label: tr('新建任务') },
     { keys: ['/'], label: tr('聚焦搜索框') },
@@ -278,7 +278,7 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
   { title: tr('新建任务对话框'), rows: [
     { keys: ['Ctrl', 'Enter'], label: tr('提交链接与种子（macOS 用 ⌘）') },
   ] },
-];
+]);
 </script>
 
 <template>
@@ -337,7 +337,7 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
                 <p>{{ $t('点「从飞牛选择目录」打开系统弹窗授权；也可以到 fnOS「应用设置 → 授权目录」添加后刷新。没有授权目录时仍可保存其他设置，但无法新建下载任务。') }}</p>
               </div>
               <div class="dir-actions">
-                <button type="button" class="btn btn--primary btn--sm" :disabled="dirPicking || settings.loading" @click="pickDir"><AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="15" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择目录' }}</button>
+                <button type="button" class="btn btn--primary btn--sm" :disabled="dirPicking || settings.loading" @click="pickDir"><AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="15" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? $t('等待飞牛弹窗…') : $t('从飞牛选择目录') }}</button>
                 <button type="button" class="btn btn--sm" :disabled="settings.loading" @click="refreshDirs"><AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> {{ $t('刷新授权目录') }}</button>
               </div>
             </div>
@@ -346,7 +346,7 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
                 <span>{{ $t('已授权目录') }}</span>
                 <div class="dir-actions">
                   <button type="button" class="btn btn--primary btn--sm" :disabled="dirPicking || settings.loading" @click="pickDir">
-                    <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="14" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择目录' }}
+                    <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="14" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? $t('等待飞牛弹窗…') : $t('从飞牛选择目录') }}
                   </button>
                   <button type="button" class="btn btn--ghost btn--sm" :disabled="settings.loading" @click="refreshDirs">
                     <AppIcon :path="mdiRefresh" :size="14" :class="{ 'icon-spin': settings.loading }" /> {{ $t('刷新') }}
@@ -375,19 +375,19 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
                 <label for="set-max-concurrent" class="field-label">{{ $t('同时下载任务数（队列）') }}</label>
                 <input id="set-max-concurrent" v-model="draft.max_concurrent" class="input" type="text" inputmode="numeric" :placeholder="$t('1–5，默认 2')" :aria-invalid="!!errors.max_concurrent" @input="clearErr('max_concurrent')" @blur="touch('max_concurrent')" />
                 <p v-if="errors.max_concurrent" class="field-error">{{ errors.max_concurrent }}</p>
-                <p v-else class="field-help">1–5，默认 2。超出的任务进入「等待中」队列；PikPak 等限流网盘建议设为 2。当前生效：{{ effective?.max_concurrent }}</p>
+                <p v-else class="field-help">{{ $t('1–5，默认 2。超出的任务进入「等待中」队列；PikPak 等限流网盘建议设为 2。当前生效：{n}', { n: effective?.max_concurrent ?? '—' }) }}</p>
               </div>
               <div class="field">
                 <label for="set-split" class="field-label">{{ $t('单任务连接数（split）') }}</label>
                 <input id="set-split" v-model="draft.split" class="input" type="text" inputmode="numeric" :aria-invalid="!!errors.split" @input="clearErr('split')" @blur="touch('split')" />
                 <p v-if="errors.split" class="field-error">{{ errors.split }}</p>
-                <p v-else class="field-help">1–16，仅对 http(s)/ftp 生效。aria2 的 split 是单任务总连接数，与「每服务器连接数」取较小值而不是相乘（16 / 16 只开 16 路，不是 256 路）。当前生效：{{ effective?.split }}</p>
+                <p v-else class="field-help">{{ $t('1–16，仅对 http(s)/ftp 生效。aria2 的 split 是单任务总连接数，与「每服务器连接数」取较小值而不是相乘（16 / 16 只开 16 路，不是 256 路）。当前生效：{n}', { n: effective?.split ?? '—' }) }}</p>
               </div>
               <div class="field">
                 <label for="set-conn" class="field-label">{{ $t('每服务器连接数') }}</label>
                 <input id="set-conn" v-model="draft.max_connection_per_server" class="input" type="text" inputmode="numeric" :aria-invalid="!!errors.max_connection_per_server" @input="clearErr('max_connection_per_server')" @blur="touch('max_connection_per_server')" />
                 <p v-if="errors.max_connection_per_server" class="field-error">{{ errors.max_connection_per_server }}</p>
-                <p v-else class="field-help">1–16，对同一服务器的最大连接数。当前生效：{{ effective?.max_connection_per_server }}</p>
+                <p v-else class="field-help">{{ $t('1–16，对同一服务器的最大连接数。当前生效：{n}', { n: effective?.max_connection_per_server ?? '—' }) }}</p>
               </div>
               <div class="field field--span">
                 <div class="alloc-head">
@@ -428,7 +428,7 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
                   <span class="unit">KiB/s</span>
                 </div>
                 <p v-if="errors.global_download_limit" class="field-error">{{ errors.global_download_limit }}</p>
-                <p v-else class="field-help">当前生效：{{ effective?.global_download_limit ? `${effective?.global_download_limit} KiB/s` : '不限速' }}</p>
+                <p v-else class="field-help">{{ $t('当前生效：{value}', { value: effective?.global_download_limit ? `${effective?.global_download_limit} KiB/s` : $t('不限速') }) }}</p>
               </div>
             </div>
           </section>
@@ -460,7 +460,7 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
               <ul v-if="draft.allowed_origins.length" class="origin-list">
                 <li v-for="(o, i) in draft.allowed_origins" :key="o" class="origin-item">
                   <code>{{ o }}</code>
-                  <button type="button" class="icon-btn origin-remove" :aria-label="`移除来源 ${o}`" :title="$t('移除')" @click="removeOrigin(i)"><AppIcon :path="mdiClose" :size="15" /></button>
+                  <button type="button" class="icon-btn origin-remove" :aria-label="$t('移除来源 {origin}', { origin: o })" :title="$t('移除')" @click="removeOrigin(i)"><AppIcon :path="mdiClose" :size="15" /></button>
                 </li>
               </ul>
               <p v-else class="origins-empty">{{ $t('没有任何跨域来源，仅接受同源请求。') }}</p>
@@ -546,7 +546,7 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
           <button type="button" class="btn btn--sm" :disabled="settings.saving" @click="discard"><AppIcon :path="mdiUndoVariant" :size="15" /> {{ $t('放弃更改') }}</button>
           <button type="button" class="btn btn--primary btn--sm" :disabled="settings.saving" data-testid="save-settings" @click="save">
             <AppIcon :path="settings.saving ? mdiLoading : mdiCheck" :size="15" :class="{ 'icon-spin': settings.saving }" />
-            {{ settings.saving ? '保存中…' : '保存更改' }}
+            {{ settings.saving ? $t('保存中…') : $t('保存更改') }}
           </button>
         </div>
       </template>

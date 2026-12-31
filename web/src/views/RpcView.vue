@@ -60,8 +60,8 @@ function statusTone(t: ApiToken): string { return tokenStatus(t, nowTick.value);
 function expiryText(t: ApiToken): string {
   if (!t.expires_at) return tr('永不过期');
   const ts = new Date(t.expires_at).getTime();
-  if (ts <= nowTick.value) return `已于 ${formatDate(t.expires_at)} 过期`;
-  return `${formatDate(t.expires_at)} 到期`;
+  if (ts <= nowTick.value) return tr('已于 {date} 过期', { date: formatDate(t.expires_at) });
+  return tr('{date} 到期', { date: formatDate(t.expires_at) });
 }
 
 function dirsSummary(t: ApiToken): string[] {
@@ -203,7 +203,7 @@ const confirmCopy = computed(() => {
     const expired = tokenStatus(c.token, nowTick.value) === 'expired';
     return {
       title: tr('轮换凭据？'),
-      body: `将为「${name}」生成新的明文 token，旧 token 立即失效；正在使用旧凭据的客户端需要更新为新明文。`,
+      body: tr('将为「{name}」生成新的明文 token，旧 token 立即失效；正在使用旧凭据的客户端需要更新为新明文。', { name }),
       hint: expired ? tr('该凭据已过期；轮换后会重新获得 30 天有效期。') : tr('scope 与允许目录保持不变；到期时间会按当前有效期重新计算。'),
       confirm: tr('轮换并生成新明文'),
       danger: false,
@@ -212,13 +212,13 @@ const confirmCopy = computed(() => {
   if (c.kind === 'disable') {
     return {
       title: tr('禁用凭据？'),
-      body: `禁用「${name}」后，使用它的客户端会立即收到 401 拒绝；凭据本身会保留，可随时重新启用。`,
+      body: tr('禁用「{name}」后，使用它的客户端会立即收到 401 拒绝；凭据本身会保留，可随时重新启用。', { name }),
       hint: '', confirm: tr('禁用凭据'), danger: false,
     };
   }
   return {
     title: tr('删除凭据？'),
-    body: `将永久删除「${name}」及其权限配置，使用它的客户端会立即失效。此操作无法恢复。`,
+    body: tr('将永久删除「{name}」及其权限配置，使用它的客户端会立即失效。此操作无法恢复。', { name }),
     hint: '', confirm: tr('删除凭据'), danger: true,
   };
 });
@@ -243,12 +243,12 @@ async function runConfirm(): Promise<void> {
     } else if (c.kind === 'disable') {
       await getApi().setTokenDisabled(c.token.id, true);
       confirmRef.value = null;
-      toast(`已禁用「${c.token.name}」`, 'success');
+      toast(tr('已禁用「{name}」', { name: c.token.name }), 'success');
       await tokens.load(true);
     } else {
       await getApi().deleteToken(c.token.id);
       confirmRef.value = null;
-      toast(`已删除凭据「${c.token.name}」`, 'success');
+      toast(tr('已删除凭据「{name}」', { name: c.token.name }), 'success');
       await tokens.load(true);
     }
   } catch (e) {
@@ -264,7 +264,7 @@ async function enableToken(t: ApiToken): Promise<void> {
   togglingId.value = t.id;
   try {
     await getApi().setTokenDisabled(t.id, false);
-    toast(`已启用「${t.name}」`, 'success');
+    toast(tr('已启用「{name}」', { name: t.name }), 'success');
     await tokens.load(true);
   } catch (e) {
     toast(errorMessage(e, tr('启用失败，请稍后重试。')), 'error');
@@ -320,7 +320,7 @@ void formatRelative; void formatSmartDateTime; void formatFullDateTime; void sco
           </div>
           <p class="entry-hint">
             <code>POST</code> {{ $t('请求，认证二选一：') }}<code>Authorization: Bearer &lt;token&gt;</code>{{ $t('，或把') }} <code>token:&lt;token&gt;</code> {{ $t('放在 JSON-RPC') }} <code>params</code> {{ $t('的第一项。') }}
-            <template v-if="isMock"> {{ $t('原型环境为当前页面域名；正式部署后为') }} <code>http://&lt;NAS 地址&gt;:{{ settings.effective?.listen_port ?? 16800 }}/jsonrpc</code>{{ $t('。') }}</template>
+            <template v-if="isMock"> {{ $t('原型环境为当前页面域名；正式部署后为') }} <code>{{ $t('http://<NAS 地址>:') }}{{ settings.effective?.listen_port ?? 16800 }}/jsonrpc</code>{{ $t('。') }}</template>
           </p>
         </div>
         <div class="entry-scope">
@@ -369,7 +369,7 @@ void formatRelative; void formatSmartDateTime; void formatFullDateTime; void sco
       <div v-else-if="!visibleTokens.length" class="state-card panel">
         <span class="state-icon"><AppIcon :path="mdiKeyOutline" :size="22" /></span>
         <h2>{{ $t('没有符合条件的凭据') }}</h2>
-        <p>当前筛选「{{ TOKEN_FILTER_LABELS[filter] }}」下没有凭据。</p>
+        <p>{{ $t('当前筛选「{filter}」下没有凭据。', { filter: TOKEN_FILTER_LABELS[filter] }) }}</p>
         <button type="button" class="btn" @click="resetFilter">{{ $t('清空筛选') }}</button>
       </div>
 
@@ -393,7 +393,7 @@ void formatRelative; void formatSmartDateTime; void formatFullDateTime; void sco
               <button v-else type="button" class="btn btn--sm" @click="askConfirm('disable', t)">
                 <AppIcon :path="mdiLockOutline" :size="15" /> {{ $t('禁用') }}
               </button>
-              <button type="button" class="icon-btn token-delete" :aria-label="$t('删除凭据')" :title="`删除 ${t.name}`" @click="askConfirm('delete', t)">
+              <button type="button" class="icon-btn token-delete" :aria-label="$t('删除凭据')" :title="$t('删除 {name}', { name: t.name })" @click="askConfirm('delete', t)">
                 <AppIcon :path="mdiDeleteOutline" :size="18" />
               </button>
             </div>
@@ -446,9 +446,9 @@ void formatRelative; void formatSmartDateTime; void formatFullDateTime; void sco
         <button type="button" class="activity-toggle" :aria-expanded="activityOpen" @click="activityOpen = !activityOpen">
           <AppIcon :path="mdiHistory" :size="17" />
           <span class="activity-title">{{ $t('最近活动') }}</span>
-          <span class="activity-count">{{ tokens.activity.length }} 条</span>
+          <span class="activity-count">{{ $t('{n} 条', { n: tokens.activity.length }) }}</span>
           <span class="activity-spacer" />
-          <span class="activity-more">{{ activityOpen ? '收起' : '展开' }}</span>
+          <span class="activity-more">{{ activityOpen ? $t('收起') : $t('展开') }}</span>
           <AppIcon :path="activityOpen ? mdiChevronUp : mdiChevronDown" :size="16" />
         </button>
         <div v-if="activityOpen" class="activity-body">
@@ -461,7 +461,7 @@ void formatRelative; void formatSmartDateTime; void formatFullDateTime; void sco
             <span class="act-ip">{{ e.ip }}</span>
             <span class="act-outcome" :class="activityRowClass(e)">{{ activityOutcomeLabel(e) }}</span>
           </div>
-          <p v-if="activitySorted.length > activityShown.length" class="activity-foot">仅显示最近 {{ activityShown.length }} 条，共 {{ activitySorted.length }} 条。</p>
+          <p v-if="activitySorted.length > activityShown.length" class="activity-foot">{{ $t('仅显示最近 {shown} 条，共 {total} 条。', { shown: activityShown.length, total: activitySorted.length }) }}</p>
         </div>
       </section>
     </div>
@@ -507,7 +507,7 @@ void formatRelative; void formatSmartDateTime; void formatFullDateTime; void sco
             <div class="field-label">{{ $t('scope 权限') }}</div>
             <div class="scope-options">
               <label v-for="s in ALL_SCOPES" :key="s" class="check-row" :class="{ 'is-checked': createForm.scopes.includes(s) }">
-                <AppCheck :model-value="createForm.scopes.includes(s)" :label="`${s} 权限`" @update:model-value="toggleScope(s)" />
+                <AppCheck :model-value="createForm.scopes.includes(s)" :label="$t('{s} 权限', { s })" @update:model-value="toggleScope(s)" />
                 <span class="check-text"><code class="scope-code">{{ s }}</code><span class="check-desc">{{ SCOPE_INFO[s].description }}</span></span>
               </label>
             </div>
@@ -525,7 +525,7 @@ void formatRelative; void formatSmartDateTime; void formatFullDateTime; void sco
             </div>
             <div v-if="settings.authorizedDirs.length" class="dir-options">
               <label v-for="d in settings.authorizedDirs" :key="d" class="check-row check-row--dir" :class="{ 'is-checked': createForm.dirs.includes(d) }">
-                <AppCheck :model-value="createForm.dirs.includes(d)" :label="`允许目录 ${d}`" @update:model-value="toggleDir(d)" />
+                <AppCheck :model-value="createForm.dirs.includes(d)" :label="$t('允许目录 {dir}', { dir: d })" @update:model-value="toggleDir(d)" />
                 <code class="dir-path">{{ d }}</code>
               </label>
             </div>
@@ -540,7 +540,7 @@ void formatRelative; void formatSmartDateTime; void formatFullDateTime; void sco
             </div>
             <div v-if="createForm.expiry === 'custom'" class="custom-expiry">
               <input v-model="createForm.customDate" type="date" class="input custom-date" :aria-label="$t('到期日期')" @input="createErrors.expiry = ''" />
-              <span class="field-help">当天 23:59 到期{{ customExpiryPreview ? '' : '' }}；到期后凭据立即失效。</span>
+              <span class="field-help">{{ $t('当天 23:59 到期；到期后凭据立即失效。') }}</span>
             </div>
             <p v-if="createErrors.expiry" class="field-error">{{ createErrors.expiry }}</p>
             <p v-else class="field-help">{{ $t('到期后凭据立即失效；可在列表里轮换过期凭据重新获得有效期。') }}</p>
@@ -549,7 +549,7 @@ void formatRelative; void formatSmartDateTime; void formatFullDateTime; void sco
         <footer class="dialog-foot">
           <button type="button" class="btn" :disabled="creating" @click="createOpen = false">{{ $t('取消') }}</button>
           <button type="button" class="btn btn--primary" :disabled="creating" data-testid="submit-create-token" @click="submitCreate">
-            <AppIcon v-if="creating" :path="mdiLoading" :size="16" class="icon-spin" /> {{ creating ? '正在创建…' : '创建凭据' }}
+            <AppIcon v-if="creating" :path="mdiLoading" :size="16" class="icon-spin" /> {{ creating ? $t('正在创建…') : $t('创建凭据') }}
           </button>
         </footer>
       </div>
@@ -561,7 +561,7 @@ void formatRelative; void formatSmartDateTime; void formatFullDateTime; void sco
         <header class="dialog-head">
           <span class="secret-icon"><AppIcon :path="mdiCheckCircleOutline" :size="21" /></span>
           <div class="dialog-head-text">
-            <h2 id="token-secret-title" class="dialog-title">{{ secret.mode === 'create' ? '凭据已创建' : '凭据已轮换' }}</h2>
+            <h2 id="token-secret-title" class="dialog-title">{{ secret.mode === 'create' ? $t('凭据已创建') : $t('凭据已轮换') }}</h2>
             <p class="dialog-sub">{{ secret.token.name }} · {{ scopeSummary(secret.token.scopes) }}</p>
           </div>
         </header>
@@ -581,7 +581,7 @@ void formatRelative; void formatSmartDateTime; void formatFullDateTime; void sco
               <li>{{ $t('RPC 地址填') }} <code>{{ rpcUrl }}</code>{{ $t('。') }}</li>
               <li>{{ $t('Token / RPC Secret 填上面这段明文（客户端会按') }} <code>token:&lt;token&gt;</code> {{ $t('或') }} <code>Authorization: Bearer</code> {{ $t('发送）。') }}</li>
             </ol>
-            <p class="usage-note">此凭据的 scope：{{ scopeSummary(secret.token.scopes) }}；允许目录：{{ secret.token.allowed_dirs.length ? secret.token.allowed_dirs.join('、') : '无' }}。</p>
+            <p class="usage-note">{{ $t('此凭据的 scope：{scopes}；允许目录：{dirs}。', { scopes: scopeSummary(secret.token.scopes), dirs: secret.token.allowed_dirs.length ? secret.token.allowed_dirs.join($t('、')) : $t('无') }) }}</p>
           </div>
         </div>
         <footer class="dialog-foot">
@@ -611,7 +611,7 @@ void formatRelative; void formatSmartDateTime; void formatFullDateTime; void sco
         <footer class="dialog-foot">
           <button type="button" class="btn" :disabled="confirmBusy" @click="confirmOpen = false">{{ $t('取消') }}</button>
           <button type="button" class="btn" :class="confirmCopy.danger ? 'btn--danger' : 'btn--primary'" :disabled="confirmBusy" @click="runConfirm">
-            <AppIcon v-if="confirmBusy" :path="mdiLoading" :size="16" class="icon-spin" /> {{ confirmBusy ? '正在处理…' : confirmCopy.confirm }}
+            <AppIcon v-if="confirmBusy" :path="mdiLoading" :size="16" class="icon-spin" /> {{ confirmBusy ? $t('正在处理…') : confirmCopy.confirm }}
           </button>
         </footer>
       </div>

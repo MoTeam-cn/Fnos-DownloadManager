@@ -154,9 +154,9 @@ async function removePending(): Promise<void> {
               :disabled="busy !== null" @update:model-value="toggleAll"
             />
             <button type="button" class="mc-select-all" :disabled="busy !== null" @click="toggleAll">
-              {{ allSelected ? '取消全选' : '全选' }}
+              {{ allSelected ? $t('取消全选') : $t('全选') }}
             </button>
-            <span class="mc-count">已选 {{ selected.length }} / {{ files.length }} 个文件 · {{ formatBytes(selectedBytes) }}</span>
+            <span class="mc-count">{{ $t('已选 {selected} / {total} 个文件 · {size}', { selected: selected.length, total: files.length, size: formatBytes(selectedBytes) }) }}</span>
           </div>
           <div class="mc-files" role="group" :aria-label="$t('待下载文件')">
             <div
@@ -174,8 +174,8 @@ async function removePending(): Promise<void> {
             <div v-if="!files.length" class="mc-empty">{{ $t('文件列表为空，请刷新后重试。') }}</div>
           </div>
           <p class="mc-total">
-            共 {{ files.length }} 个文件，合计 {{ formatBytes(totalBytes) }}；确认后开始下载已选的 {{ selected.length }} 个文件。
-            <template v-if="selected.length < files.length">未勾选的 {{ files.length - selected.length }} 个文件不会下载。</template>
+            {{ $t('共 {total} 个文件，合计 {size}；确认后开始下载已选的 {selected} 个文件。', { total: files.length, size: formatBytes(totalBytes), selected: selected.length }) }}
+            <template v-if="selected.length < files.length">{{ $t('未勾选的 {n} 个文件不会下载。', { n: files.length - selected.length }) }}</template>
           </p>
         </template>
 
@@ -187,7 +187,7 @@ async function removePending(): Promise<void> {
       <footer class="mc-foot">
         <button type="button" class="btn mc-remove" :disabled="busy !== null || blocked" @click="removePending">
           <AppIcon :path="busy === 'cancel' ? mdiLoading : mdiDeleteOutline" :size="16" :class="{ 'icon-spin': busy === 'cancel' }" />
-          {{ busy === 'cancel' ? '正在移除…' : '取消并移除任务' }}
+          {{ busy === 'cancel' ? $t('正在移除…') : $t('取消并移除任务') }}
         </button>
         <span class="mc-foot-spacer" />
         <button type="button" class="btn" :disabled="busy !== null" @click="close">{{ $t('稍后决定') }}</button>
@@ -196,7 +196,7 @@ async function removePending(): Promise<void> {
           @click="confirm"
         >
           <AppIcon :path="busy === 'confirm' ? mdiLoading : mdiFileCheckOutline" :size="16" :class="{ 'icon-spin': busy === 'confirm' }" />
-          {{ busy === 'confirm' ? '正在开始…' : '确认并开始下载' }}
+          {{ busy === 'confirm' ? $t('正在开始…') : $t('确认并开始下载') }}
         </button>
       </footer>
     </div>

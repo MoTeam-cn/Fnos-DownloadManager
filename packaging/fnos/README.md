@@ -54,7 +54,7 @@ packaging/fnos/
 
 ## manifest / 入口 / 权限 / 资源
 
-- `manifest`：`appname=modl`、`display_name=MoDL`、`version=0.5.0`、`platform=x86`、`source=thirdparty`、`service_port=16800`、`checkport=true`、`desktop_uidir=ui`、`desktop_applaunchname=modl.main`、`micro_app=true`、`ctl_stop=true`、`disable_authorization_path=false`（`desc` 以当前文件为准）。
+- `manifest`：`appname=modl`、`display_name=MoDL`、`version=0.6.0`、`platform=x86`、`source=thirdparty`、`service_port=16800`、`checkport=true`、`desktop_uidir=ui`、`desktop_applaunchname=modl.main`、`micro_app=true`、`ctl_stop=true`、`disable_authorization_path=false`（`desc` 以当前文件为准）。
 - **端口（Round 7 更新）**：`manifest.service_port` 与 `app/ui/config` 的 `port` 仍固定为 **16800**；没有安装端口向导，也不使用 `${wizard_port}`。server 默认绑定 16800；登录后在「设置 → 网络」保存新的 `listen_port` 并重启应用后，server 优先使用 DB 里保存的端口，绑定成功后把实际端口写到 `<TRIM_PKGVAR>/listen_port`（一行数字）。`cmd/main` 的启动就绪探测读取该 marker（缺失或非法时回退 `TRIM_SERVICE_PORT`）。
 - **改端口后的限制（未真机验证）**：`app/ui/config` 的 iframe `port` 与 `manifest.service_port` 仍写死 16800，所以飞牛桌面图标入口与 fnOS 应用中心/启动前的端口检查可能仍指向/检查 16800；修改端口后请直接访问 `http://<NAS>:<新端口>/`，桌面图标可能打不开。
 - 未声明 `os_min_version`（没有真机实测，不虚报兼容范围）。

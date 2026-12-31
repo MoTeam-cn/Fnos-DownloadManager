@@ -24,7 +24,7 @@ const icon = computed(() => (result.value?.tone === 'success' ? mdiCheckCircleOu
           <span class="result-summary">{{ result.summary }}</span>
         </div>
         <button type="button" class="result-toggle" :aria-expanded="expanded" @click="expanded = !expanded">
-          {{ expanded ? '收起明细' : `展开明细（${result.items.length}）` }}
+          {{ expanded ? $t('收起明细') : $t('展开明细（{n}）', { n: result.items.length }) }}
           <AppIcon :path="expanded ? mdiChevronUp : mdiChevronDown" :size="16" />
         </button>
         <button type="button" class="icon-btn result-close" :aria-label="$t('关闭操作结果')" @click="ui.clearBatchResult()">
@@ -35,7 +35,7 @@ const icon = computed(() => (result.value?.tone === 'success' ? mdiCheckCircleOu
         <div v-for="item in result.items" :key="item.gid + (item.ok ? 'ok' : 'fail')" class="result-item" :class="{ 'is-fail': !item.ok }">
           <AppIcon :path="item.ok ? mdiCheckCircleOutline : mdiAlertCircleOutline" :size="15" />
           <span class="result-item-name" :title="item.name">{{ item.name }}</span>
-          <span class="result-item-msg">{{ item.message ?? (item.ok ? '成功' : '失败') }}</span>
+          <span class="result-item-msg">{{ item.message ?? (item.ok ? $t('成功') : $t('失败')) }}</span>
         </div>
       </div>
     </div>

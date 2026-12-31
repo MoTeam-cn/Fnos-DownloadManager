@@ -137,7 +137,7 @@ const heroStats = computed<{ label: string; value: string }[]>(() => {
   if (isMeta.value) return [];
   if (isConfirm.value) {
     return [
-      { label: tr('文件数'), value: `${t.filesCount} 个` },
+      { label: tr('文件数'), value: tr('{n} 个', { n: t.filesCount }) },
       { label: tr('总大小'), value: formatBytes(t.totalBytes) },
       { label: tr('来源类型'), value: kindLabel(t.kind) },
     ];
@@ -160,13 +160,13 @@ const heroStats = computed<{ label: string; value: string }[]>(() => {
     return [
       { label: tr('文件大小'), value: formatBytes(t.totalBytes) },
       { label: tr('完成时间'), value: formatSmartDateTime(t.completedAt) },
-      { label: tr('文件数'), value: `${t.filesCount} 个` },
+      { label: tr('文件数'), value: tr('{n} 个', { n: t.filesCount }) },
     ];
   }
   if (t.status === 'waiting') {
     return [
-      { label: tr('队列位置'), value: `第 ${t.queuePosition ?? '—'} 位` },
-      { label: tr('并发上限'), value: settings.effective ? `${settings.effective.max_concurrent} 个` : '—' },
+      { label: tr('队列位置'), value: tr('第 {n} 位', { n: t.queuePosition ?? '—' }) },
+      { label: tr('并发上限'), value: settings.effective ? tr('{n} 个', { n: settings.effective.max_concurrent }) : '—' },
       { label: tr('总大小'), value: formatBytes(t.totalBytes) },
     ];
   }
@@ -335,8 +335,8 @@ void categoryForTask;
             </template>
             <template v-else>
               <span class="missing-icon"><AppIcon :path="mdiAlertOutline" :size="24" /></span>
-              <h2 id="task-sheet-title">{{ failedLoad ? '暂时无法读取任务' : '任务不存在或已被移除' }}</h2>
-              <p>{{ failedLoad ? (tasks.loadError || '与 NAS 的连接可能已断开，请稍后重试。') : '它可能已经被删除，或者这个链接已经过期。' }}</p>
+              <h2 id="task-sheet-title">{{ failedLoad ? $t('暂时无法读取任务') : $t('任务不存在或已被移除') }}</h2>
+              <p>{{ failedLoad ? (tasks.loadError || $t('与 NAS 的连接可能已断开，请稍后重试。')) : $t('它可能已经被删除，或者这个链接已经过期。') }}</p>
               <div class="missing-actions">
                 <button v-if="failedLoad" type="button" class="btn btn--primary" @click="tasks.refresh()">{{ $t('重试') }}</button>
                 <button type="button" class="btn" @click="closeDrawer">{{ $t('关闭') }}</button>
@@ -353,7 +353,7 @@ void categoryForTask;
                 </span>
                 <div class="sheet-title-text">
                   <h2 id="task-sheet-title" class="sheet-title">{{ name }}</h2>
-                  <p class="sheet-sub">{{ kindLabel(task.kind) }}<template v-if="task.filesCount > 1"> · {{ task.filesCount }} 个文件</template></p>
+                  <p class="sheet-sub">{{ kindLabel(task.kind) }}<template v-if="task.filesCount > 1"> · {{ $t('{n} 个文件', { n: task.filesCount }) }}</template></p>
                 </div>
               </div>
             </header>
@@ -377,7 +377,7 @@ void categoryForTask;
 
             <section v-else-if="isConfirm" class="hero hero-confirm" :aria-label="$t('等待确认文件')">
               <div class="meta-line"><AppIcon :path="mdiFileCheckOutline" :size="20" /> <span>{{ $t('文件列表已就绪，确认后开始下载') }}</span></div>
-              <p class="hero-note">磁链元数据已解析完成，共 {{ task.filesCount }} 个文件、{{ formatBytes(task.totalBytes) }}。请选择要下载的文件；<strong>{{ $t('确认前不会下载任何内容') }}</strong>{{ $t('。') }}</p>
+              <p class="hero-note">{{ $t('磁链元数据已解析完成，共 {files} 个文件、{size}。请选择要下载的文件；', { files: task.filesCount, size: formatBytes(task.totalBytes) }) }}<strong>{{ $t('确认前不会下载任何内容') }}</strong>{{ $t('。') }}</p>
               <div class="confirm-actions">
                 <button type="button" class="btn btn--primary sheet-primary" :disabled="blocked || pending" @click="actions.openMagnetConfirm(task)">
                   <AppIcon :path="mdiFileCheckOutline" :size="16" /> {{ $t('选择文件并确认') }}
@@ -393,7 +393,7 @@ void categoryForTask;
                 <span class="hero-state">{{ $t('排队中') }}</span>
                 <span class="hero-size">{{ formatBytes(task.totalBytes) }}</span>
               </div>
-              <p class="hero-note">当前排在第 {{ task.queuePosition ?? '—' }} 位。有任务完成、暂停，或并发上限调整后会自动开始。</p>
+              <p class="hero-note">{{ $t('当前排在第 {n} 位。有任务完成、暂停，或并发上限调整后会自动开始。', { n: task.queuePosition ?? '—' }) }}</p>
             </section>
 
             <section v-else-if="showProgress" class="hero" :aria-label="$t('下载进度')">
@@ -403,7 +403,7 @@ void categoryForTask;
               </div>
               <div
                 class="hero-bar" role="progressbar" :aria-valuenow="percentFraction" aria-valuemin="0" aria-valuemax="100"
-                :aria-label="`${name} 下载进度`"
+                :aria-label="$t('{name} 下载进度', { name })"
               >
                 <div class="hero-fill" :class="{ 'is-complete': task.status === 'complete', 'is-paused': task.status === 'paused' }" :style="{ width: `${percentFraction}%` }" />
               </div>
@@ -424,14 +424,14 @@ void categoryForTask;
                 @click="actions.togglePause(task)"
               >
                 <AppIcon :path="pending ? mdiLoading : task.status === 'paused' ? mdiPlay : mdiPause" :size="17" :class="{ 'icon-spin': pending }" />
-                {{ pending ? '处理中…' : toggleLabel }}
+                {{ pending ? $t('处理中…') : toggleLabel }}
               </button>
               <button
                 v-if="task.status === 'error'" type="button" class="btn btn--primary sheet-primary"
                 :disabled="blocked || pending" @click="actions.retry(task)"
               >
                 <AppIcon :path="pending ? mdiLoading : mdiRestart" :size="17" :class="{ 'icon-spin': pending }" />
-                {{ pending ? '重试中…' : '重试' }}
+                {{ pending ? $t('重试中…') : $t('重试') }}
               </button>
               <button
                 type="button" class="btn" :disabled="!uris.length" @click="actions.copySource(task)"
@@ -459,7 +459,7 @@ void categoryForTask;
                   </button>
                 </div>
                 <p v-if="fileState.note" class="file-context-note">{{ fileState.note }}</p>
-                <p v-if="missingNames" class="file-context-missing" :title="fileContext?.missingFiles.join('\n')">缺失：{{ missingNames }}</p>
+                <p v-if="missingNames" class="file-context-missing" :title="fileContext?.missingFiles.join('\n')">{{ $t('缺失：') }}{{ missingNames }}</p>
                 <div class="file-context-actions">
                   <button
                     v-if="fileContext?.openFilePath" type="button" class="btn btn--sm file-action-btn"
@@ -517,7 +517,7 @@ void categoryForTask;
                 </div>
                 <div class="info-row">
                   <dt>{{ $t('连接数') }}</dt>
-                  <dd>{{ task.connections > 0 ? `${task.connections} 个连接` : '—' }}</dd>
+                  <dd>{{ task.connections > 0 ? $t('{n} 个连接', { n: task.connections }) : '—' }}</dd>
                   <span />
                 </div>
                 <div class="info-row">
@@ -554,7 +554,7 @@ void categoryForTask;
                   <AppIcon :path="mdiContentCopy" :size="15" />
                 </button>
               </div>
-              <p v-if="uris.length > 3" class="section-note">另有 {{ uris.length - 3 }} 条源链接未显示。</p>
+              <p v-if="uris.length > 3" class="section-note">{{ $t('另有 {n} 条源链接未显示。', { n: uris.length - 3 }) }}</p>
             </section>
 
             <!-- 文件列表 -->

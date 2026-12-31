@@ -99,9 +99,9 @@ const emptyIcon = computed(() => {
 });
 const emptyTitle = computed(() => {
   const f = filter.value;
-  if (tasks.searchQuery && f !== 'all') return `没有符合“${FILTER_LABELS[f]}”的搜索结果`;
-  if (tasks.searchQuery) return `没有找到与“${tasks.searchQuery}”匹配的任务`;
-  if (view.value === 'downloads' && f !== 'all') return `没有“${FILTER_LABELS[f]}”的任务`;
+  if (tasks.searchQuery && f !== 'all') return tr('没有符合“{label}”的搜索结果', { label: FILTER_LABELS[f] });
+  if (tasks.searchQuery) return tr('没有找到与“{query}”匹配的任务', { query: tasks.searchQuery });
+  if (view.value === 'downloads' && f !== 'all') return tr('没有“{label}”的任务', { label: FILTER_LABELS[f] });
   if (view.value === 'downloads') return tr('还没有下载任务');
   if (view.value === 'completed') return tr('还没有已完成的任务');
   return tr('没有失败的任务');
@@ -135,7 +135,7 @@ const overflowItems = computed(() => {
   return [{ key: 'retryAll', label: tr('全部重试'), icon: mdiRestart, disabled: !tasks.canMutate }];
 });
 
-const liveTitle = computed(() => (tasks.lastUpdatedAt ? `最后更新 ${formatClock(tasks.lastUpdatedAt)}` : ''));
+const liveTitle = computed(() => (tasks.lastUpdatedAt ? tr('最后更新 {time}', { time: formatClock(tasks.lastUpdatedAt) }) : ''));
 
 // ── URL ↔ 列表状态 ──────────────────────────────────────────────────────────
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -310,7 +310,7 @@ void taskDisplayName;
             <span class="stat">{{ $t('合计') }} <b>{{ formatBytes(completedSize) }}</b></span>
             <template v-if="latestCompleted">
               <span class="stat-sep" aria-hidden="true">·</span>
-              <span class="stat">最近完成：{{ latestCompleted }}</span>
+              <span class="stat">{{ $t('最近完成：') }}{{ latestCompleted }}</span>
             </template>
           </template>
           <template v-else>
@@ -349,7 +349,7 @@ void taskDisplayName;
       </div>
       <div class="dirs-guide-actions">
         <button type="button" class="btn btn--primary btn--sm" :disabled="dirPicking || settings.loading" @click="pickDir">
-          <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="15" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择目录' }}
+          <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="15" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? $t('等待飞牛弹窗…') : $t('从飞牛选择目录') }}
         </button>
         <button type="button" class="btn btn--sm" :disabled="settings.loading" @click="refreshDirs">
           <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> {{ $t('刷新授权目录') }}
@@ -367,7 +367,7 @@ void taskDisplayName;
         </button>
       </div>
       <div v-else class="chips">
-        <span class="toolbar-note">{{ view === 'completed' ? '已完成的任务记录；下载的文件不会被「移除记录」删除' : '失败的任务会保留在这里，直到重试或移除' }}</span>
+        <span class="toolbar-note">{{ view === 'completed' ? $t('已完成的任务记录；下载的文件不会被「移除记录」删除') : $t('失败的任务会保留在这里，直到重试或移除') }}</span>
       </div>
 
       <div class="toolbar-right">
@@ -380,7 +380,7 @@ void taskDisplayName;
         <VMenu content-class="app-menu" location="bottom end" :offset="[0, 4]">
           <template #activator="{ props: menuProps }">
             <button type="button" class="btn btn--ghost btn--sm sort-btn" v-bind="menuProps">
-              <AppIcon :path="mdiSort" :size="16" /> 排序：{{ sortLabel }} <AppIcon :path="mdiChevronDown" :size="15" />
+              <AppIcon :path="mdiSort" :size="16" /> {{ $t('排序：') }}{{ sortLabel }} <AppIcon :path="mdiChevronDown" :size="15" />
             </button>
           </template>
           <VList density="compact" role="menu" :aria-label="$t('排序方式')">
@@ -414,7 +414,7 @@ void taskDisplayName;
       <div v-if="tasks.status === 'error'" class="state-panel" role="alert">
         <span class="state-icon state-icon--danger"><AppIcon :path="mdiAlertOutline" :size="24" /></span>
         <h2>{{ $t('无法加载任务列表') }}</h2>
-        <p>{{ tasks.loadError || '请检查与 NAS 的连接后重试。' }}</p>
+        <p>{{ tasks.loadError || $t('请检查与 NAS 的连接后重试。') }}</p>
         <div class="empty-actions">
           <button type="button" class="btn btn--primary" @click="tasks.hardReload()">
             <AppIcon :path="mdiRefresh" :size="16" /> {{ $t('重试') }}
@@ -497,7 +497,7 @@ void taskDisplayName;
           <div class="head-cell task-col-eta is-right"><span class="head-label">{{ $t('剩余时间') }}</span></div>
           <div class="head-cell task-col-conn is-right"><span class="head-label">{{ $t('连接数') }}</span></div>
           <div class="head-cell task-col-time">
-            <button type="button" class="head-sort" :class="{ 'is-active': tasks.sort === 'added' }" :aria-pressed="tasks.sort === 'added'" :title="'按' + timeColumnLabel + '排序'" @click="changeSort('added')">
+            <button type="button" class="head-sort" :class="{ 'is-active': tasks.sort === 'added' }" :aria-pressed="tasks.sort === 'added'" :title="$t('按{column}排序', { column: timeColumnLabel })" @click="changeSort('added')">
               {{ timeColumnLabel }}<AppIcon v-if="tasks.sort === 'added'" :path="mdiArrowDown" :size="12" class="sort-arrow" />
             </button>
           </div>

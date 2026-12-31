@@ -102,7 +102,7 @@ const submitLabel = computed(() => {
 });
 const duplicateHint = computed(() => {
   if (!duplicateCount.value) return '';
-  return `其中 ${duplicateCount.value} 个链接已在任务列表中，仍会添加`;
+  return tr('其中 {n} 个链接已在任务列表中，仍会添加', { n: duplicateCount.value });
 });
 
 function chooseDefaultDir(): string {
@@ -445,13 +445,13 @@ void truncateMiddle;
             :class="{ 'has-error': failedResults.length > 0 || invalidLines.length > 0 }"
             rows="5" :disabled="submitting" spellcheck="false" autocomplete="off" autocapitalize="off"
             :aria-describedby="failedResults.length ? 'newtask-result-hint' : undefined"
-            :placeholder="'粘贴 URL 或 magnet，一行一个\nhttps://example.com/file.mkv\nmagnet:?xt=urn:btih:…'"
+            :placeholder="$t('粘贴 URL 或 magnet，一行一个\nhttps://example.com/file.mkv\nmagnet:?xt=urn:btih:…')"
             @input="onTextInput"
           />
           <div class="input-meta">
             <span class="add-count" :class="{ 'is-zero': pendingCount === 0 }">{{ $t('将添加') }} <b>{{ pendingCount }}</b> {{ $t('个任务') }}</span>
             <span v-if="duplicateHint" class="input-warn"><AppIcon :path="mdiAlertOutline" :size="14" /> {{ duplicateHint }}</span>
-            <span v-if="invalidLines.length" class="input-warn"><AppIcon :path="mdiAlertOutline" :size="14" /> {{ invalidLines.length }} 行格式无法识别，提交后会单独说明</span>
+            <span v-if="invalidLines.length" class="input-warn"><AppIcon :path="mdiAlertOutline" :size="14" /> {{ $t('{n} 行格式无法识别，提交后会单独说明', { n: invalidLines.length }) }}</span>
           </div>
           <p v-if="hasMagnetInput" class="magnet-hint">
             <AppIcon :path="mdiAlertOutline" :size="14" />
@@ -480,7 +480,7 @@ void truncateMiddle;
           </div>
           <ul v-if="rejected.length" class="rejected-list" role="alert">
             <li v-for="(r, i) in rejected" :key="`${r.name}-${i}`">
-              <AppIcon :path="mdiAlertOutline" :size="14" /> <span class="rejected-name">{{ r.name }}</span>：{{ r.reason }}
+              <AppIcon :path="mdiAlertOutline" :size="14" /> <span class="rejected-name">{{ r.name }}</span>{{ $t('：') }}{{ r.reason }}
             </li>
           </ul>
           <div v-if="torrents.length" class="torrent-list">
@@ -490,7 +490,7 @@ void truncateMiddle;
                 <span class="torrent-name" :title="t.name">{{ t.name }}</span>
                 <span class="torrent-meta">{{ formatBytes(t.size) }}<template v-if="t.error"> · <span class="torrent-error">{{ t.error }}</span></template></span>
               </span>
-              <button type="button" class="icon-btn torrent-remove" :aria-label="`移除 ${t.name}`" :disabled="submitting" @click.stop="removeTorrent(t.id)">
+              <button type="button" class="icon-btn torrent-remove" :aria-label="$t('移除 {name}', { name: t.name })" :disabled="submitting" @click.stop="removeTorrent(t.id)">
                 <AppIcon :path="mdiClose" :size="15" />
               </button>
             </div>
@@ -505,11 +505,11 @@ void truncateMiddle;
           </div>
           <template v-if="dirsAvailable">
             <select id="newtask-dir" v-model="dir" class="select" :disabled="submitting">
-              <option v-for="d in settings.authorizedDirs" :key="d" :value="d">{{ d }}{{ d === settings.defaultDir ? '（默认）' : '' }}</option>
+              <option v-for="d in settings.authorizedDirs" :key="d" :value="d">{{ d }}{{ d === settings.defaultDir ? $t('（默认）') : '' }}</option>
             </select>
             <div class="dir-pick-row">
               <button type="button" class="btn btn--ghost btn--sm" :disabled="dirPicking || submitting" @click="pickDir">
-                <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="14" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择新目录' }}
+                <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="14" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? $t('等待飞牛弹窗…') : $t('从飞牛选择新目录') }}
               </button>
               <span class="field-hint">{{ $t('会打开 fnOS 原生目录弹窗并自动授权') }}</span>
             </div>
@@ -517,7 +517,7 @@ void truncateMiddle;
           <div v-else class="dirs-empty-inline">
             <p><strong>{{ $t('还没有可用的授权目录。') }}</strong> {{ $t('点「从飞牛选择目录」打开系统弹窗授权新目录，也可以到 fnOS 应用设置添加后刷新。') }}</p>
             <button type="button" class="btn btn--primary btn--sm" :disabled="dirPicking || settings.loading" @click="pickDir">
-              <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="15" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择目录' }}
+              <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="15" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? $t('等待飞牛弹窗…') : $t('从飞牛选择目录') }}
             </button>
             <button type="button" class="btn btn--sm" :disabled="settings.loading" @click="refreshDirs">
               <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> {{ $t('刷新授权目录') }}
@@ -543,13 +543,13 @@ void truncateMiddle;
             </div>
             <div class="adv-field">
               <label for="adv-split" class="adv-label">{{ $t('单任务连接数（split）') }}</label>
-              <input id="adv-split" v-model="split" class="input" type="text" inputmode="numeric" :placeholder="`默认（${settings.effective?.split ?? 5}）`" :disabled="submitting" :aria-invalid="!!advErrors.split" @input="clearAdv('split')" />
+              <input id="adv-split" v-model="split" class="input" type="text" inputmode="numeric" :placeholder="$t('默认（{n}）', { n: settings.effective?.split ?? 5 })" :disabled="submitting" :aria-invalid="!!advErrors.split" @input="clearAdv('split')" />
               <p v-if="advErrors.split" class="field-error">{{ advErrors.split }}</p>
               <p v-else class="adv-help">{{ $t('1–16，aria2 split 是单任务总连接数（与每服务器连接数取较小值，不是相乘）') }}</p>
             </div>
             <div class="adv-field">
               <label for="adv-conn" class="adv-label">{{ $t('每服务器连接数') }}</label>
-              <input id="adv-conn" v-model="connPerServer" class="input" type="text" inputmode="numeric" :placeholder="`默认（${settings.effective?.max_connection_per_server ?? 5}）`" :disabled="submitting" :aria-invalid="!!advErrors.conn" @input="clearAdv('conn')" />
+              <input id="adv-conn" v-model="connPerServer" class="input" type="text" inputmode="numeric" :placeholder="$t('默认（{n}）', { n: settings.effective?.max_connection_per_server ?? 5 })" :disabled="submitting" :aria-invalid="!!advErrors.conn" @input="clearAdv('conn')" />
               <p v-if="advErrors.conn" class="field-error">{{ advErrors.conn }}</p>
               <p v-else class="adv-help">{{ $t('1–16，对同一服务器的最大连接数；与单任务连接数取较小值') }}</p>
             </div>
@@ -567,11 +567,11 @@ void truncateMiddle;
           <div class="result-head">
             <template v-if="addedCount > 0">
               <AppIcon :path="mdiCheckCircleOutline" :size="17" class="ok-icon" />
-              <strong>已添加 {{ addedCount }} 个任务</strong>
+              <strong>{{ $t('已添加 {n} 个任务', { n: addedCount }) }}</strong>
             </template>
             <template v-if="failedResults.length">
               <AppIcon :path="mdiAlertOutline" :size="17" class="fail-icon" />
-              <span><strong>{{ failedResults.length }} 项未添加</strong>{{ addedCount > 0 ? '，已保留在输入框中' : '，请查看原因后重试' }}</span>
+              <span><strong>{{ $t('{n} 项未添加', { n: failedResults.length }) }}</strong>{{ addedCount > 0 ? $t('，已保留在输入框中') : $t('，请查看原因后重试') }}</span>
             </template>
           </div>
           <ul class="result-list">
@@ -586,7 +586,7 @@ void truncateMiddle;
 
       <footer class="dialog-foot newtask-foot">
         <span class="foot-hint">
-          <template v-if="submitting"><AppIcon :path="mdiLoading" :size="14" class="icon-spin" /> {{ submitNote || '正在逐个添加，请稍候…' }}</template>
+          <template v-if="submitting"><AppIcon :path="mdiLoading" :size="14" class="icon-spin" /> {{ submitNote || $t('正在逐个添加，请稍候…') }}</template>
           <template v-else><kbd class="kbd">Ctrl</kbd> + <kbd class="kbd">Enter</kbd> {{ $t('提交') }}</template>
         </span>
         <div class="foot-actions">
