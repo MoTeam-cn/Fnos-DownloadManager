@@ -91,8 +91,11 @@ jobs:
           set -euo pipefail
           cd "${{ matrix.fnos_dir }}"
           test -s modl.fpk
-          tar -tzf modl.fpk | grep -qx "app.tgz"
-          tar -tzf modl.fpk | grep -qx "manifest"
+          # Do not pipe tar into grep -q: grep exits on the first match, tar gets
+          # SIGPIPE ("tar: stdout: write error") and pipefail turns this into a failed job.
+          tar -tzf modl.fpk > /tmp/modl-fpk-members.txt
+          grep -qx "app.tgz" /tmp/modl-fpk-members.txt
+          grep -qx "manifest" /tmp/modl-fpk-members.txt
           echo "FPK size: $(stat -c%s modl.fpk) bytes"
           sha256sum modl.fpk | tee modl.fpk.sha256
 

@@ -402,7 +402,7 @@ mod tests {
         assert_eq!(
             resolve_dir_in_roots(
                 &root.join("escape").to_string_lossy(),
-                &[root.clone()],
+                std::slice::from_ref(&root),
                 true
             ),
             Err(DirError::NotAllowed)
@@ -410,7 +410,7 @@ mod tests {
         assert_eq!(
             resolve_dir_in_roots(
                 &root.join("escape").join("x").to_string_lossy(),
-                &[root.clone()],
+                std::slice::from_ref(&root),
                 true
             ),
             Err(DirError::NotAllowed)

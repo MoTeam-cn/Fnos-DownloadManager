@@ -139,13 +139,11 @@ fn unix_ms() -> u128 {
 /// timestamp on collision. This avoids the classic same-millisecond `VACUUM INTO` failure
 /// (`output file already exists`) and keeps names in creation order for retention sorting.
 fn next_free_backup_path(backup_dir: &Path, prefix: &str, start_ms: u128) -> Option<PathBuf> {
-    let mut ms = start_ms;
-    for _ in 0..100_000 {
+    for ms in (start_ms..).take(100_000) {
         let candidate = backup_dir.join(format!("{prefix}{ms}"));
         if !candidate.exists() {
             return Some(candidate);
         }
-        ms += 1;
     }
     None
 }
