@@ -1,7 +1,7 @@
 {
   "name": "modl-web",
   "private": true,
-  "version": "0.3.0-prototype",
+  "version": "0.5.0",
   "license": "GPL-2.0-only",
   "description": "MoDL — fnOS 下载管理器前端原型",
   "type": "module",
@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@mdi/js": "^7.4.47",
+    "@trimjs/web-app": "0.4.2",
     "pinia": "^3.0.4",
     "vue": "^3.5.48",
     "vue-router": "^4.6.5",
@@ -20,9 +21,9 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "cross-env": "^10.1.0",
     "css-loader": "^7.1.5",
     "css-minimizer-webpack-plugin": "^8.0.0",
-    "cross-env": "^10.1.0",
     "html-webpack-plugin": "^5.6.8",
     "mini-css-extract-plugin": "^2.10.2",
     "sass": "^1.97.0",

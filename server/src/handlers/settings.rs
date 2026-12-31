@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::error::AppError;
 use crate::extract::ApiJson;
+use crate::fnos;
 use crate::paths;
 use crate::settings::{self, AppSettings, SettingsPatch};
 use crate::state::AppState;
@@ -21,8 +22,8 @@ pub struct SettingsPayload {
 }
 
 async fn build_payload(state: &AppState) -> Result<SettingsPayload, AppError> {
-    let authorized = &state.config.authorized_dirs;
-    let saved = settings::load_settings(&state.db, authorized, state.config.listen.port()).await;
+    let authorized = state.authorized_dirs();
+    let saved = settings::load_settings(&state.db, &authorized, state.config.listen.port()).await;
     let actual_listen_port = state.listen_port();
     let effective = if state.engine.has_endpoint() {
         match state.engine.call("aria2.getGlobalOption", vec![]).await {
@@ -42,9 +43,31 @@ async fn build_payload(state: &AppState) -> Result<SettingsPayload, AppError> {
     Ok(SettingsPayload {
         settings: saved,
         effective,
-        authorized_dirs: paths::display_list(authorized),
+        authorized_dirs: paths::display_list(&authorized),
         restart_required,
     })
+}
+
+/// POST /api/settings/refresh-authorized-dirs -> ask fnOS for the current shared allow-list and
+/// replace the live list atomically. This is what makes a directory picked in the fnOS native
+/// dialog usable immediately without visiting app settings or restarting the server.
+pub async fn refresh_authorized_dirs(
+    State(state): State<AppState>,
+) -> Result<Json<SettingsPayload>, AppError> {
+    let dirs = fnos::fetch_shared_accessible_dirs()
+        .await
+        .map_err(|error| {
+            AppError::bad_gateway(
+                "fnos_refresh_failed",
+                format!("无法刷新 fnOS 授权目录：{error}"),
+            )
+        })?;
+    let changed = state.authorized_dirs() != dirs;
+    state.replace_authorized_dirs(dirs);
+    if changed {
+        state.hub.notify();
+    }
+    Ok(Json(build_payload(&state).await?))
 }
 
 /// GET /api/settings -> persisted settings + live effective values + authorized dirs.
@@ -60,7 +83,7 @@ pub async fn patch_settings(
     State(state): State<AppState>,
     ApiJson(patch): ApiJson<SettingsPatch>,
 ) -> Result<Json<SettingsPayload>, AppError> {
-    let authorized = state.config.authorized_dirs.clone();
+    let authorized = state.authorized_dirs();
     let saved = settings::load_settings(&state.db, &authorized, state.config.listen.port()).await;
     let next = settings::apply_patch(&saved, &patch, &authorized).map_err(AppError::validation)?;
 

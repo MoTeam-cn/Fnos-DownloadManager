@@ -17,7 +17,7 @@ use crate::error::AppError;
 use crate::state::AppState;
 
 /// CSP for static responses. frame-ancestors is appended per request (fnOS iframe support).
-const CSP_PREFIX: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ";
+const CSP_PREFIX: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ";
 /// index.html (and any HTML) must never be cached.
 const CACHE_INDEX: &str = "no-cache, no-store, must-revalidate";
 /// Content-hashed JS/CSS/font assets are immutable for a year.

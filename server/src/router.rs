@@ -39,6 +39,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/settings",
             get(settings::get_settings).patch(settings::patch_settings),
         )
+        .route(
+            "/api/settings/refresh-authorized-dirs",
+            post(settings::refresh_authorized_dirs),
+        )
         .route("/api/snapshot", get(tasks::get_snapshot))
         .route("/api/events", get(events::events))
         .route("/api/tasks/uri", post(tasks::add_uri))

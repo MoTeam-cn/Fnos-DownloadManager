@@ -117,7 +117,7 @@ async fn resolve_request_dir(
     raw_dir: Option<&str>,
     create: bool,
 ) -> Result<PathBuf, AppError> {
-    let authorized = &state.config.authorized_dirs;
+    let authorized = &state.authorized_dirs();
     if authorized.is_empty() {
         return Err(AppError::unprocessable(
             "no_authorized_dir",
@@ -348,7 +348,7 @@ async fn retry_one(state: &AppState, gid: &str) -> Result<Option<String>, AppErr
 /// Validate all task files and resolve the real paths to delete BEFORE touching anything.
 /// Rejects symlinks, path escapes, and anything outside the authorized roots.
 fn plan_delete_files(state: &AppState, raw: &Value) -> Result<Vec<PathBuf>, AppError> {
-    let authorized = paths::clean_roots(&state.config.authorized_dirs);
+    let authorized = paths::clean_roots(&state.authorized_dirs());
     if authorized.is_empty() {
         return Err(AppError::unprocessable(
             "dir_not_allowed",
@@ -374,17 +374,15 @@ fn plan_delete_files(state: &AppState, raw: &Value) -> Result<Vec<PathBuf>, AppE
         ));
     }
     // Symlink-aware validation of the task dir itself (if it exists).
-    paths::resolve_dir_in_roots(task_dir, &state.config.authorized_dirs, false).map_err(
-        |error| {
-            AppError::conflict(
-                "delete_files_unsafe",
-                format!(
-                    "任务目录无法安全验证，已取消删除任务文件：{}",
-                    error.message()
-                ),
-            )
-        },
-    )?;
+    paths::resolve_dir_in_roots(task_dir, &state.authorized_dirs(), false).map_err(|error| {
+        AppError::conflict(
+            "delete_files_unsafe",
+            format!(
+                "任务目录无法安全验证，已取消删除任务文件：{}",
+                error.message()
+            ),
+        )
+    })?;
 
     let files = raw
         .get("files")
@@ -533,7 +531,7 @@ pub async fn add_uri(
     State(state): State<AppState>,
     ApiJson(input): ApiJson<AddUriInput>,
 ) -> Result<Json<Vec<AddUriOutcome>>, AppError> {
-    if state.config.authorized_dirs.is_empty() {
+    if state.authorized_dirs().is_empty() {
         return Err(AppError::unprocessable(
             "no_authorized_dir",
             "尚未配置 fnOS 授权目录，无法添加下载任务。请先在飞牛应用设置中授权至少一个目录。",
@@ -749,7 +747,7 @@ pub async fn add_torrent(
         )));
     }
 
-    if state.config.authorized_dirs.is_empty() {
+    if state.authorized_dirs().is_empty() {
         return Err(AppError::unprocessable(
             "no_authorized_dir",
             "尚未配置 fnOS 授权目录，无法添加下载任务。请先在飞牛应用设置中授权至少一个目录。",

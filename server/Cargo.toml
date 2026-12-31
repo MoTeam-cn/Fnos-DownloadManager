@@ -1,6 +1,6 @@
 [package]
 name = "modl-server"
-version = "0.1.0"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.94"
 description = "MoDL backend: zero-cookie admin JWT auth, aria2 gateway, tasks, SSE, settings, RPC tokens"
@@ -29,6 +29,9 @@ sha2 = "0.10"
 base64 = "0.22"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -36,7 +39,6 @@ modl-macro = { path = "modl-macro" }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
-http-body-util = "0.1"
 tempfile = "3"
 
 [profile.release]

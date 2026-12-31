@@ -13,6 +13,7 @@ import { useSettingsStore } from '@/stores/settings';
 import { useTokensStore } from '@/stores/tokens';
 import { useUiStore } from '@/stores/ui';
 import { getApi } from '@/services';
+import { checkForUpdate, type UpdateCheckResult } from '@/services/update';
 import { errorMessage } from '@/utils/errors';
 import { formatBytes, formatSmartDateTime, formatUptime } from '@/utils/format';
 import { copyText } from '@/utils/clipboard';
@@ -30,6 +31,8 @@ const isMock = computed(() => api.kind === 'mock');
 const system = ref<SystemInfo | null>(null);
 const loading = ref(false);
 const loadError = ref('');
+const updateChecking = ref(false);
+const updateResult = ref<UpdateCheckResult | null>(null);
 
 async function loadSystem(): Promise<void> {
   loading.value = true;
@@ -43,7 +46,24 @@ async function loadSystem(): Promise<void> {
   }
 }
 
-const version = computed(() => system.value?.version ?? '0.5.0-prototype');
+async function checkUpdate(force = false): Promise<void> {
+  if (updateChecking.value) return;
+  updateChecking.value = true;
+  try {
+    const sys = system.value ?? await getApi().getSystem();
+    system.value = sys;
+    updateResult.value = await checkForUpdate(sys.version, sys.build?.sha ?? '', force);
+  } catch (e) {
+    updateResult.value = {
+      status: 'error', currentVersion: system.value?.version ?? '', currentSha: system.value?.build?.sha ?? '',
+      latest: null, checkedAt: new Date().toISOString(), message: errorMessage(e, '检查更新失败，请稍后重试。'),
+    };
+  } finally {
+    updateChecking.value = false;
+  }
+}
+
+const version = computed(() => system.value?.version ?? '0.5.0');
 const buildSha = computed(() => system.value?.build?.sha ?? '');
 const buildShort = computed(() => (buildSha.value ? buildSha.value.slice(0, 12) : '—'));
 const buildDate = computed(() => (system.value?.build?.date ? formatSmartDateTime(system.value.build.date) : '—'));
@@ -229,7 +249,7 @@ function askLogout(): void {
 }
 
 onMounted(() => {
-  void loadSystem();
+  void loadSystem().then(() => checkUpdate());
   if (!settings.loaded) void settings.load();
 });
 </script>
@@ -262,6 +282,39 @@ onMounted(() => {
       </section>
 
       <div v-if="loadError" class="inline-alert" role="alert"><AppIcon :path="mdiAlertOutline" :size="16" /><span>{{ loadError }}</span><button type="button" class="link-btn" @click="loadSystem">重试</button></div>
+
+      <!-- 检查更新 -->
+      <section class="info-card panel update-card" aria-live="polite">
+        <div class="update-head">
+          <div>
+            <h2 class="card-title"><AppIcon :path="mdiDownloadOutline" :size="17" /> 检查更新</h2>
+            <p class="card-desc">通过 GitHub API 查看最新 Release；只做检查，不会自动下载或安装。</p>
+          </div>
+          <button type="button" class="btn btn--sm" data-testid="check-update" :disabled="updateChecking" @click="checkUpdate(true)">
+            <AppIcon :path="updateChecking ? mdiLoading : mdiRefresh" :size="15" :class="{ 'icon-spin': updateChecking }" /> {{ updateChecking ? '正在检查…' : '检查更新' }}
+          </button>
+        </div>
+        <div v-if="updateResult" class="update-body">
+          <template v-if="updateResult.status === 'available'">
+            <span class="update-badge is-available">发现新版本</span>
+            <span class="update-text">最新版本 <strong>{{ updateResult.latest?.tag }}</strong>，当前 v{{ updateResult.currentVersion }}（构建 {{ buildShort }}）。</span>
+            <a v-if="updateResult.latest?.htmlUrl" class="ext-link update-link" :href="updateResult.latest.htmlUrl" target="_blank" rel="noopener noreferrer">查看 Release 与下载 ↗</a>
+          </template>
+          <template v-else-if="updateResult.status === 'latest'">
+            <span class="update-badge is-latest"><AppIcon :path="mdiCheck" :size="13" /> 已是最新</span>
+            <span class="update-text">当前 v{{ updateResult.currentVersion }}（构建 {{ buildShort }}）对应最新 Release <strong>{{ updateResult.latest?.tag }}</strong>。</span>
+            <a v-if="updateResult.latest?.htmlUrl" class="ext-link update-link" :href="updateResult.latest.htmlUrl" target="_blank" rel="noopener noreferrer">查看 Release ↗</a>
+          </template>
+          <template v-else>
+            <span class="update-badge is-error">{{ updateResult.status === 'no_release' ? '尚无 Release' : '检查失败' }}</span>
+            <span class="update-text">{{ updateResult.message }}</span>
+            <button v-if="updateResult.status === 'error'" type="button" class="link-btn" @click="checkUpdate(true)">重试</button>
+          </template>
+        </div>
+        <p v-else-if="updateChecking" class="update-meta">正在通过 GitHub API 检查最新版本…</p>
+        <p v-else class="update-meta">尚未检查。</p>
+        <p class="update-meta">当前版本 v{{ version }} · 构建 {{ buildShort }}<template v-if="updateResult"> · 上次检查 {{ formatSmartDateTime(updateResult.checkedAt) }}</template></p>
+      </section>
 
       <!-- 系统信息 -->
       <section class="info-card panel">
@@ -411,6 +464,19 @@ onMounted(() => {
 .diag-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .diag-actions .btn { height: 32px; font-size: 12px; }
 .diag-meta { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); margin-left: 4px; }
+.update-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.update-head .card-desc { margin-bottom: 0; }
+.update-head .btn { flex: none; height: 32px; font-size: 12px; }
+.update-body { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 9px; margin-top: 10px; font-size: 12.5px; line-height: 1.6; }
+.update-text { color: var(--text-2); }
+.update-text strong { color: var(--text-1); font-weight: 600; }
+.update-badge { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 7px; border: 1px solid var(--border-subtle); border-radius: 99px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.update-badge.is-available { color: var(--primary-strong); background: var(--primary-tint); border-color: var(--primary-border); }
+.update-badge.is-latest { color: var(--success-text); background: var(--success-bg); border-color: var(--success-border); }
+.update-badge.is-error { color: var(--danger-text); background: var(--danger-bg); border-color: var(--danger-border); }
+.update-link { font-size: 12px; }
+.update-meta { margin: 8px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.update-body + .update-meta { margin-top: 7px; }
 .demo-card { border-style: dashed; background: var(--surface-subtle); }
 .demo-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .demo-badge { flex: none; font-size: 10px; padding: 1px 6px; border-radius: 99px; background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); white-space: nowrap; }
@@ -447,4 +513,3 @@ onMounted(() => {
   .dialog-foot .btn { flex: 1; justify-content: center; }
 }
 </style>
-

@@ -524,7 +524,7 @@ async fn add_uri_via_rpc(
     let dir = resolve_rpc_add_dir(
         options.get("dir"),
         token,
-        &state.config.authorized_dirs,
+        &state.authorized_dirs(),
         &token_dirs,
     )?;
     options.insert("dir".to_string(), Value::String(paths::display_path(&dir)));
@@ -581,7 +581,7 @@ async fn add_torrent_via_rpc(
     let dir = resolve_rpc_add_dir(
         options.get("dir"),
         token,
-        &state.config.authorized_dirs,
+        &state.authorized_dirs(),
         &token_dirs,
     )?;
     options.insert("dir".to_string(), Value::String(paths::display_path(&dir)));
@@ -640,7 +640,7 @@ async fn add_metalink_via_rpc(
     let dir = resolve_rpc_add_dir(
         options.get("dir"),
         token,
-        &state.config.authorized_dirs,
+        &state.authorized_dirs(),
         &token_dirs,
     )?;
     options.insert("dir".to_string(), Value::String(paths::display_path(&dir)));
@@ -678,7 +678,7 @@ async fn execute_allowed(
     now: i64,
 ) -> Result<Value, CallError> {
     let token_dirs = token_dir_roots(token);
-    let authorized = &state.config.authorized_dirs;
+    let authorized = &state.authorized_dirs();
     match method {
         "aria2.getVersion" => call_engine(state, method, params).await,
         "aria2.getGlobalOption" => {
@@ -1079,7 +1079,7 @@ fn json_response(status: StatusCode, body: Value, origin: Option<&str>, allowed:
 pub async fn rpc_options(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let loaded = settings::load_settings(
         &state.db,
-        &state.config.authorized_dirs,
+        &state.authorized_dirs(),
         state.config.listen.port(),
     )
     .await;
@@ -1129,7 +1129,7 @@ pub async fn rpc_post(State(state): State<AppState>, request: axum::extract::Req
         .map(str::to_string);
     let loaded = settings::load_settings(
         &state.db,
-        &state.config.authorized_dirs,
+        &state.authorized_dirs(),
         state.config.listen.port(),
     )
     .await;

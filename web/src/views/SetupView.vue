@@ -130,7 +130,7 @@ onMounted(() => { void pwRef.value?.focus(); });
       </form>
 
       <p class="auth-note">
-        <strong>说明：</strong>MoDL 不会索取飞牛 NAS 的登录凭据或路径。下载目录来自 fnOS「应用设置 → 授权目录」，创建完成后可在设置里查看。
+        <strong>说明：</strong>MoDL 不会索取飞牛 NAS 的登录凭据或路径。创建完成后可在设置页用「从飞牛选择目录」打开 fnOS 原生弹窗授权，也可在 fnOS 应用设置里添加。
       </p>
       <p v-if="isMock" class="auth-note">
         <strong>原型提示：</strong>这是本地 mock 环境，密码只保存在当前浏览器；任意 8 位以上密码都会被视为管理员密码。

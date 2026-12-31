@@ -1,9 +1,10 @@
 appname=modl
-version=0.1.0
+version=0.5.0
 display_name=MoDL
 desc=MoDL — 飞牛 fnOS 上的 Aria2 下载管理器：任务列表、批量管理、设置与权限、JSON-RPC 兼容接口。
 source=thirdparty
 platform=x86
+os_min_version=1.2.0401
 maintainer=MoDL
 distributor=MoDL
 desktop_uidir=ui

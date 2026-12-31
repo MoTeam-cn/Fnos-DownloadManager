@@ -2,12 +2,13 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  mdiAlertOutline, mdiCheck, mdiClose, mdiFolderOutline, mdiInformationOutline, mdiLoading, mdiPaletteOutline,
+  mdiAlertOutline, mdiCheck, mdiClose, mdiFolderOutline, mdiFolderPlusOutline, mdiInformationOutline, mdiLoading, mdiPaletteOutline,
   mdiPlus, mdiRefresh, mdiTuneVariant, mdiUndoVariant, mdiWeb, mdiWeatherNight, mdiWhiteBalanceSunny,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
+import { useFnosDirectoryPicker } from '@/composables/useFnosDirectoryPicker';
 import type { ThemePref, Density } from '@/stores/ui';
 import type { AppSettings, FileAllocation } from '@/types/api';
 
@@ -35,6 +36,7 @@ const route = useRoute();
 const router = useRouter();
 const settings = useSettingsStore();
 const ui = useUiStore();
+const { picking: dirPicking, pickDirectory } = useFnosDirectoryPicker();
 
 function parseTab(raw: unknown): Tab {
   return TABS.some((t) => t.id === raw) ? (raw as Tab) : 'download';
@@ -228,7 +230,15 @@ async function refreshDirs(): Promise<void> {
     assignDraft(settings.settings);
   }
   if (settings.hasDirs) ui.pushToast('授权目录已刷新', { tone: 'success' });
-  else ui.pushToast('仍未获取到授权目录：请到 fnOS「应用设置 → 授权目录」添加', { tone: 'warning', duration: 5000 });
+  else ui.pushToast('仍未获取到授权目录：请用「从飞牛选择目录」授权，或到 fnOS 应用设置添加', { tone: 'warning', duration: 5000 });
+}
+
+async function pickDir(): Promise<void> {
+  const ok = await pickDirectory();
+  if (ok && !dirty.value && settings.settings) {
+    baseline.value = baselineOf(settings.settings);
+    assignDraft(settings.settings);
+  }
 }
 
 watch(() => settings.settings, (s) => {
@@ -309,7 +319,7 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
           <section class="set-card panel">
             <div class="card-head">
               <h2 class="card-title"><AppIcon :path="mdiFolderOutline" :size="17" /> 保存位置</h2>
-              <p class="card-desc">新任务默认保存到该目录；只能选择飞牛已授权的目录。未授权任何目录时可先将默认目录留空，保存其他设置。</p>
+              <p class="card-desc">新任务默认保存到该目录；只能选择飞牛已授权的目录。点「从飞牛选择目录」会打开 fnOS 原生弹窗授权，无需再去应用设置。</p>
             </div>
             <div v-if="settings.authorizedDirs.length" class="field">
               <label for="set-default-dir" class="field-label">默认下载目录</label>
@@ -317,22 +327,30 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
                 <option v-for="d in settings.authorizedDirs" :key="d" :value="d">{{ d }}</option>
               </select>
               <p v-if="errors.default_dir" class="field-error">{{ errors.default_dir }}</p>
-              <p v-else class="field-help">当前生效：<code>{{ effective?.default_dir }}</code>。目录来自 fnOS「应用设置 → 授权目录」，MoDL 无权读取其他路径。</p>
+              <p v-else class="field-help">当前生效：<code>{{ effective?.default_dir }}</code>。目录来自 fnOS 授权（应用内选择或应用设置），MoDL 无权读取其他路径。</p>
             </div>
             <div v-else class="dirs-empty">
               <AppIcon :path="mdiInformationOutline" :size="18" />
               <div>
                 <strong>还没有可用的授权目录</strong>
-                <p>请到 fnOS「应用设置 → 授权目录」添加至少一个可写目录，然后回来刷新。没有授权目录时默认下载目录为空，仍可保存并发、限速、端口等其他设置；此时无法新建下载任务。</p>
+                <p>点「从飞牛选择目录」打开系统弹窗授权；也可以到 fnOS「应用设置 → 授权目录」添加后刷新。没有授权目录时仍可保存其他设置，但无法新建下载任务。</p>
               </div>
-              <button type="button" class="btn btn--sm" :disabled="settings.loading" @click="refreshDirs"><AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> 刷新授权目录</button>
+              <div class="dir-actions">
+                <button type="button" class="btn btn--primary btn--sm" :disabled="dirPicking || settings.loading" @click="pickDir"><AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="15" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择目录' }}</button>
+                <button type="button" class="btn btn--sm" :disabled="settings.loading" @click="refreshDirs"><AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> 刷新授权目录</button>
+              </div>
             </div>
             <div class="dir-list">
               <div class="dir-list-head">
                 <span>已授权目录</span>
-                <button type="button" class="btn btn--ghost btn--sm" :disabled="settings.loading" @click="refreshDirs">
-                  <AppIcon :path="mdiRefresh" :size="14" :class="{ 'icon-spin': settings.loading }" /> 刷新
-                </button>
+                <div class="dir-actions">
+                  <button type="button" class="btn btn--primary btn--sm" :disabled="dirPicking || settings.loading" @click="pickDir">
+                    <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="14" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择目录' }}
+                  </button>
+                  <button type="button" class="btn btn--ghost btn--sm" :disabled="settings.loading" @click="refreshDirs">
+                    <AppIcon :path="mdiRefresh" :size="14" :class="{ 'icon-spin': settings.loading }" /> 刷新
+                  </button>
+                </div>
               </div>
               <ul v-if="settings.authorizedDirs.length" class="dirs">
                 <li v-for="d in settings.authorizedDirs" :key="d">
@@ -342,7 +360,7 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
                 </li>
               </ul>
               <p v-else class="dirs-none">尚未获取到授权目录。</p>
-              <p class="field-help">列表由服务端在启动时读取 fnOS 授权配置，此处只读；如需增删请到 fnOS 应用设置。</p>
+              <p class="field-help">列表来自 fnOS 的授权配置；可在应用内用系统弹窗新增，或到 fnOS 应用设置增删后点「刷新」。</p>
             </div>
           </section>
 
@@ -571,6 +589,8 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
 .dirs-empty p { margin: 2px 0 0; }
 .dirs-empty > div { flex: 1; min-width: 200px; }
 .dirs-empty .btn { background: var(--surface); flex: none; }
+.dirs-empty > .dir-actions { flex: none; min-width: 0; }
+.dir-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .dir-list { margin-top: 4px; border-top: 1px solid var(--border-subtle); padding-top: 11px; }
 .dir-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 550; color: var(--text-2); margin-bottom: 4px; }
 .dirs { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -677,4 +697,3 @@ const shortcutGroups: { title: string; rows: { keys: string[]; label: string }[]
   .origin-add .input { max-width: none; flex-basis: 100%; }
 }
 </style>
-

@@ -99,7 +99,7 @@ struct Aria2Inner {
     session_path: PathBuf,
     http: reqwest::Client,
     db: SqlitePool,
-    authorized_dirs: Vec<PathBuf>,
+    authorized_dirs: Arc<RwLock<Vec<PathBuf>>>,
     default_listen_port: u16,
     state: RwLock<EngineState>,
     endpoint: RwLock<Option<Endpoint>>,
@@ -110,7 +110,11 @@ struct Aria2Inner {
 }
 
 impl Aria2Manager {
-    pub fn new(config: &crate::config::AppConfig, db: SqlitePool) -> Arc<Self> {
+    pub fn new(
+        config: &crate::config::AppConfig,
+        db: SqlitePool,
+        authorized_dirs: Arc<RwLock<Vec<PathBuf>>>,
+    ) -> Arc<Self> {
         // A configured-but-missing binary is not a crash: report not_configured with a hint.
         let (bin, bin_error) = match &config.aria2_bin {
             Some(path) if path.is_file() => (Some(path.clone()), None),
@@ -154,7 +158,7 @@ impl Aria2Manager {
                 session_path,
                 http,
                 db,
-                authorized_dirs: config.authorized_dirs.clone(),
+                authorized_dirs,
                 default_listen_port: config.listen.port(),
                 state: RwLock::new(initial_state),
                 endpoint: RwLock::new(None),
@@ -339,9 +343,15 @@ impl Aria2Manager {
             let Some(bin) = self.inner.bin.clone() else {
                 break;
             };
+            let authorized_dirs = self
+                .inner
+                .authorized_dirs
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
             let settings = settings::load_settings(
                 &self.inner.db,
-                &self.inner.authorized_dirs,
+                &authorized_dirs,
                 self.inner.default_listen_port,
             )
             .await;

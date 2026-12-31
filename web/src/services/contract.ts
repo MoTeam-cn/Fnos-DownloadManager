@@ -56,6 +56,8 @@ export interface ModlApi {
   // 设置
   getSettings(): Promise<SettingsPayload>;
   updateSettings(patch: Partial<AppSettings>): Promise<SettingsPayload>;
+  /** 从 fnOS 本地开放 API 重新读取共享授权目录并刷新服务端白名单。 */
+  refreshAuthorizedDirs(): Promise<SettingsPayload>;
 
   // RPC 凭据
   listTokens(): Promise<TokensPayload>;
@@ -69,4 +71,3 @@ export interface ModlApi {
 }
 
 export type { AdminInfo, AuditEntry, EngineInfo, HubEvent, SystemInfo };
-

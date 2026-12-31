@@ -2,9 +2,9 @@
 
 use std::fs;
 use std::ops::Deref;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU16, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use rand::rngs::OsRng;
 use rand::RngCore;
@@ -36,6 +36,9 @@ pub struct AppInner {
     pub started_at_unix: i64,
     pub engine: Arc<Aria2Manager>,
     pub hub: Arc<Hub>,
+    /// Live fnOS shared-directory allow-list. Seeded from TRIM_DATA_ACCESSIBLE_PATHS and
+    /// replaced atomically after an in-app picker refresh via the fnOS gateway.
+    pub authorized_dirs: Arc<RwLock<Vec<PathBuf>>>,
     /// The port this process actually listens on (set from the bound listener in main).
     pub listen_port: AtomicU16,
 }
@@ -80,7 +83,8 @@ impl AppState {
         let jwt = JwtService::new(signing_secret, config.access_ttl_seconds);
         let passwords = PasswordService::new(config.argon2);
         let limiter = LoginLimiter::new(config.login_limit);
-        let engine = Aria2Manager::new(&config, db.clone());
+        let authorized_dirs = Arc::new(RwLock::new(config.authorized_dirs.clone()));
+        let engine = Aria2Manager::new(&config, db.clone(), authorized_dirs.clone());
         let hub = Hub::new();
         let listen_port = config.listen.port();
         Self {
@@ -94,6 +98,7 @@ impl AppState {
                 started_at_unix,
                 engine,
                 hub,
+                authorized_dirs,
                 listen_port: AtomicU16::new(listen_port),
             }),
         }
@@ -107,6 +112,25 @@ impl AppState {
     /// Called by `main` once the TCP listener is bound (resolves `:0` to the real port).
     pub fn set_listen_port(&self, port: u16) {
         self.inner.listen_port.store(port, Ordering::SeqCst);
+    }
+
+    /// Snapshot of the currently authorized directories (cheap; these lists are tiny).
+    pub fn authorized_dirs(&self) -> Vec<PathBuf> {
+        self.inner
+            .authorized_dirs
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Replace the allow-list after a successful fnOS gateway refresh. The engine shares the
+    /// same allocation, so its next settings sanitisation sees the same authoritative list.
+    pub fn replace_authorized_dirs(&self, dirs: Vec<PathBuf>) {
+        *self
+            .inner
+            .authorized_dirs
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = dirs;
     }
 }
 

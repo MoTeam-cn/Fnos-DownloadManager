@@ -239,6 +239,9 @@ export function createHttpApi(): ModlApi {
     async updateSettings(patch: Partial<AppSettings>): Promise<SettingsPayload> {
       return raw<SettingsPayload>('PATCH', '/api/settings', { body: patch });
     },
+    async refreshAuthorizedDirs(): Promise<SettingsPayload> {
+      return raw<SettingsPayload>('POST', '/api/settings/refresh-authorized-dirs', { body: {} });
+    },
 
     async listTokens(): Promise<TokensPayload> {
       return raw<TokensPayload>('GET', '/api/tokens');
@@ -259,4 +262,3 @@ export function createHttpApi(): ModlApi {
 }
 
 export type { RpcScope };
-

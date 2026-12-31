@@ -12,6 +12,7 @@ pub mod db;
 pub mod engine;
 pub mod error;
 pub mod extract;
+pub mod fnos;
 pub mod handlers;
 pub mod hub;
 pub mod models;

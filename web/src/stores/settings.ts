@@ -43,6 +43,17 @@ export const useSettingsStore = defineStore('settings', {
         this.loading = false;
       }
     },
+    async refreshAuthorizedDirs(): Promise<void> {
+      this.loading = true;
+      this.error = null;
+      try {
+        const payload = await getApi().refreshAuthorizedDirs();
+        this.applyPayload(payload);
+        this.loaded = true;
+      } finally {
+        this.loading = false;
+      }
+    },
     async apply(patch: Partial<AppSettings>): Promise<ApplyResult> {
       this.saving = true;
       this.fieldErrors = {};
@@ -67,4 +78,3 @@ export const useSettingsStore = defineStore('settings', {
     reset(): void { this.$reset(); },
   },
 });
-

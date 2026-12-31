@@ -36,7 +36,7 @@ const createBlockReason = computed(() => {
   if (tasks.status === 'error') return '任务列表加载失败，请先重试加载';
   if (tasks.status === 'loading' || tasks.status === 'idle') return '正在加载任务列表…';
   if (tasks.engineBlocked) return tasks.engine?.restarting ? '下载引擎正在重启，暂时无法新建任务' : '下载引擎未就绪，暂时无法新建任务';
-  if (!settings.hasDirs) return '尚未授权下载目录，请先到 fnOS 应用设置 → 授权目录 添加';
+  if (!settings.hasDirs) return '尚未授权下载目录，请先在设置页用「从飞牛选择目录」授权';
   return '';
 });
 

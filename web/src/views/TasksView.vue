@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { VList, VListItem, VMenu, VVirtualScroll } from 'vuetify/components';
 import {
   mdiAlertCircleOutline, mdiAlertOutline, mdiArrowDown, mdiArrowUp, mdiCheckCircleOutline, mdiChevronDown, mdiClose,
-  mdiDeleteOutline, mdiDotsVertical, mdiMagnify, mdiPause, mdiPlay, mdiPlus, mdiRefresh, mdiRestart, mdiSort,
+  mdiDeleteOutline, mdiDotsVertical, mdiFolderPlusOutline, mdiLoading, mdiMagnify, mdiPause, mdiPlay, mdiPlus, mdiRefresh, mdiRestart, mdiSort,
   mdiTrashCanOutline, mdiTrayArrowDown,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
@@ -16,6 +16,7 @@ import { useTasksStore } from '@/stores/tasks';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 import { useTaskActions } from '@/composables/useTaskActions';
+import { useFnosDirectoryPicker } from '@/composables/useFnosDirectoryPicker';
 import {
   FILTER_LABELS, SORT_KEYS, TASK_FILTERS, sortLabelFor, taskDisplayName, totalSize as calcTotalSize,
 } from '@/utils/task';
@@ -26,6 +27,7 @@ const route = useRoute();
 const router = useRouter();
 const tasks = useTasksStore();
 const settings = useSettingsStore();
+const { picking: dirPicking, pickDirectory } = useFnosDirectoryPicker();
 const ui = useUiStore();
 const actions = useTaskActions();
 
@@ -76,7 +78,7 @@ const newTaskDisabledReason = computed(() => {
   if (tasks.status === 'error') return '任务列表加载失败，请先重试加载';
   if (tasks.status === 'loading' || tasks.status === 'idle') return '正在加载任务列表…';
   if (tasks.engineBlocked) return tasks.engine?.restarting ? '下载引擎正在重启，暂时无法新建任务' : '下载引擎未就绪，暂时无法新建任务';
-  if (!settings.hasDirs) return '尚未授权下载目录，请先到 fnOS 应用设置 → 授权目录 添加';
+  if (!settings.hasDirs) return '尚未授权下载目录，请先用「从飞牛选择目录」授权';
   return '';
 });
 
@@ -105,7 +107,7 @@ const emptyDesc = computed(() => {
   if (view.value === 'downloads') {
     return settings.hasDirs
       ? '粘贴链接或拖入 .torrent 文件开始下载，按 N 可以快速新建任务。'
-      : '先到 fnOS「应用设置 → 授权目录」添加可写目录，然后点刷新授权目录。';
+      : '先点「从飞牛选择目录」授权一个可写目录，或到 fnOS 应用设置添加后刷新。';
   }
   if (view.value === 'completed') return '下载完成的任务会出现在这里，点击任意一行可以查看详情。';
   return '失败的任务会出现在这里，并附带错误原因与重试按钮。';
@@ -242,7 +244,11 @@ async function manualRefresh(): Promise<void> {
 async function refreshDirs(): Promise<void> {
   await settings.load(true);
   if (settings.hasDirs) ui.pushToast('授权目录已刷新', { tone: 'success' });
-  else ui.pushToast('仍未获取到授权目录：请到 fnOS「应用设置 → 授权目录」添加', { tone: 'warning', duration: 5000 });
+  else ui.pushToast('仍未获取到授权目录：请用「从飞牛选择目录」授权，或到 fnOS 应用设置添加', { tone: 'warning', duration: 5000 });
+}
+
+async function pickDir(): Promise<void> {
+  await pickDirectory();
 }
 
 // 新增任务后滚动到第一条新任务
@@ -329,11 +335,16 @@ void taskDisplayName;
     <div v-if="view === 'downloads' && !settings.hasDirs" class="dirs-guide" role="status">
       <div class="dirs-guide-text">
         <strong>尚未授权下载目录</strong>
-        <p>MoDL 只能把文件保存到 fnOS 授权的目录。请到「飞牛应用设置 → 授权目录」添加下载目录，然后点刷新。</p>
+        <p>MoDL 只能把文件保存到 fnOS 授权的目录。点「从飞牛选择目录」调用系统弹窗授权，也可以到 fnOS 应用设置添加后刷新。</p>
       </div>
-      <button type="button" class="btn btn--sm" :disabled="settings.loading" @click="refreshDirs">
-        <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> 刷新授权目录
-      </button>
+      <div class="dirs-guide-actions">
+        <button type="button" class="btn btn--primary btn--sm" :disabled="dirPicking || settings.loading" @click="pickDir">
+          <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="15" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择目录' }}
+        </button>
+        <button type="button" class="btn btn--sm" :disabled="settings.loading" @click="refreshDirs">
+          <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> 刷新授权目录
+        </button>
+      </div>
     </div>
 
     <div class="toolbar">
@@ -430,6 +441,9 @@ void taskDisplayName;
         <p>{{ emptyDesc }}</p>
         <div class="empty-actions">
           <button v-if="hasNarrowing" type="button" class="btn btn--sm" @click="resetFilters">清除筛选</button>
+          <button v-if="showEmptyNew && view === 'downloads' && !settings.hasDirs" type="button" class="btn btn--primary btn--sm" :disabled="dirPicking" @click="pickDir">
+            <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="15" :class="{ 'icon-spin': dirPicking }" /> 从飞牛选择目录
+          </button>
           <button v-if="showEmptyNew && view === 'downloads' && !settings.hasDirs" type="button" class="btn btn--sm" @click="refreshDirs">
             <AppIcon :path="mdiRefresh" :size="15" /> 刷新授权目录
           </button>
@@ -542,6 +556,7 @@ void taskDisplayName;
 .dirs-guide strong { font-weight: 600; }
 .dirs-guide p { margin: 2px 0 0; line-height: 1.5; opacity: 0.9; }
 .dirs-guide .btn { flex: none; background: var(--surface); }
+.dirs-guide-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: none; }
 .list-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; box-shadow: var(--panel-shadow); }
 .list-head {
   flex: none; display: grid; grid-template-columns: var(--task-cols); align-items: center; column-gap: 2px;
@@ -618,4 +633,3 @@ void taskDisplayName;
 }
 @media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
 </style>
-

@@ -4,13 +4,14 @@ import { VDialog } from 'vuetify/components';
 import { useDisplay } from 'vuetify';
 import {
   mdiAlertCircleOutline, mdiAlertOutline, mdiCheckCircleOutline, mdiChevronDown, mdiChevronUp, mdiClose,
-  mdiFileUploadOutline, mdiLoading, mdiPlus, mdiRefresh, mdiTrayArrowDown,
+  mdiFileUploadOutline, mdiFolderPlusOutline, mdiLoading, mdiPlus, mdiRefresh, mdiTrayArrowDown,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
 import { useTasksStore } from '@/stores/tasks';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 import { useTaskActions } from '@/composables/useTaskActions';
+import { useFnosDirectoryPicker } from '@/composables/useFnosDirectoryPicker';
 import { getApi } from '@/services';
 import { errorMessage } from '@/utils/errors';
 import { formatBytes } from '@/utils/format';
@@ -22,6 +23,7 @@ const { smAndDown } = useDisplay();
 const ui = useUiStore();
 const tasks = useTasksStore();
 const settings = useSettingsStore();
+const { picking: dirPicking, pickDirectory } = useFnosDirectoryPicker();
 const actions = useTaskActions();
 
 interface QueuedTorrent { id: number; file: File; name: string; size: number; error: string | null; }
@@ -226,7 +228,15 @@ async function refreshDirs(): Promise<void> {
   if (!settings.loaded) await settings.load();
   if (!dirValid.value) dir.value = chooseDefaultDir();
   if (dirsAvailable.value) ui.pushToast('授权目录已刷新', { tone: 'success' });
-  else ui.pushToast('仍未获取到授权目录，请到 fnOS「应用设置 → 授权目录」添加', { tone: 'warning', duration: 5000 });
+  else ui.pushToast('仍未获取到授权目录：请用「从飞牛选择目录」授权，或到 fnOS 应用设置添加', { tone: 'warning', duration: 5000 });
+}
+
+async function pickDir(): Promise<void> {
+  const ok = await pickDirectory();
+  if (ok) {
+    if (!dirValid.value) dir.value = chooseDefaultDir();
+    formError.value = null;
+  }
 }
 
 // ── 提交 ─────────────────────────────────────────────────────────────────────
@@ -269,7 +279,7 @@ let submitLock = false;
 async function submit(): Promise<void> {
   if (submitLock || submitting.value) return;
   if (!hasEntries.value) return;
-  if (!dirValid.value) { formError.value = '请选择一个可用的保存目录；如果列表为空，请先到 fnOS 授权目录。'; return; }
+  if (!dirValid.value) { formError.value = '请选择一个可用的保存目录；如果列表为空，请先点「从飞牛选择目录」授权。'; return; }
   const adv = collectOptions();
   if (!adv.ok) { showAdvanced.value = true; return; }
 
@@ -490,9 +500,18 @@ void truncateMiddle;
             <select id="newtask-dir" v-model="dir" class="select" :disabled="submitting">
               <option v-for="d in settings.authorizedDirs" :key="d" :value="d">{{ d }}{{ d === settings.defaultDir ? '（默认）' : '' }}</option>
             </select>
+            <div class="dir-pick-row">
+              <button type="button" class="btn btn--ghost btn--sm" :disabled="dirPicking || submitting" @click="pickDir">
+                <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="14" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择新目录' }}
+              </button>
+              <span class="field-hint">会打开 fnOS 原生目录弹窗并自动授权</span>
+            </div>
           </template>
           <div v-else class="dirs-empty-inline">
-            <p><strong>还没有可用的授权目录。</strong> 请先到 fnOS「应用设置 → 授权目录」添加下载目录，然后刷新。</p>
+            <p><strong>还没有可用的授权目录。</strong> 点「从飞牛选择目录」打开系统弹窗授权新目录，也可以到 fnOS 应用设置添加后刷新。</p>
+            <button type="button" class="btn btn--primary btn--sm" :disabled="dirPicking || settings.loading" @click="pickDir">
+              <AppIcon :path="dirPicking ? mdiLoading : mdiFolderPlusOutline" :size="15" :class="{ 'icon-spin': dirPicking }" /> {{ dirPicking ? '等待飞牛弹窗…' : '从飞牛选择目录' }}
+            </button>
             <button type="button" class="btn btn--sm" :disabled="settings.loading" @click="refreshDirs">
               <AppIcon :path="mdiRefresh" :size="15" :class="{ 'icon-spin': settings.loading }" /> 刷新授权目录
             </button>
@@ -588,6 +607,8 @@ void truncateMiddle;
 .field-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
 .field-label { font-size: 12.5px; font-weight: 600; color: var(--text-1); }
 .field-hint { font-size: 11.5px; color: var(--text-3); }
+.dir-pick-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 6px; }
+.dir-pick-row .btn { height: 28px; font-size: 11.5px; }
 .textarea { display: block; width: 100%; resize: vertical; min-height: 112px; max-height: 260px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-1); font-family: var(--font-mono); font-size: 12px; line-height: 1.65; outline: none; transition: border-color 120ms ease, box-shadow 120ms ease; }
 .textarea::placeholder { color: var(--text-3); opacity: 0.85; }
 .textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--focus-ring); }
@@ -680,4 +701,3 @@ void truncateMiddle;
   .select, .input { font-size: 16px; }
 }
 </style>
-

@@ -8,9 +8,10 @@ MoDL（Mo Downloader）是面向飞牛 fnOS 的独立下载管理器：Vue 3 + V
 
 - **零 Cookie**：管理端登录用 15 分钟 HS256 access JWT（`Authorization: Bearer`），加 30 天单次轮换 refresh token（随机串，库存哈希，重放即撤销）。不设 `Set-Cookie`、不读 Cookie。
 - **没有未鉴权探活接口**：`/api/system` 需管理端登录；FPK 生命周期用 `cmd/main status` + PID / 端口判断。
-- **下载目录只认 fnOS 授权目录**：用户在 fnOS 应用设置里添加，进程读 `TRIM_DATA_ACCESSIBLE_PATHS`。应用自己的设置里不接受任意路径。
+- **下载目录只认 fnOS 授权目录**：设置页可用「从飞牛选择目录」调用 fnOS 原生弹窗（`@trimjs/web-app` 的 `pickSharedFile`）授权，随后 `POST /api/settings/refresh-authorized-dirs` 经 fnOS 本地网关实时刷新白名单；也保留 fnOS「应用设置 → 可访问文件」入口。应用自己的设置里不接受任意路径。
 - **一个 SPA 两个入口**：直接开 `http://<NAS>:16800/`，或在 fnOS Web 面板点 MoDL 图标（`app/ui/config` 的 `type: iframe`）在 fnOS 窗口里加载同一个页面。
 - **RPC 权限与网页登录是两套令牌**：`/jsonrpc` 用 `mdl_` 前缀的 RPC token（scope + 目录白名单）；`/api/*` 只认管理员 access JWT。
+- **检查更新**：关于页通过 GitHub Releases API（`/releases/latest`）检查最新版本；只提示并链接到 Release，不自动下载或安装。GitHub API 由浏览器直连，CSP `connect-src` 仅额外放行 `https://api.github.com`。
 
 ## 目录
 

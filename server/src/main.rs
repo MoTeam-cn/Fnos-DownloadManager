@@ -42,12 +42,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // FPK cmd/main sets it). MODL_LISTEN only seeds the initial default when no settings row exists
     // (passed to load_settings below); PATCH /api/settings sets restart_required and the next start
     // binds the saved port.
-    let saved = settings::load_settings(
-        &state.db,
-        &state.config.authorized_dirs,
-        config.listen.port(),
-    )
-    .await;
+    let authorized_dirs = state.authorized_dirs();
+    let saved = settings::load_settings(&state.db, &authorized_dirs, config.listen.port()).await;
     let mut bind_addr = config.listen;
     bind_addr.set_port(saved.listen_port);
 
@@ -68,7 +64,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(
         address = %local_addr,
         db = %config.db_path.display(),
-        authorized_dirs = state.config.authorized_dirs.len(),
+        authorized_dirs = state.authorized_dirs().len(),
         "modl-server listening (no cookies; Bearer access JWT + rotating refresh token)"
     );
 

@@ -68,7 +68,7 @@ pub async fn create_token(
         &input.scopes,
         &input.allowed_dirs,
         input.expires_at.as_deref(),
-        &state.config.authorized_dirs,
+        &state.authorized_dirs(),
         now,
     )
     .map_err(AppError::validation)?;
@@ -203,7 +203,7 @@ pub async fn patch_token(
         ));
     };
     let (validated, disabled) =
-        tokens::apply_token_patch(&record, &patch, &state.config.authorized_dirs, now)
+        tokens::apply_token_patch(&record, &patch, &state.authorized_dirs(), now)
             .map_err(AppError::validation)?;
     let new_revoked_at: Option<String> = match disabled {
         Some(true) => Some(

@@ -406,7 +406,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
     async getSystem(): Promise<SystemInfo> {
       await sleep(90);
       return {
-        version: '0.3.0-prototype',
+        version: '0.5.0',
         build: { sha: '9a3f1c2', date: '2026-12-30', profile: 'prototype', target: 'web-mock' },
         engine: clone(engine),
         started_at: startedAt,
@@ -544,6 +544,11 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
     // ── 设置 ────────────────────────────────────────────────────────────────
     async getSettings(): Promise<SettingsPayload> {
       await sleep(160);
+      return settingsPayload();
+    },
+
+    async refreshAuthorizedDirs(): Promise<SettingsPayload> {
+      await sleep(220);
       return settingsPayload();
     },
 
