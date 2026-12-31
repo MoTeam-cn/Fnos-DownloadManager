@@ -49,7 +49,7 @@ pub fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 
 pub async fn require_auth(
     State(state): State<AppState>,
-    mut request: Request,
+    request: Request,
     next: Next,
 ) -> Result<Response, AppError> {
     let token = bearer_token(request.headers())

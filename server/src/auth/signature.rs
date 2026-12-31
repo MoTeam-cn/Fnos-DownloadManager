@@ -270,8 +270,14 @@ fn ark(domain: u32, key: &[u8; 32], message: &[u8]) -> [u8; 32] {
     state[1] = 0x41524b31; // "ARK1"
     state[2] = domain;
     state[3] = message.len() as u32;
-    for (index, chunk) in key.chunks_exact(4).enumerate() {
-        state[4 + index] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    for index in 0..8 {
+        let offset = index * 4;
+        state[4 + index] = u32::from_le_bytes([
+            key[offset],
+            key[offset + 1],
+            key[offset + 2],
+            key[offset + 3],
+        ]);
     }
     state[12] = 0x53504f4e; // "SPON"
     state[13] = 0x47452d31; // "GE-1"
@@ -285,7 +291,7 @@ fn ark(domain: u32, key: &[u8; 32], message: &[u8]) -> [u8; 32] {
     while padded.len() % ARK_RATE_BYTES != 0 {
         padded.push(0);
     }
-    for block in padded.chunks_exact(ARK_RATE_BYTES) {
+    for block in padded.chunks(ARK_RATE_BYTES) {
         for word in 0..ARK_RATE_BYTES / 4 {
             state[word] ^= u32::from_le_bytes([
                 block[word * 4],
