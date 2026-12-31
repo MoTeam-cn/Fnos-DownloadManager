@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { VDialog } from 'vuetify/components';
 import {
-  mdiAlertOutline, mdiCheck, mdiContentCopy, mdiDownloadOutline, mdiGithub, mdiHistory, mdiInformationOutline, mdiLoading,
+  mdiAlertOutline, mdiCheck, mdiContentCopy, mdiDownloadOutline, mdiGithub, mdiHistory, mdiInformationOutline, mdiLoading, mdiStethoscope,
   mdiRefresh, mdiRestart, mdiShieldCheckOutline, mdiTrashCanOutline, mdiTuneVariant,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
@@ -145,6 +145,10 @@ function exportDiagnostics(): void {
 async function copyDiagnostics(): Promise<void> {
   const ok = await copyText(JSON.stringify(buildDiagnostics(), null, 2));
   ui.pushToast(ok ? '已复制诊断信息（不含凭据与密码）' : '复制失败，请改用导出文件。', { tone: ok ? 'success' : 'error' });
+}
+
+function openDiagnosticsCenter(): void {
+  window.dispatchEvent(new Event('modl:open-diagnostics'));
 }
 
 // ── 原型演示 ────────────────────────────────────────────────────────────────
@@ -392,7 +396,7 @@ onMounted(() => {
         <h2 class="card-title"><AppIcon :path="mdiDownloadOutline" :size="17" /> 诊断信息</h2>
         <p class="card-desc">导出版本、构建、引擎、运行状态、任务统计与设置摘要，便于反馈问题。不包含密码、refresh token 或任何 RPC 凭据明文。</p>
         <div class="diag-actions">
-          <button type="button" class="btn" data-testid="export-diagnostics" @click="exportDiagnostics"><AppIcon :path="mdiDownloadOutline" :size="16" /> 导出诊断 JSON</button>
+          <button type="button" class="btn btn--primary" data-testid="export-diagnostics" @click="openDiagnosticsCenter"><AppIcon :path="mdiStethoscope" :size="16" /> 打开诊断中心</button>
           <button type="button" class="btn" @click="copyDiagnostics"><AppIcon :path="mdiContentCopy" :size="16" /> 复制诊断信息</button>
           <span class="diag-meta">v{{ version }} · {{ buildShort }} · {{ isMock ? 'mock' : 'http' }}</span>
         </div>

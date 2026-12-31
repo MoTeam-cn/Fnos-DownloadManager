@@ -99,8 +99,14 @@ function onGlobalKeydown(event: KeyboardEvent): void {
 
 watch(() => route.fullPath, () => { if (ui.mobileNavOpen) ui.setMobileNav(false); });
 
-onMounted(() => { window.addEventListener('keydown', onGlobalKeydown); });
-onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown); });
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeydown);
+  window.addEventListener('modl:open-diagnostics', openDiagnostics);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeydown);
+  window.removeEventListener('modl:open-diagnostics', openDiagnostics);
+});
 </script>
 
 <template>
