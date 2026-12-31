@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { VList, VListItem, VMenu, VDivider } from 'vuetify/components';
 import {
   mdiAlertOutline, mdiCheck, mdiCheckCircleOutline, mdiClockOutline, mdiDeleteOutline, mdiDotsVertical,
-  mdiEyeOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiLinkVariant, mdiLoading, mdiPause, mdiPlay, mdiRestart, mdiTrashCanOutline,
+  mdiEyeOutline, mdiFileCheckOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiLinkVariant, mdiLoading, mdiPause, mdiPlay, mdiRestart, mdiTrashCanOutline,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
 import { useTasksStore } from '@/stores/tasks';
@@ -28,20 +28,22 @@ const host = useFnosHost();
 const selectedSet = computed(() => new Set(props.selectedGids));
 const highlightSet = computed(() => new Set(props.highlightGids));
 
-type Tone = 'active' | 'waiting' | 'paused' | 'complete' | 'error' | 'removing' | 'meta';
+type Tone = 'active' | 'waiting' | 'paused' | 'complete' | 'error' | 'removing' | 'meta' | 'confirm';
 interface MobileCard {
   task: Task; name: string; category: string; icon: string; isMeta: boolean; percent: number;
   statusLabel: string; tone: Tone; sizeText: string; speedText: string; etaText: string; timeText: string;
-  errorText: string; subline: string; canToggle: boolean; pauseLabel: string; pending: boolean; blocked: boolean;
+  errorText: string; subline: string; canToggle: boolean; pauseLabel: string; pending: boolean; blocked: boolean; isConfirm: boolean;
   fileLabel: string; fileTone: string; fileTitle: string;
 }
 
 const cards = computed<MobileCard[]>(() => props.tasks.map((task) => {
   const isMeta = task.metaPending === true && task.status === 'active';
+  const isConfirm = task.awaitingConfirmation === true;
   const percent = task.status === 'complete' ? 100 : Math.min(99, Math.floor(percentOf(task.completedBytes, task.totalBytes)));
   let statusLabel = '未知';
   let tone: Tone = 'waiting';
-  if (isMeta) { statusLabel = '获取元数据'; tone = 'meta'; }
+  if (isConfirm) { statusLabel = '待确认'; tone = 'confirm'; }
+  else if (isMeta) { statusLabel = '获取元数据'; tone = 'meta'; }
   else if (task.status === 'active') { statusLabel = '下载中'; tone = 'active'; }
   else if (task.status === 'waiting') { statusLabel = '等待中'; tone = 'waiting'; }
   else if (task.status === 'paused') { statusLabel = '已暂停'; tone = 'paused'; }
@@ -68,9 +70,9 @@ const cards = computed<MobileCard[]>(() => props.tasks.map((task) => {
     timeText: formatSmartDateTime((props.view === 'completed' ? task.completedAt : task.addedAt) ?? null),
     errorText: describeTaskError(task),
     subline,
-    canToggle: props.view === 'downloads' && (task.status === 'active' || task.status === 'waiting' || task.status === 'paused'),
+    canToggle: props.view === 'downloads' && !isConfirm && (task.status === 'active' || task.status === 'waiting' || task.status === 'paused'),
     pauseLabel: task.status === 'paused' ? '继续' : '暂停',
-    pending, blocked: !tasksStore.canMutate,
+    pending, blocked: !tasksStore.canMutate, isConfirm,
     fileLabel, fileTone: fileContextTone(fc, fcLoading, fcError), fileTitle: fileNote ? fullLabel + '：' + fileNote : fullLabel,
   };
 }));
@@ -82,12 +84,15 @@ watch(() => props.tasks.map((task) => task.gid + ':' + task.status).join('|'), (
   }
 }, { immediate: true });
 
-type MenuKey = 'details' | 'open-file-manager' | 'toggle' | 'retry' | 'copy-source' | 'copy-path' | 'remove' | 'delete' | 'divider';
+type MenuKey = 'details' | 'open-file-manager' | 'confirm' | 'toggle' | 'retry' | 'copy-source' | 'copy-path' | 'remove' | 'delete' | 'divider';
 interface MenuItem { key: MenuKey; label?: string; icon?: string; danger?: boolean; disabled?: boolean; hint?: string; }
 
 function menuItems(card: MobileCard): MenuItem[] {
   const t = card.task;
   const items: MenuItem[] = [{ key: 'details', label: '查看详情', icon: mdiEyeOutline }];
+  if (card.isConfirm) {
+    items.push({ key: 'confirm', label: '选择文件并开始下载', icon: mdiFileCheckOutline, disabled: card.blocked || card.pending });
+  }
   if (t.status === 'complete') {
     const ctx = tasksStore.fileContexts[t.gid] ?? null;
     const loading = tasksStore.fileContextLoading[t.gid] === true;
@@ -123,6 +128,7 @@ function onMenuClick(key: MenuKey, card: MobileCard): void {
   const t = card.task;
   switch (key) {
     case 'details': emit('open', t); break;
+    case 'confirm': actions.openMagnetConfirm(t); break;
     case 'open-file-manager': void actions.openTaskFileManager(t); break;
     case 'toggle': void actions.togglePause(t); break;
     case 'retry': void actions.retry(t); break;
@@ -137,6 +143,7 @@ function onCardClick(event: MouseEvent, card: MobileCard): void {
   const target = event.target as HTMLElement | null;
   if (target?.closest('button, a, input, [role="menuitem"]')) return;
   if (window.getSelection()?.toString()) return;
+  if (card.isConfirm) { actions.openMagnetConfirm(card.task); return; }
   emit('open', card.task);
 }
 
@@ -148,7 +155,7 @@ function onMenuModel(gid: string, value: boolean): void { openMenuGid.value = va
   <div class="task-mobile-list" role="list" aria-label="任务列表">
     <article
       v-for="card in cards" :key="card.task.gid" class="task-card" role="listitem"
-      :class="{ 'is-selected': selectedSet.has(card.task.gid), 'is-highlight': highlightSet.has(card.task.gid), 'is-menu-open': openMenuGid === card.task.gid }"
+      :class="{ 'is-selected': selectedSet.has(card.task.gid), 'is-highlight': highlightSet.has(card.task.gid), 'is-menu-open': openMenuGid === card.task.gid, 'is-confirm': card.isConfirm }"
       :data-task-gid="card.task.gid" tabindex="0" @click="onCardClick($event, card)"
       @keydown.enter.prevent="emit('open', card.task)"
     >
@@ -182,6 +189,9 @@ function onMenuModel(gid: string, value: boolean): void { openMenuGid.value = va
       </div>
 
       <div class="card-actions">
+        <button v-if="card.isConfirm" type="button" class="card-btn card-btn--confirm" :disabled="card.blocked || card.pending" @click.stop="actions.openMagnetConfirm(card.task)">
+          <AppIcon :path="mdiFileCheckOutline" :size="15" /> 选择文件
+        </button>
         <button v-if="card.canToggle" type="button" class="card-btn" :disabled="card.blocked || card.pending" @click.stop="actions.togglePause(card.task)">
           <AppIcon :path="card.pending ? mdiLoading : card.task.status === 'paused' ? mdiPlay : mdiPause" :size="15" :class="{ 'icon-spin': card.pending }" /> {{ card.pauseLabel }}
         </button>
@@ -233,12 +243,14 @@ function onMenuModel(gid: string, value: boolean): void { openMenuGid.value = va
 .status-pill.tone-complete { color: var(--success-text); background: var(--success-bg); border-color: var(--success-border); }
 .status-pill.tone-error { color: var(--danger-text); background: var(--danger-bg); border-color: var(--danger-border); }
 .status-pill.tone-meta { color: var(--primary-strong); background: var(--primary-tint); border-color: var(--primary-border); }
+.status-pill.tone-confirm { color: var(--warn-text); background: var(--warn-bg); border-color: var(--warn-border); }
 .card-progress-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .card-progress { flex: 1; height: 5px; border-radius: 99px; background: var(--track); overflow: hidden; }
 .card-progress-fill { height: 100%; border-radius: inherit; background: var(--primary); transition: width 180ms linear; }
 .card-progress.tone-complete .card-progress-fill { background: var(--success); }
 .card-progress.tone-error .card-progress-fill { background: var(--danger); }
 .card-progress.tone-paused .card-progress-fill { background: var(--text-3); }
+.card-progress.tone-confirm .card-progress-fill { background: var(--progress-muted); }
 .card-pct { flex: none; min-width: 34px; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .card-meta { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; margin-top: 6px; font-size: 11px; line-height: 16px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .file-state { color: var(--text-2); font-weight: 600; }
@@ -250,6 +262,7 @@ function onMenuModel(gid: string, value: boolean): void { openMenuGid.value = va
 .card-actions { display: flex; align-items: center; justify-content: flex-end; gap: 5px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border-subtle); }
 .card-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text-2); font-size: 12px; font-weight: 550; font-family: inherit; cursor: pointer; }
 .card-btn:disabled { opacity: 0.45; cursor: default; }
+.card-btn--confirm { color: var(--primary-strong); border-color: var(--primary-border); background: var(--primary-tint); font-weight: 600; }
 .card-more { margin-left: auto; border-color: transparent; background: transparent; }
 .card-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 @keyframes card-highlight { 0%, 55% { background: var(--highlight-bg); } 100% { background: var(--surface); } }
