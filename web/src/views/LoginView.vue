@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { mdiAlertCircleOutline, mdiEyeOffOutline, mdiEyeOutline, mdiLoading } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
 import AppCheck from '@/components/AppCheck.vue';
+import BrandLogo from '@/components/BrandLogo.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useUiStore } from '@/stores/ui';
 import { getApi } from '@/services';
@@ -57,7 +58,7 @@ onMounted(() => { void inputRef.value?.focus(); });
     <div class="auth-card">
       <div class="auth-brand">
         <span class="auth-logo" aria-hidden="true">
-          <img src="/favicon.svg" width="30" height="30" alt="" />
+          <BrandLogo :size="30" />
         </span>
         <span class="auth-brand-name">MoDL</span>
         <span class="auth-brand-sub">{{ $t('fnOS 下载器 · 管理端') }}</span>
@@ -110,4 +111,3 @@ onMounted(() => { void inputRef.value?.focus(); });
     <p class="auth-copyright">{{ $t('MoDL · S0.5 前端原型 · 管理端不提供未鉴权的服务状态接口') }}</p>
   </div>
 </template>
-

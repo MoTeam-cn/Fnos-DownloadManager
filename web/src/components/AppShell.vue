@@ -6,6 +6,7 @@ import { VNavigationDrawer } from 'vuetify/components';
 import { mdiAlertCircleOutline, mdiCheckCircleOutline, mdiMenu, mdiPlus, mdiTrayArrowDown } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
 import AppSidebar from '@/components/AppSidebar.vue';
+import BrandLogo from '@/components/BrandLogo.vue';
 import StateBanners from '@/components/StateBanners.vue';
 import TaskDrawer from '@/components/TaskDrawer.vue';
 import NewTaskDialog from '@/components/NewTaskDialog.vue';
@@ -133,7 +134,7 @@ onBeforeUnmount(() => {
             <AppIcon :path="mdiMenu" :size="22" />
           </button>
           <RouterLink to="/downloads" class="mobile-brand-mark" :aria-label="$t('MoDL 首页')" @click="ui.setMobileNav(false)">
-            <img src="/favicon.svg" width="24" height="24" alt="" />
+            <BrandLogo :size="24" />
           </RouterLink>
           <span class="mobile-page-title">{{ route.meta.title ? $t(route.meta.title) : 'MoDL' }}</span>
           <span class="mobile-bar-spacer" />

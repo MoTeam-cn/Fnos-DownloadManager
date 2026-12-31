@@ -57,6 +57,7 @@ cargo test
 
 - 修复 iframe 等矮视口中的「删除任务和文件」确认弹窗：Playwright 724×724 与 724×500 下弹窗限高、正文内部滚动，底部确认按钮在视口内且可命中；展开全部 17 个任务后仍可点击。
 - 电脑端任务列表：Playwright 1681×650 深色主题下页面宽 1200px、列表 1144px、任务列 410px；1200 / 1100 / 900 / 860 / 800 / 768px 断点表头均无溢出，1280×800 无横向滚动。
+- Logo：新增 `BrandLogo.vue` 内联 SVG，浅色主题实际取色 tile=rgb(238,247,244) / glyph=rgb(46,139,122)，深色 tile=rgb(20,42,39) / glyph=rgb(99,194,176)；侧栏、移动端、关于、登录、首次安装共用，页面中不再有 `/favicon.svg` 的 `<img>`；favicon 同步按 `prefers-color-scheme` 切换。
 - 前端 `npm --prefix web run typecheck`、`npm --prefix web run build` 通过；`git diff --check` 通过。
 
 ## 已验证（2026-12-30）

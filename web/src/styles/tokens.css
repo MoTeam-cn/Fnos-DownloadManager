@@ -14,6 +14,8 @@
   --primary: #2e8b7a;
   --primary-strong: #237263;
   --primary-tint: #eef7f4;
+  --logo-tile: var(--primary-tint);
+  --logo-glyph: var(--primary);
   --primary-border: #c4e3da;
   --on-primary: #ffffff;
   --on-danger: #ffffff;

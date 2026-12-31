@@ -8,6 +8,7 @@ import {
   mdiRefresh, mdiRestart, mdiShieldCheckOutline, mdiTrashCanOutline, mdiTuneVariant,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
+import BrandLogo from '@/components/BrandLogo.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useTasksStore } from '@/stores/tasks';
 import { useSettingsStore } from '@/stores/settings';
@@ -279,7 +280,7 @@ onMounted(() => {
       <!-- 品牌 / 版本 -->
       <section class="hero-card panel">
         <div class="brand-mark" aria-hidden="true">
-          <img src="/favicon.svg" width="40" height="40" alt="" />
+          <BrandLogo :size="40" />
         </div>
         <div class="hero-main">
           <div class="hero-title-row"><h2 class="hero-name">MoDL</h2><span class="hero-version">v{{ version }}</span><span class="hero-tag">{{ $t('原型') }}</span></div>

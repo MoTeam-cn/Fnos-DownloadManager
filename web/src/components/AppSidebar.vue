@@ -7,6 +7,7 @@ import {
   mdiInformationOutline, mdiKeyOutline, mdiLogoutVariant, mdiStethoscope, mdiTrayArrowDown,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
+import BrandLogo from '@/components/BrandLogo.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useTasksStore } from '@/stores/tasks';
 import { useUiStore } from '@/stores/ui';
@@ -62,7 +63,7 @@ function onLogout(): void {
     <div class="brand-row">
       <RouterLink to="/downloads" class="brand" :aria-label="$t('MoDL 首页')" @click="emit('navigate')">
         <span class="brand-mark" aria-hidden="true">
-          <img src="/favicon.svg" width="26" height="26" alt="" />
+          <BrandLogo :size="26" />
         </span>
         <span class="brand-text">MoDL</span>
       </RouterLink>
