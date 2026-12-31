@@ -13,9 +13,16 @@ export interface GitHubReleaseSummary {
   publishedAt: string | null;
   targetSha: string | null;
   notes: string;
+  assets: UpdateAsset[];
 }
 
-export type UpdateStatus = 'latest' | 'available' | 'no_release' | 'error';
+export interface UpdateAsset {
+  name: string;
+  downloadUrl: string;
+  size: number;
+}
+
+export type UpdateStatus = 'latest' | 'available' | 'ahead' | 'no_release' | 'error';
 
 export interface UpdateCheckResult {
   status: UpdateStatus;
@@ -34,6 +41,7 @@ export interface GitHubReleasePayload {
   target_commitish?: string;
   body?: string | null;
   draft?: boolean;
+  assets?: { name?: string; browser_download_url?: string; size?: number }[];
 }
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -106,6 +114,44 @@ function releaseSummary(payload: GitHubReleasePayload): GitHubReleaseSummary | n
     publishedAt: payload.published_at ?? null,
     targetSha: normalizeSha(payload.target_commitish),
     notes: (payload.body ?? '').trim(),
+    assets: Array.isArray(payload.assets)
+      ? payload.assets
+          .map((asset) => ({
+            name: (asset.name ?? '').trim(),
+            downloadUrl: (asset.browser_download_url ?? '').trim(),
+            size: typeof asset.size === 'number' ? asset.size : 0,
+          }))
+          .filter((asset) => !!asset.name && !!asset.downloadUrl)
+      : [],
+  };
+}
+
+/** Normalize Rust target/arch values to the FPK asset naming scheme. */
+export function normalizeArch(raw: string | null | undefined): 'x86_64' | 'aarch64' | null {
+  const value = (raw ?? '').trim().toLowerCase();
+  if (!value) return null;
+  if (value.includes('x86_64') || value.includes('amd64') || value === 'x64') return 'x86_64';
+  if (value.includes('aarch64') || value.includes('arm64')) return 'aarch64';
+  return null;
+}
+
+export interface ReleaseDownloadLinks {
+  arch: 'x86_64' | 'aarch64';
+  fpk: UpdateAsset | null;
+  sha256: UpdateAsset | null;
+  checksums: UpdateAsset | null;
+}
+
+/** Pick the FPK and checksum assets for the running device's architecture. */
+export function releaseDownloadsForArch(latest: GitHubReleaseSummary | null, arch: string | null | undefined): ReleaseDownloadLinks | null {
+  const normalized = normalizeArch(arch);
+  if (!latest || !normalized) return null;
+  const byName = new Map(latest.assets.map((asset) => [asset.name.toLowerCase(), asset]));
+  return {
+    arch: normalized,
+    fpk: byName.get('modl-' + normalized + '.fpk') ?? null,
+    sha256: byName.get('modl-' + normalized + '.fpk.sha256') ?? null,
+    checksums: byName.get('sha256sums.txt') ?? null,
   };
 }
 
@@ -167,23 +213,30 @@ export async function checkForUpdate(currentVersion: string, currentSha: string,
     if (!latest) {
       return { status: 'no_release', currentVersion, currentSha, latest: null, checkedAt, message: 'GitHub Release 数据不完整，暂时无法判断版本。' };
     }
-    let available: boolean;
+    let status: UpdateStatus;
     if (shaMatches(currentSha, latest.targetSha)) {
-      available = false;
+      status = 'latest';
     } else if (parseVersion(currentVersion) && parseVersion(latest.version)) {
       const cmp = compareSemver(currentVersion, latest.version);
       const bothShasKnown = !!normalizeSha(currentSha) && !!latest.targetSha;
-      available = cmp < 0 || (cmp === 0 && bothShasKnown);
+      if (cmp < 0) status = 'available';
+      else if (cmp > 0) status = 'ahead';
+      else status = bothShasKnown ? 'available' : 'latest';
     } else {
-      available = true;
+      status = 'available';
     }
+    const message = status === 'available'
+      ? '发现新版本 ' + latest.tag
+      : status === 'ahead'
+        ? '当前版本 v' + currentVersion + ' 高于最新 Release ' + latest.tag + '（开发构建尚未发布）。'
+        : '当前版本已是最新 (' + latest.tag + ')。';
     const result: UpdateCheckResult = {
-      status: available ? 'available' : 'latest',
+      status,
       currentVersion,
       currentSha,
       latest,
       checkedAt,
-      message: available ? '发现新版本 ' + latest.tag : '当前版本已是最新 (' + latest.tag + ')。',
+      message,
     };
     cached = { at: Date.now(), result };
     return result;

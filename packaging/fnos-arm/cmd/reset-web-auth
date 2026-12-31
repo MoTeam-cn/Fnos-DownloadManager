@@ -1,0 +1,67 @@
+#!/bin/bash
+# MoDL 本地管理员密码恢复。需要先停止应用，仅支持 NAS 本机交互终端。
+# 只重置 Web 管理密码并使旧登录会话失效；任务、设置、RPC Token 与下载文件保留。
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)"
+APP_DIR="${TRIM_APPDEST:-${SCRIPT_DIR}/../target}"
+if [ ! -x "$APP_DIR/server/modl-server" ] && [ -x "${SCRIPT_DIR}/../app/server/modl-server" ]; then
+    APP_DIR="${SCRIPT_DIR}/../app"
+fi
+VAR_DIR="${TRIM_PKGVAR:-${SCRIPT_DIR}/../var}"
+PID_FILE="${VAR_DIR}/modl.pid"
+LOG_FILE="${VAR_DIR}/modl.log"
+SERVER_BIN="${APP_DIR}/server/modl-server"
+
+log_msg() { printf '%s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE" 2>/dev/null || true; }
+
+read_pid() {
+    [ -r "$PID_FILE" ] || return 1
+    local pid
+    pid="$(head -n 1 "$PID_FILE" 2>/dev/null | tr -d '[:space:]')" || return 1
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    printf '%s' "$pid"
+}
+
+pid_alive() {
+    local pid="${1:-}"
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    local stat_line=""
+    if [ -r "/proc/${pid}/stat" ]; then
+        IFS= read -r stat_line < "/proc/${pid}/stat" 2>/dev/null || true
+        case "${stat_line##*) }" in Z*) return 1 ;; esac
+    fi
+    return 0
+}
+
+if pid="$(read_pid)" && pid_alive "$pid"; then
+    printf 'MoDL 仍在运行（PID %s）。请先在飞牛应用中心停止 MoDL，再重新运行此命令。\n' "$pid" >&2
+    exit 1
+fi
+
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+    printf '请在 NAS 本机交互终端运行此命令，不支持管道或重定向。\n' >&2
+    exit 1
+fi
+
+if [ ! -x "$SERVER_BIN" ]; then
+    printf '未找到可执行文件：%s\n请确认应用已正确安装。\n' "$SERVER_BIN" >&2
+    exit 1
+fi
+
+terminal_settings="$(stty -g 2>/dev/null)" || { printf '无法读取当前终端设置，已取消。\n' >&2; exit 1; }
+restore_terminal() { stty "$terminal_settings" 2>/dev/null || true; }
+trap restore_terminal EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+stty -echo 2>/dev/null || { printf '无法隐藏密码输入，已取消。\n' >&2; exit 1; }
+
+if MODL_DATA_DIR="$VAR_DIR" "$SERVER_BIN" reset-web-auth; then
+    log_msg "本地管理员密码已重置，旧登录会话已失效"
+    printf 'Web 管理密码已重置。请重新启动 MoDL，并使用新密码登录。\n'
+    exit 0
+fi
+log_msg "本地管理员密码重置失败"
+printf '重置失败，未做任何修改或修改未完成；请检查上面的错误信息。\n' >&2
+exit 1

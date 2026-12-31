@@ -7,6 +7,7 @@ pub mod jwt;
 pub mod limiter;
 pub mod middleware;
 pub mod password;
+pub mod reset;
 
 use std::net::IpAddr;
 

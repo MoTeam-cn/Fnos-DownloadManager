@@ -12,6 +12,11 @@ MoDL（Mo Downloader）是面向飞牛 fnOS 的独立下载管理器：Vue 3 + V
 - **一个 SPA 两个入口**：直接开 `http://<NAS>:16800/`，或在 fnOS Web 面板点 MoDL 图标（`app/ui/config` 的 `type: iframe`）在 fnOS 窗口里加载同一个页面。
 - **RPC 权限与网页登录是两套令牌**：`/jsonrpc` 用 `mdl_` 前缀的 RPC token（scope + 目录白名单）；`/api/*` 只认管理员 access JWT。
 - **检查更新**：关于页通过 GitHub Releases API（`/releases/latest`）检查最新版本；只提示并链接到 Release，不自动下载或安装。GitHub API 由浏览器直连，CSP `connect-src` 仅额外放行 `https://api.github.com`。
+- **忘记管理员密码**：先停止 MoDL，通过 NAS SSH 以应用运行用户执行 `/var/apps/modl/cmd/reset-web-auth`（实际安装路径以 fnOS 为准；若 `/var/apps/modl` 不存在，请在应用中心查看安装位置）。命令只在交互终端运行、隐藏输入并二次确认；只重置 Web 管理密码并使旧登录会话失效，下载任务、设置、RPC Token 与下载文件均保留。成功后重新启动应用。
+- **诊断与日志**：管理端提供调试日志与脱敏诊断包下载（不含 JWT、密码、刷新令牌等凭据）。诊断包只用于排障，请勿公开上传。
+- **磁链确认**：磁链解析出文件列表后先暂停等待确认，默认全选；确认后才开始写入授权目录。可在任务列表/详情中确认或取消。
+- **中英文与移动端**：界面可切换中文/English；窄屏（<= 767px）使用专用单列任务卡片与底部导航，不显示桌面表格。
+- **完成文件检查**：已完成任务会核对文件是否仍存在；在飞牛宿主内可从任务详情/菜单在文件管理器打开目录或文件（直接浏览器访问时不可用）。
 
 ## 目录
 

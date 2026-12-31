@@ -1,16 +1,89 @@
 //! MoDL server entry point: `modl-server`.
 
 use std::net::SocketAddr;
+use std::io::{self, IsTerminal, Write};
 
 use modl_server::{build_router, config, settings, AppConfig, AppState};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() {
+    if std::env::args().nth(1).as_deref() == Some("reset-web-auth") {
+        if let Err(error) = reset_web_auth().await {
+            eprintln!("modl-server reset-web-auth: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Err(error) = run().await {
         eprintln!("modl-server: fatal: {error}");
         std::process::exit(1);
     }
+}
+
+/// Restore the local admin password. Password input is hidden by the fnOS wrapper script.
+/// This path never starts HTTP or the aria2 engine, and it must be run only while stopped.
+async fn reset_web_auth() -> Result<(), Box<dyn std::error::Error>> {
+    use modl_server::auth::reset::{reset_admin_password, ResetError};
+    use modl_server::auth::password::PasswordService;
+    use modl_server::clock::{Clock, SystemClock};
+
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return Err("请在 NAS 本机交互终端运行 reset-web-auth，不支持管道或重定向。".into());
+    }
+    let config = AppConfig::from_env()?;
+    // Defense in depth: the shell wrapper also checks the PID file. Do not write while serving.
+    if let Ok(pid_text) = std::fs::read_to_string(config.data_dir.join("modl.pid")) {
+        let pid = pid_text.trim();
+        if !pid.is_empty() && pid.chars().all(|c| c.is_ascii_digit()) {
+            #[cfg(target_os = "linux")]
+            if std::path::Path::new("/proc").join(pid).exists() {
+                return Err(format!("MoDL 仍在运行（PID {pid}），请先停止应用后再重置密码。").into());
+            }
+            let _ = pid;
+        }
+    }
+
+    let db = modl_server::db::connect_and_migrate(&config.db_path).await?;
+    let configured: Option<i64> = sqlx::query_scalar("SELECT 1 FROM admins WHERE id = 1")
+        .fetch_optional(&db)
+        .await?;
+    if configured.is_none() {
+        db.close().await;
+        return Err("管理员密码尚未初始化，请先启动应用并完成初始化。".into());
+    }
+
+    let first = read_reset_password("请输入新的管理密码（至少 8 位）: ")?;
+    let second = read_reset_password("请再次输入新的管理密码: ")?;
+    if first != second {
+        db.close().await;
+        return Err("两次输入的密码不一致，未做任何修改。".into());
+    }
+    let passwords = PasswordService::new(config.argon2);
+    match reset_admin_password(&db, &passwords, &first, SystemClock.now_unix()).await {
+        Ok(()) => {
+            db.close().await;
+            println!("Web 管理密码已重置。旧登录会话已全部失效；下载任务、设置、RPC Token 与下载文件均保留。");
+            println!("请重新启动 MoDL，并使用新密码登录。");
+            Ok(())
+        }
+        Err(ResetError::InvalidPassword(message)) => {
+            db.close().await;
+            Err(format!("新密码不符合要求：{message}").into())
+        }
+        Err(error) => {
+            db.close().await;
+            Err(Box::new(error))
+        }
+    }
+}
+
+fn read_reset_password(prompt: &str) -> io::Result<String> {
+    print!("{prompt}");
+    io::stdout().flush()?;
+    let mut line = String::new();
+    io::stdin().read_line(&mut line)?;
+    Ok(line.trim_end_matches(['\r', '\n']).to_string())
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {

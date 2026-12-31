@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { VDialog } from 'vuetify/components';
 import {
-  mdiAlertOutline, mdiCheck, mdiContentCopy, mdiDownloadOutline, mdiGithub, mdiInformationOutline, mdiLoading,
+  mdiAlertOutline, mdiCheck, mdiContentCopy, mdiDownloadOutline, mdiGithub, mdiHistory, mdiInformationOutline, mdiLoading,
   mdiRefresh, mdiRestart, mdiShieldCheckOutline, mdiTrashCanOutline, mdiTuneVariant,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
@@ -13,7 +13,8 @@ import { useSettingsStore } from '@/stores/settings';
 import { useTokensStore } from '@/stores/tokens';
 import { useUiStore } from '@/stores/ui';
 import { getApi } from '@/services';
-import { checkForUpdate, type UpdateCheckResult } from '@/services/update';
+import { checkForUpdate, releaseDownloadsForArch, type UpdateCheckResult } from '@/services/update';
+import { CHANGELOG_ENTRIES } from '@/services/changelog';
 import { errorMessage } from '@/utils/errors';
 import { formatBytes, formatSmartDateTime, formatUptime } from '@/utils/format';
 import { copyText } from '@/utils/clipboard';
@@ -33,6 +34,11 @@ const loading = ref(false);
 const loadError = ref('');
 const updateChecking = ref(false);
 const updateResult = ref<UpdateCheckResult | null>(null);
+const changelogEntries = CHANGELOG_ENTRIES;
+const updateDownloads = computed(() => releaseDownloadsForArch(
+  updateResult.value?.latest ?? null,
+  system.value?.build?.arch ?? system.value?.build?.target ?? '',
+));
 
 async function loadSystem(): Promise<void> {
   loading.value = true;
@@ -294,7 +300,8 @@ onMounted(() => {
             <AppIcon :path="updateChecking ? mdiLoading : mdiRefresh" :size="15" :class="{ 'icon-spin': updateChecking }" /> {{ updateChecking ? '正在检查…' : '检查更新' }}
           </button>
         </div>
-        <div v-if="updateResult" class="update-body">
+        <template v-if="updateResult">
+        <div class="update-body">
           <template v-if="updateResult.status === 'available'">
             <span class="update-badge is-available">发现新版本</span>
             <span class="update-text">最新版本 <strong>{{ updateResult.latest?.tag }}</strong>，当前 v{{ updateResult.currentVersion }}（构建 {{ buildShort }}）。</span>
@@ -305,15 +312,48 @@ onMounted(() => {
             <span class="update-text">当前 v{{ updateResult.currentVersion }}（构建 {{ buildShort }}）对应最新 Release <strong>{{ updateResult.latest?.tag }}</strong>。</span>
             <a v-if="updateResult.latest?.htmlUrl" class="ext-link update-link" :href="updateResult.latest.htmlUrl" target="_blank" rel="noopener noreferrer">查看 Release ↗</a>
           </template>
+          <template v-else-if="updateResult.status === 'ahead'">
+            <span class="update-badge is-ahead">开发版</span>
+            <span class="update-text">{{ updateResult.message }}</span>
+            <a v-if="updateResult.latest?.htmlUrl" class="ext-link update-link" :href="updateResult.latest.htmlUrl" target="_blank" rel="noopener noreferrer">查看 Release ↗</a>
+          </template>
           <template v-else>
             <span class="update-badge is-error">{{ updateResult.status === 'no_release' ? '尚无 Release' : '检查失败' }}</span>
             <span class="update-text">{{ updateResult.message }}</span>
             <button v-if="updateResult.status === 'error'" type="button" class="link-btn" @click="checkUpdate(true)">重试</button>
           </template>
         </div>
+        <div v-if="updateResult?.latest && updateDownloads?.fpk" class="update-downloads">
+          <span class="update-download-label">{{ updateDownloads.arch === 'aarch64' ? 'ARM64' : 'x86_64' }} 安装包</span>
+          <a class="btn btn--sm btn--primary" :href="updateDownloads.fpk.downloadUrl" target="_blank" rel="noopener noreferrer"><AppIcon :path="mdiDownloadOutline" :size="15" /> 下载 FPK</a>
+          <a v-if="updateDownloads.sha256" class="ext-link update-link" :href="updateDownloads.sha256.downloadUrl" target="_blank" rel="noopener noreferrer">SHA256</a>
+          <a v-if="updateDownloads.checksums" class="ext-link update-link" :href="updateDownloads.checksums.downloadUrl" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a>
+        </div>
+        </template>
         <p v-else-if="updateChecking" class="update-meta">正在通过 GitHub API 检查最新版本…</p>
         <p v-else class="update-meta">尚未检查。</p>
         <p class="update-meta">当前版本 v{{ version }} · 构建 {{ buildShort }}<template v-if="updateResult"> · 上次检查 {{ formatSmartDateTime(updateResult.checkedAt) }}</template></p>
+      </section>
+
+      <!-- 更新日志 -->
+      <section v-if="changelogEntries.length" class="info-card panel changelog-card">
+        <div class="changelog-head">
+          <h2 class="card-title"><AppIcon :path="mdiHistory" :size="17" /> 更新日志</h2>
+          <span class="changelog-hint">最近 {{ changelogEntries.length }} 个版本</span>
+        </div>
+        <div v-for="entry in changelogEntries" :key="entry.version" class="changelog-entry">
+          <div class="changelog-version-line">
+            <strong>v{{ entry.version }}</strong>
+            <span v-if="entry.date" class="changelog-date">{{ entry.date }}</span>
+            <span v-if="entry.version === version" class="changelog-current">当前</span>
+          </div>
+          <div v-for="section in entry.sections" :key="entry.version + section.title" class="changelog-section">
+            <div class="changelog-section-title">{{ section.title }}</div>
+            <ul class="changelog-list">
+              <li v-for="(item, idx) in section.items" :key="idx">{{ item }}</li>
+            </ul>
+          </div>
+        </div>
       </section>
 
       <!-- 系统信息 -->
@@ -473,10 +513,26 @@ onMounted(() => {
 .update-badge { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 7px; border: 1px solid var(--border-subtle); border-radius: 99px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .update-badge.is-available { color: var(--primary-strong); background: var(--primary-tint); border-color: var(--primary-border); }
 .update-badge.is-latest { color: var(--success-text); background: var(--success-bg); border-color: var(--success-border); }
+.update-badge.is-ahead { color: var(--warn-text); background: var(--warn-bg); border-color: var(--warn-border); }
 .update-badge.is-error { color: var(--danger-text); background: var(--danger-bg); border-color: var(--danger-border); }
 .update-link { font-size: 12px; }
 .update-meta { margin: 8px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .update-body + .update-meta { margin-top: 7px; }
+.update-downloads { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 9px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--border-subtle); }
+.update-download-label { font-size: 11px; color: var(--text-3); }
+.update-downloads .btn { height: 30px; font-size: 12px; }
+.changelog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.changelog-head .card-title { margin-bottom: 0; }
+.changelog-hint { font-size: 11px; color: var(--text-3); }
+.changelog-entry { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+.changelog-version-line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13px; }
+.changelog-version-line strong { font-weight: 650; color: var(--text-1); }
+.changelog-date { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.changelog-current { font-size: 10px; color: var(--primary-strong); background: var(--primary-tint); border: 1px solid var(--primary-border); border-radius: 99px; padding: 0 6px; }
+.changelog-section { margin-top: 8px; }
+.changelog-section-title { font-size: 11px; font-weight: 600; color: var(--text-2); margin-bottom: 3px; }
+.changelog-list { margin: 0; padding-left: 18px; }
+.changelog-list li { font-size: 12px; line-height: 1.65; color: var(--text-2); }
 .demo-card { border-style: dashed; background: var(--surface-subtle); }
 .demo-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .demo-badge { flex: none; font-size: 10px; padding: 1px 6px; border-radius: 99px; background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); white-space: nowrap; }

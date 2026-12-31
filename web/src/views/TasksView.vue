@@ -10,6 +10,7 @@ import {
 import AppIcon from '@/components/AppIcon.vue';
 import AppCheck from '@/components/AppCheck.vue';
 import TaskRow from '@/components/TaskRow.vue';
+import TaskMobileList from '@/components/TaskMobileList.vue';
 import BulkBar from '@/components/BulkBar.vue';
 import ResultBanner from '@/components/ResultBanner.vue';
 import { useTasksStore } from '@/stores/tasks';
@@ -17,6 +18,7 @@ import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 import { useTaskActions } from '@/composables/useTaskActions';
 import { useFnosDirectoryPicker } from '@/composables/useFnosDirectoryPicker';
+import { useMobileLayout } from '@/composables/useMobileLayout';
 import {
   FILTER_LABELS, SORT_KEYS, TASK_FILTERS, sortLabelFor, taskDisplayName, totalSize as calcTotalSize,
 } from '@/utils/task';
@@ -30,6 +32,8 @@ const settings = useSettingsStore();
 const { picking: dirPicking, pickDirectory } = useFnosDirectoryPicker();
 const ui = useUiStore();
 const actions = useTaskActions();
+const isMobile = useMobileLayout();
+const listPanelRef = ref<HTMLElement | null>(null);
 
 const view = computed<TaskView>(() => (route.meta.view as TaskView | undefined) ?? 'downloads');
 const virtualRef = ref<InstanceType<typeof VVirtualScroll> | null>(null);
@@ -258,6 +262,11 @@ watch(() => tasks.revealTick, async () => {
   await new Promise((resolve) => setTimeout(resolve, 40));
   const index = tasks.visibleTasks.findIndex((t) => t.gid === tasks.revealGids[0]);
   if (index < 0) return;
+  if (isMobile.value) {
+    const card = listPanelRef.value?.querySelector('[data-task-gid="' + tasks.revealGids[0] + '"]') as HTMLElement | null;
+    card?.scrollIntoView({ block: 'nearest' });
+    return;
+  }
   const vs = virtualRef.value as unknown as { scrollToIndex?: (i: number) => void } | null;
   if (vs?.scrollToIndex) {
     vs.scrollToIndex(index);
@@ -399,7 +408,7 @@ void taskDisplayName;
     <BulkBar :view="view" />
     <ResultBanner />
 
-    <section class="list-panel" aria-label="任务列表">
+    <section ref="listPanelRef" class="list-panel" aria-label="任务列表">
       <!-- 加载失败 -->
       <div v-if="tasks.status === 'error'" class="state-panel" role="alert">
         <span class="state-icon state-icon--danger"><AppIcon :path="mdiAlertOutline" :size="24" /></span>
@@ -455,6 +464,7 @@ void taskDisplayName;
 
       <!-- 任务列表 -->
       <template v-else>
+        <template v-if="!isMobile">
         <div class="list-head">
           <div class="head-cell task-col-check list-head-check">
             <AppCheck
@@ -505,6 +515,11 @@ void taskDisplayName;
             </template>
           </VVirtualScroll>
         </div>
+        </template>
+        <TaskMobileList
+          v-else :tasks="tasks.visibleTasks" :view="view" :selected-gids="tasks.selected"
+          :highlight-gids="tasks.highlightGids" @open="actions.openTask" @toggle-select="onToggleSelect"
+        />
       </template>
     </section>
   </div>
@@ -626,6 +641,19 @@ void taskDisplayName;
   .list-head-check { justify-content: flex-start; }
   .list-head-check :deep(.app-check) { width: 30px; height: 30px; }
   .sk-check { justify-self: start; margin-left: 0; }
+}
+@media (max-width: 767px) {
+  .page--tasks { padding: 10px 8px 0; }
+  .list-panel { border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+  .skeleton-list { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .toolbar { gap: 6px; align-items: center; }
+  .toolbar > .chips { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .toolbar > .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; height: 34px; }
+  .sort-btn { height: 34px; }
+  .toolbar-icon { width: 36px; height: 36px; }
+  .dirs-guide { margin-bottom: 4px; }
+  .bulkbar { margin-bottom: 6px; }
 }
 @media (max-width: 480px) {
   .sk-icon { display: none; }

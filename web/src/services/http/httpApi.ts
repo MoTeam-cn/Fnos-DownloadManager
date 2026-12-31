@@ -94,15 +94,41 @@ export function createHttpApi(): ModlApi {
   function subscribe(listener: (event: HubEvent) => void): () => void {
     let stopped = false;
     let attempt = 0;
+    let generation = 0;
     let controller: AbortController | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let authTimer: ReturnType<typeof setInterval> | null = null;
 
-    const scheduleRetry = (): void => {
-      if (stopped) return;
+    const stopAuthTimer = (): void => {
+      if (authTimer != null) { clearInterval(authTimer); authTimer = null; }
+    };
+
+    const scheduleRetry = (generationAtStart: number): void => {
+      if (stopped || generationAtStart !== generation) return;
+      stopAuthTimer();
       listener({ type: 'connection', state: 'disconnected' });
       const delay = Math.min(15000, 1000 * 2 ** Math.min(attempt, 4));
       attempt += 1;
       retryTimer = setTimeout(() => { void connect(); }, delay);
+    };
+
+    /** Periodically revalidate an already-open SSE stream. The 401 refresh path only runs at connect time. */
+    const recheckAuth = async (generationAtStart: number): Promise<void> => {
+      if (stopped || generationAtStart !== generation) return;
+      try {
+        await raw<AdminInfo>('GET', '/api/auth/me');
+      } catch (error) {
+        if (stopped || generationAtStart !== generation) return;
+        if (!(error instanceof ApiError) || error.status !== 401) return;
+        const refreshed = refreshHandler ? await refreshHandler().catch(() => false) : false;
+        if (stopped || generationAtStart !== generation) return;
+        if (refreshed) return;
+        // Session revoked/password changed: fence this stream so its stale frames cannot be applied.
+        generation += 1;
+        stopAuthTimer();
+        controller?.abort();
+        listener({ type: 'connection', state: 'disconnected' });
+      }
     };
 
     const handleFrame = (frame: string): void => {
@@ -125,18 +151,23 @@ export function createHttpApi(): ModlApi {
 
     const connect = async (): Promise<void> => {
       if (stopped) return;
+      stopAuthTimer();
+      const generationAtStart = ++generation;
       controller = new AbortController();
       const headers: Record<string, string> = { Accept: 'text/event-stream' };
       if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
       try {
         const res = await fetch('/api/events', { headers, signal: controller.signal, credentials: 'omit', cache: 'no-store' });
+        if (stopped || generationAtStart !== generation) return;
         if (res.status === 401 && refreshHandler) {
           const refreshed = await refreshHandler();
-          if (refreshed) { void connect(); return; }
+          if (refreshed) { if (!stopped && generationAtStart === generation) void connect(); return; }
         }
         if (!res.ok || !res.body) throw new Error(`SSE ${res.status}`);
+        if (stopped || generationAtStart !== generation) return;
         attempt = 0;
         listener({ type: 'connection', state: 'connected' });
+        authTimer = setInterval(() => { void recheckAuth(generationAtStart); }, 15000);
         const reader = res.body.getReader();
         const decoder = new TextDecoder('utf-8');
         let buffer = '';
@@ -144,6 +175,7 @@ export function createHttpApi(): ModlApi {
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
+          if (stopped || generationAtStart !== generation) return;
           buffer += decoder.decode(value, { stream: true });
           let sep = buffer.search(/\r?\n\r?\n/);
           while (sep >= 0) {
@@ -153,15 +185,19 @@ export function createHttpApi(): ModlApi {
             sep = buffer.search(/\r?\n\r?\n/);
           }
         }
-        if (!stopped) scheduleRetry();
+        stopAuthTimer();
+        if (!stopped) scheduleRetry(generationAtStart);
       } catch {
-        if (!stopped) scheduleRetry();
+        stopAuthTimer();
+        if (!stopped) scheduleRetry(generationAtStart);
       }
     };
 
     void connect();
     return () => {
       stopped = true;
+      generation += 1;
+      stopAuthTimer();
       if (retryTimer != null) clearTimeout(retryTimer);
       controller?.abort();
     };

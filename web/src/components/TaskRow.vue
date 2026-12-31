@@ -157,7 +157,7 @@ void mdiContentCopy;
         type="button" class="check" role="checkbox" :aria-checked="selected ? 'true' : 'false'"
         :aria-label="'选择 ' + name" @click="onCheckClick"
       >
-        <AppIcon v-if="selected" :path="mdiCheck" :size="13" />
+        <AppIcon v-if="selected" :path="mdiCheck" :size="12" />
       </button>
     </div>
 
@@ -264,17 +264,18 @@ void mdiContentCopy;
 
 .cell-check { display: flex; align-items: center; justify-content: center; height: 100%; }
 .check {
-  width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  position: relative; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
   background: transparent; border: 0; cursor: pointer; border-radius: 5px; color: #fff;
 }
 .check::before {
-  content: ''; width: 15px; height: 15px; border: 1.5px solid var(--check-border); border-radius: 4px;
+  content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 16px; height: 16px; border: 1.5px solid var(--check-border); border-radius: 4px;
   background: var(--surface); box-sizing: border-box; transition: background-color 100ms ease, border-color 100ms ease;
 }
-.check[aria-checked='true']::before { display: none; }
-.check[aria-checked='true'] { background: var(--primary); border: 1px solid var(--primary); }
+.check[aria-checked='true']::before { background: var(--primary); border-color: var(--primary); }
+.check[aria-checked='true'] .app-icon { position: relative; z-index: 1; }
 .check:hover::before { border-color: var(--primary); }
-.check:hover[aria-checked='true'] { background: var(--primary-strong); }
+.check:hover[aria-checked='true']::before { background: var(--primary-strong); border-color: var(--primary-strong); }
 .check:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 .cell-name { display: flex; align-items: center; gap: 8px; overflow: hidden; }
