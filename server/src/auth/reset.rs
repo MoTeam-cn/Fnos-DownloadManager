@@ -76,18 +76,25 @@ mod tests {
             .await
             .unwrap();
 
-        reset_admin_password(&pool, &passwords, "new-password", 1_800_000_000).await.unwrap();
+        reset_admin_password(&pool, &passwords, "new-password", 1_800_000_000)
+            .await
+            .unwrap();
 
-        let (hash, version): (String, i64) = sqlx::query_as("SELECT password_hash, auth_version FROM admins WHERE id = 1")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let (hash, version): (String, i64) =
+            sqlx::query_as("SELECT password_hash, auth_version FROM admins WHERE id = 1")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(version, 2);
-        assert!(passwords.verify("new-password".to_string(), hash).await.unwrap());
-        let revoked: Option<String> = sqlx::query_scalar("SELECT revoked_at FROM auth_sessions WHERE sid = 'sid1'")
-            .fetch_one(&pool)
+        assert!(passwords
+            .verify("new-password".to_string(), hash)
             .await
-            .unwrap();
+            .unwrap());
+        let revoked: Option<String> =
+            sqlx::query_scalar("SELECT revoked_at FROM auth_sessions WHERE sid = 'sid1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert!(revoked.is_some());
         pool.close().await;
     }
