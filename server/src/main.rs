@@ -1,7 +1,7 @@
 //! MoDL server entry point: `modl-server`.
 
-use std::net::SocketAddr;
 use std::io::{self, IsTerminal, Write};
+use std::net::SocketAddr;
 
 use modl_server::{build_router, config, settings, AppConfig, AppState};
 use tracing_subscriber::prelude::*;
@@ -25,8 +25,8 @@ async fn main() {
 /// Restore the local admin password. Password input is hidden by the fnOS wrapper script.
 /// This path never starts HTTP or the aria2 engine, and it must be run only while stopped.
 async fn reset_web_auth() -> Result<(), Box<dyn std::error::Error>> {
-    use modl_server::auth::reset::{reset_admin_password, ResetError};
     use modl_server::auth::password::PasswordService;
+    use modl_server::auth::reset::{reset_admin_password, ResetError};
     use modl_server::clock::{Clock, SystemClock};
 
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
@@ -39,7 +39,9 @@ async fn reset_web_auth() -> Result<(), Box<dyn std::error::Error>> {
         if !pid.is_empty() && pid.chars().all(|c| c.is_ascii_digit()) {
             #[cfg(target_os = "linux")]
             if std::path::Path::new("/proc").join(pid).exists() {
-                return Err(format!("MoDL 仍在运行（PID {pid}），请先停止应用后再重置密码。").into());
+                return Err(
+                    format!("MoDL 仍在运行（PID {pid}），请先停止应用后再重置密码。").into(),
+                );
             }
             let _ = pid;
         }
