@@ -47,6 +47,12 @@ cargo test
 
 > 单端口真实模式：`cd web && npm run build`，再 `cd server && set MODL_WEB_DIR=../web/dist && cargo run`（或直接使用 FPK），打开 `http://localhost:16800/` 即可首次 setup / 登录。`/api`、`/jsonrpc` 与 SPA 共用 16800。
 
+## 已验证（2026-12-31 · 本轮）
+
+- 后端：`cargo fmt --all -- --check` 通过；`cargo test` **161 passed / 0 failed**（lib 90、auth_flow 20、authorized_dirs_p0 6、auto_migrate 10、db_backup 3、diagnostics 5、file_context 4、listen_port 1、magnet_confirm 5、max_concurrent 1、rpc_settings_persist 2、s1_flow 7、static_spa 6、task_scale 1）。
+- 前端：`npm --prefix web run typecheck`、`npm --prefix web run build` 通过（仅既有 Vuetify CSS order warning）；英文词典覆盖全部 573 个静态 `tr()`/`$t()` key（另含动态/片段条目共 1052 条）。`git diff --check` 通过。
+- 未做：fnOS 真机安装/浏览、真实 aria2-next 的磁链确认 e2e 与文件管理器/文件详情宿主调用（本机无 fnOS/真机；这些只经单元/集成测试与类型/构建验证）；FPK 未重新打包、未推送、未发版。源代码与 manifest 版本已统一标为 **0.6.0**，但 v0.6.0 尚未发布。
+
 ## 已验证（2026-12-30）
 
 - `web`: `npm run typecheck` 通过，`npm run build` 通过（仅 1 条 CSS order warning）；dev server `/downloads` 可访问；production bundle 默认 `http`。
