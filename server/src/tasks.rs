@@ -21,6 +21,9 @@ pub struct TaskFile {
     pub name: String,
     pub length: u64,
     pub completed_length: u64,
+    /// aria2 `selected`: whether this file is included in `select-file` downloads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selected: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -47,6 +50,12 @@ pub struct Task {
     pub uris: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meta_pending: Option<bool>,
+    /// Magnet metadata resolved; the content download is held until the user confirms files.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awaiting_confirmation: Option<bool>,
+    /// For a resolved magnet download: GID of the transient metadata download it replaced.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata_gid: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -81,7 +90,16 @@ pub struct TaskMeta {
     pub added_at: String,
     pub source: Option<String>,
     pub options_json: Option<String>,
+    /// `pending` = magnet still needs the user to confirm files; `confirmed` = user confirmed;
+    /// `metadata` = the transient metadata-only GID, hidden from snapshots.
+    pub confirm_state: Option<String>,
+    /// For the resolved content download: the original metadata GID.
+    pub metadata_gid: Option<String>,
 }
+
+pub const CONFIRM_PENDING: &str = "pending";
+pub const CONFIRM_CONFIRMED: &str = "confirmed";
+pub const CONFIRM_METADATA: &str = "metadata";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -124,6 +142,56 @@ fn string_field(raw: &Value, key: &str) -> Option<String> {
 
 pub fn base_name(path: &str) -> String {
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_string()
+}
+
+fn parse_bool_field(value: Option<&Value>) -> Option<bool> {
+    match value {
+        Some(Value::Bool(flag)) => Some(*flag),
+        Some(Value::String(text)) => match text.trim().to_ascii_lowercase().as_str() {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn followed_gids(raw: &Value) -> Vec<String> {
+    raw.get("followedBy")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|gid| !gid.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// True while a magnet has files/metadata resolved and is held for user confirmation.
+/// Before metadata arrives (`meta_pending`) the same `pending` state is just the download's
+/// in-progress phase and must not be treated as awaiting confirmation.
+pub fn awaiting_confirmation(meta: Option<&TaskMeta>, raw: &Value) -> bool {
+    let pending = matches!(
+        meta.and_then(|meta| meta.confirm_state.as_deref()),
+        Some(CONFIRM_PENDING)
+    );
+    if !pending {
+        return false;
+    }
+    let has_files = raw
+        .get("files")
+        .and_then(Value::as_array)
+        .map(|files| !files.is_empty())
+        .unwrap_or(false);
+    has_files || parse_u64(raw.get("totalLength")) > 0
+}
+
+/// Blocks `unpause` while resolved magnet files are still waiting for confirmation.
+pub fn blocks_unpause(meta: Option<&TaskMeta>, raw: &Value) -> bool {
+    awaiting_confirmation(meta, raw)
 }
 
 /// http(s) / ftp / magnet only; magnet must look like `magnet:?...xt=urn:...`.
@@ -236,6 +304,7 @@ pub fn normalize_task(
                         path,
                         length: parse_u64(file.get("length")),
                         completed_length: parse_u64(file.get("completedLength")),
+                        selected: parse_bool_field(file.get("selected")),
                     }
                 })
                 .collect()
@@ -244,6 +313,11 @@ pub fn normalize_task(
 
     let total_bytes = parse_u64(raw.get("totalLength"));
     let meta_pending = kind == "magnet" && files.is_empty() && total_bytes == 0;
+    let awaiting_confirmation = if meta_pending {
+        false
+    } else {
+        awaiting_confirmation(meta, raw)
+    };
     let name = if meta_pending {
         String::new()
     } else {
@@ -291,6 +365,12 @@ pub fn normalize_task(
         completed_at: None,
         uris,
         meta_pending: if meta_pending { Some(true) } else { None },
+        awaiting_confirmation: if awaiting_confirmation {
+            Some(true)
+        } else {
+            None
+        },
+        metadata_gid: meta.and_then(|meta| meta.metadata_gid.clone()),
     })
 }
 
@@ -301,9 +381,19 @@ pub fn build_tasks(
     stopped: &[Value],
     meta: &HashMap<String, TaskMeta>,
 ) -> Vec<Task> {
+    let hidden = |gid: &str| -> bool {
+        matches!(
+            meta.get(gid).and_then(|meta| meta.confirm_state.as_deref()),
+            Some(CONFIRM_METADATA)
+        )
+    };
     let mut tasks: Vec<Task> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for raw in active {
+        let gid = raw.get("gid").and_then(Value::as_str).unwrap_or("");
+        if hidden(gid) {
+            continue;
+        }
         if let Some(task) = normalize_task(
             raw,
             None,
@@ -316,6 +406,9 @@ pub fn build_tasks(
     }
     for (position, raw) in waiting.iter().enumerate() {
         let gid = raw.get("gid").and_then(Value::as_str).unwrap_or("");
+        if hidden(gid) {
+            continue;
+        }
         let queue_position = if raw.get("status").and_then(Value::as_str) == Some("waiting") {
             Some(position as i64 + 1)
         } else {
@@ -329,6 +422,9 @@ pub fn build_tasks(
     }
     for raw in stopped {
         let gid = raw.get("gid").and_then(Value::as_str).unwrap_or("");
+        if hidden(gid) {
+            continue;
+        }
         if let Some(task) = normalize_task(raw, None, meta.get(gid)) {
             if seen.insert(task.gid.clone()) {
                 tasks.push(task);
@@ -358,25 +454,37 @@ pub fn stats(tasks: &[Task]) -> TaskStats {
 }
 
 pub async fn load_task_meta(db: &SqlitePool) -> HashMap<String, TaskMeta> {
-    type Row = (String, String, Option<String>, Option<String>);
-    let rows: Result<Vec<Row>, sqlx::Error> =
-        sqlx::query_as("SELECT gid, added_at, source, options_json FROM task_meta")
-            .fetch_all(db)
-            .await;
+    type Row = (
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let rows: Result<Vec<Row>, sqlx::Error> = sqlx::query_as(
+        "SELECT gid, added_at, source, options_json, confirm_state, metadata_gid FROM task_meta",
+    )
+    .fetch_all(db)
+    .await;
     match rows {
         Ok(rows) => rows
             .into_iter()
-            .map(|(gid, added_at, source, options_json)| {
-                (
-                    gid.clone(),
-                    TaskMeta {
-                        gid,
-                        added_at,
-                        source,
-                        options_json,
-                    },
-                )
-            })
+            .map(
+                |(gid, added_at, source, options_json, confirm_state, metadata_gid)| {
+                    (
+                        gid.clone(),
+                        TaskMeta {
+                            gid,
+                            added_at,
+                            source,
+                            options_json,
+                            confirm_state,
+                            metadata_gid,
+                        },
+                    )
+                },
+            )
             .collect(),
         Err(error) => {
             tracing::warn!(%error, "failed to load task_meta");
@@ -386,20 +494,30 @@ pub async fn load_task_meta(db: &SqlitePool) -> HashMap<String, TaskMeta> {
 }
 
 pub async fn load_one_task_meta(db: &SqlitePool, gid: &str) -> Option<TaskMeta> {
-    type Row = (String, String, Option<String>, Option<String>);
-    let row: Result<Option<Row>, sqlx::Error> =
-        sqlx::query_as("SELECT gid, added_at, source, options_json FROM task_meta WHERE gid = ?")
-            .bind(gid)
-            .fetch_optional(db)
-            .await;
-    row.ok()
-        .flatten()
-        .map(|(gid, added_at, source, options_json)| TaskMeta {
+    type Row = (
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let row: Result<Option<Row>, sqlx::Error> = sqlx::query_as(
+        "SELECT gid, added_at, source, options_json, confirm_state, metadata_gid FROM task_meta WHERE gid = ?",
+    )
+    .bind(gid)
+    .fetch_optional(db)
+    .await;
+    row.ok().flatten().map(
+        |(gid, added_at, source, options_json, confirm_state, metadata_gid)| TaskMeta {
             gid,
             added_at,
             source,
             options_json,
-        })
+            confirm_state,
+            metadata_gid,
+        },
+    )
 }
 
 pub async fn record_task_meta(
@@ -409,20 +527,60 @@ pub async fn record_task_meta(
     source: Option<&str>,
     options_json: Option<&str>,
 ) {
+    record_task_meta_full(db, gid, now, source, options_json, None, None).await;
+}
+
+/// Record task metadata including the magnet confirmation state.
+#[allow(clippy::too_many_arguments)]
+pub async fn record_task_meta_full(
+    db: &SqlitePool,
+    gid: &str,
+    now: i64,
+    source: Option<&str>,
+    options_json: Option<&str>,
+    confirm_state: Option<&str>,
+    metadata_gid: Option<&str>,
+) {
     let at = format_rfc3339(now);
     let result = sqlx::query(
-        "INSERT INTO task_meta (gid, added_at, source, options_json) VALUES (?, ?, ?, ?) \
+        "INSERT INTO task_meta (gid, added_at, source, options_json, confirm_state, metadata_gid) \
+         VALUES (?, ?, ?, ?, ?, ?) \
          ON CONFLICT(gid) DO UPDATE SET added_at = excluded.added_at, \
-         source = excluded.source, options_json = excluded.options_json",
+         source = excluded.source, options_json = excluded.options_json, \
+         confirm_state = excluded.confirm_state, metadata_gid = excluded.metadata_gid",
     )
     .bind(gid)
     .bind(at)
     .bind(source)
     .bind(options_json)
+    .bind(confirm_state)
+    .bind(metadata_gid)
     .execute(db)
     .await;
     if let Err(error) = result {
         tracing::warn!(%error, "failed to record task_meta");
+    }
+}
+
+pub async fn update_confirm_state(db: &SqlitePool, gid: &str, confirm_state: Option<&str>) {
+    if let Err(error) = sqlx::query("UPDATE task_meta SET confirm_state = ? WHERE gid = ?")
+        .bind(confirm_state)
+        .bind(gid)
+        .execute(db)
+        .await
+    {
+        tracing::warn!(%error, "failed to update task_meta confirm_state");
+    }
+}
+
+pub async fn update_task_options(db: &SqlitePool, gid: &str, options_json: &str) {
+    if let Err(error) = sqlx::query("UPDATE task_meta SET options_json = ? WHERE gid = ?")
+        .bind(options_json)
+        .bind(gid)
+        .execute(db)
+        .await
+    {
+        tracing::warn!(%error, "failed to update task_meta options");
     }
 }
 
@@ -463,6 +621,159 @@ fn engine_unavailable() -> AppError {
     AppError::service_unavailable("engine_unavailable", "下载引擎尚未就绪，请稍后重试。")
 }
 
+async fn fetch_task_list(
+    state: &AppState,
+    method: &str,
+    params: Vec<Value>,
+) -> Result<Value, AppError> {
+    state
+        .engine
+        .call(method, params)
+        .await
+        .map_err(engine_error_to_app)
+}
+
+async fn remove_metadata_result(state: &AppState, mgid: &str) -> bool {
+    match state
+        .engine
+        .call("aria2.removeDownloadResult", vec![json!(mgid)])
+        .await
+    {
+        Ok(_) => {
+            remove_task_meta(&state.db, mgid).await;
+            true
+        }
+        Err(error) if error.is_not_found() => {
+            remove_task_meta(&state.db, mgid).await;
+            true
+        }
+        Err(error) => {
+            tracing::debug!(%error, %mgid, "metadata download result still present; will retry");
+            false
+        }
+    }
+}
+
+/// Promote a resolved magnet metadata download into its followed content download.
+///
+/// With `pause-metadata=true` aria2 completes the magnet metadata GID and creates a new,
+/// paused GID listed in `followedBy` that carries the resolved file list. MoDL moves the
+/// pending-confirmation task_meta row from the metadata GID to the followed GID and drops
+/// the metadata result so the user sees exactly one task. If the followed download is not
+/// actually paused (an engine that ignored the option), it is paused here before the user
+/// has confirmed. Returns true when state changed and the callers should re-read aria2.
+pub async fn reconcile_pending_magnets(
+    state: &AppState,
+    active: &[Value],
+    waiting: &[Value],
+    stopped: &[Value],
+) -> bool {
+    let mut present: HashSet<&str> = HashSet::new();
+    for raw in active.iter().chain(waiting).chain(stopped) {
+        if let Some(gid) = raw.get("gid").and_then(Value::as_str) {
+            present.insert(gid);
+        }
+    }
+    let mut changed = false;
+    for raw in active.iter().chain(waiting).chain(stopped) {
+        let Some(mgid) = raw.get("gid").and_then(Value::as_str) else {
+            continue;
+        };
+        let followed = followed_gids(raw);
+        if followed.is_empty() {
+            continue;
+        }
+        let Some(mmeta) = load_one_task_meta(&state.db, mgid).await else {
+            continue;
+        };
+        match mmeta.confirm_state.as_deref() {
+            Some(CONFIRM_PENDING) => {}
+            Some(CONFIRM_METADATA) => {
+                // Retry dropping a metadata result that could not be removed earlier;
+                // until then build_tasks hides it by state.
+                if remove_metadata_result(state, mgid).await {
+                    changed = true;
+                }
+                continue;
+            }
+            _ => continue,
+        }
+        let targets: Vec<&str> = followed
+            .iter()
+            .map(String::as_str)
+            .filter(|gid| present.contains(gid))
+            .collect();
+        if targets.is_empty() {
+            continue;
+        }
+        for dgid in targets {
+            match load_one_task_meta(&state.db, dgid).await {
+                None => {
+                    let inserted = sqlx::query(
+                        "INSERT INTO task_meta (gid, added_at, source, options_json, confirm_state, metadata_gid) \
+                         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(gid) DO NOTHING",
+                    )
+                    .bind(dgid)
+                    .bind(&mmeta.added_at)
+                    .bind(&mmeta.source)
+                    .bind(&mmeta.options_json)
+                    .bind(CONFIRM_PENDING)
+                    .bind(mgid)
+                    .execute(&state.db)
+                    .await;
+                    match inserted {
+                        Ok(_) => changed = true,
+                        Err(error) => {
+                            tracing::warn!(%error, %dgid, "failed to attach pending magnet state")
+                        }
+                    }
+                }
+                // A pre-existing row without a confirmation state (e.g. from an older
+                // version or another code path) still needs to be held for confirmation.
+                Some(existing) if existing.confirm_state.is_none() => {
+                    let updated = sqlx::query(
+                        "UPDATE task_meta SET confirm_state = ?, metadata_gid = ? WHERE gid = ?",
+                    )
+                    .bind(CONFIRM_PENDING)
+                    .bind(mgid)
+                    .bind(dgid)
+                    .execute(&state.db)
+                    .await;
+                    match updated {
+                        Ok(_) => changed = true,
+                        Err(error) => {
+                            tracing::warn!(%error, %dgid, "failed to mark magnet pending")
+                        }
+                    }
+                }
+                Some(_) => {}
+            }
+            let followed_raw = active
+                .iter()
+                .chain(waiting)
+                .find(|candidate| candidate.get("gid").and_then(Value::as_str) == Some(dgid));
+            if let Some(draw) = followed_raw {
+                let status = draw.get("status").and_then(Value::as_str).unwrap_or("");
+                if matches!(status, "active" | "waiting") {
+                    match state.engine.call("aria2.pause", vec![json!(dgid)]).await {
+                        Ok(_) => changed = true,
+                        Err(error) => tracing::warn!(
+                            %error,
+                            %dgid,
+                            "failed to hold magnet download for confirmation"
+                        ),
+                    }
+                }
+            }
+        }
+        // Hide the metadata GID immediately even if the engine cleanup below fails.
+        update_confirm_state(&state.db, mgid, Some(CONFIRM_METADATA)).await;
+        changed = true;
+        let _ = remove_metadata_result(state, mgid).await;
+    }
+    changed
+}
+
 /// Full snapshot. When the engine is not configured/starting/restarting we still return 200
 /// with an empty task list + live EngineInfo so the SPA can show its engine banner.
 pub async fn fetch_snapshot(state: &AppState) -> Result<Snapshot, AppError> {
@@ -475,21 +786,22 @@ pub async fn fetch_snapshot(state: &AppState) -> Result<Snapshot, AppError> {
             server_time,
         });
     }
-    let active = state
-        .engine
-        .call("aria2.tellActive", vec![])
-        .await
-        .map_err(engine_error_to_app)?;
-    let waiting = state
-        .engine
-        .call("aria2.tellWaiting", vec![json!(0), json!(1000)])
-        .await
-        .map_err(engine_error_to_app)?;
-    let stopped = state
-        .engine
-        .call("aria2.tellStopped", vec![json!(0), json!(1000)])
-        .await
-        .map_err(engine_error_to_app)?;
+    let mut active = fetch_task_list(state, "aria2.tellActive", vec![]).await?;
+    let mut waiting =
+        fetch_task_list(state, "aria2.tellWaiting", vec![json!(0), json!(1000)]).await?;
+    let mut stopped =
+        fetch_task_list(state, "aria2.tellStopped", vec![json!(0), json!(1000)]).await?;
+    for _ in 0..3 {
+        let a = active.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let w = waiting.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let s = stopped.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        if !reconcile_pending_magnets(state, a, w, s).await {
+            break;
+        }
+        active = fetch_task_list(state, "aria2.tellActive", vec![]).await?;
+        waiting = fetch_task_list(state, "aria2.tellWaiting", vec![json!(0), json!(1000)]).await?;
+        stopped = fetch_task_list(state, "aria2.tellStopped", vec![json!(0), json!(1000)]).await?;
+    }
     let meta = load_task_meta(&state.db).await;
     let tasks = build_tasks(
         active.as_array().map(Vec::as_slice).unwrap_or(&[]),
@@ -647,6 +959,8 @@ mod tests {
             added_at: "2026-12-30T10:00:00Z".into(),
             source: Some("http".into()),
             options_json: None,
+            confirm_state: None,
+            metadata_gid: None,
         };
         let task = normalize_task(&sample_active(), None, Some(&meta)).unwrap();
         assert_eq!(task.gid, "abc123");
@@ -729,6 +1043,104 @@ mod tests {
         assert_eq!(task.files_count, 2);
         assert_eq!(task.eta_seconds, None);
         assert_eq!(task.queue_position, None);
+    }
+
+    fn magnet_meta(confirm_state: Option<&str>, metadata_gid: Option<&str>) -> TaskMeta {
+        TaskMeta {
+            gid: "m1".into(),
+            added_at: "2026-12-30T10:00:00Z".into(),
+            source: Some("magnet".into()),
+            options_json: Some("{\"pause-metadata\":\"true\"}".into()),
+            confirm_state: confirm_state.map(str::to_string),
+            metadata_gid: metadata_gid.map(str::to_string),
+        }
+    }
+
+    fn paused_resolved_magnet() -> Value {
+        json!({
+            "gid": "dl1",
+            "status": "paused",
+            "totalLength": "300",
+            "completedLength": "0",
+            "downloadSpeed": "0",
+            "uploadSpeed": "0",
+            "connections": "0",
+            "dir": "/vol1/1000/Downloads",
+            "files": [
+                { "index": "1", "path": "/vol1/1000/Downloads/Show/e01.mkv", "length": "100", "completedLength": "0", "selected": "true" },
+                { "index": "2", "path": "/vol1/1000/Downloads/Show/e02.mkv", "length": "200", "completedLength": "0", "selected": "false" }
+            ],
+            "bittorrent": { "info": { "name": "Show" } },
+            "uris": [{ "uri": "magnet:?xt=urn:btih:abc", "status": "used" }],
+            "errorCode": "0"
+        })
+    }
+
+    #[test]
+    fn resolved_magnet_waits_for_confirmation_only_while_state_is_pending() {
+        let pending = magnet_meta(Some(CONFIRM_PENDING), Some("m0"));
+        let task = normalize_task(&paused_resolved_magnet(), None, Some(&pending)).unwrap();
+        assert_eq!(task.status, "paused");
+        assert_eq!(task.awaiting_confirmation, Some(true));
+        assert_eq!(task.metadata_gid.as_deref(), Some("m0"));
+        assert_eq!(task.meta_pending, None);
+        assert_eq!(task.files.len(), 2);
+        assert_eq!(task.files[0].selected, Some(true));
+        assert_eq!(task.files[1].selected, Some(false));
+        let json = serde_json::to_value(&task).unwrap();
+        assert_eq!(json["awaitingConfirmation"], true);
+        assert_eq!(json["metadataGid"], "m0");
+        assert_eq!(json["files"][1]["selected"], false);
+
+        // Confirmed downloads are ordinary paused/active tasks again.
+        let confirmed = magnet_meta(Some(CONFIRM_CONFIRMED), Some("m0"));
+        let task = normalize_task(&paused_resolved_magnet(), None, Some(&confirmed)).unwrap();
+        assert_eq!(task.awaiting_confirmation, None);
+        let json = serde_json::to_value(&task).unwrap();
+        assert!(json.get("awaitingConfirmation").is_none());
+
+        // Legacy / RPC magnets have no confirm state and are never held.
+        let legacy = magnet_meta(None, None);
+        assert_eq!(
+            normalize_task(&paused_resolved_magnet(), None, Some(&legacy))
+                .unwrap()
+                .awaiting_confirmation,
+            None
+        );
+    }
+
+    #[test]
+    fn metadata_gid_is_hidden_and_unpause_is_blocked_until_confirmed() {
+        let mut meta = HashMap::new();
+        meta.insert("m0".to_string(), magnet_meta(Some(CONFIRM_METADATA), None));
+        meta.insert(
+            "dl1".to_string(),
+            magnet_meta(Some(CONFIRM_PENDING), Some("m0")),
+        );
+        let metadata_gid = json!({
+            "gid": "m0", "status": "complete", "totalLength": "0", "completedLength": "0",
+            "dir": "/d", "files": [], "bittorrent": { "info": null },
+            "uris": [{ "uri": "magnet:?xt=urn:btih:abc" }], "followedBy": ["dl1"]
+        });
+        let tasks = build_tasks(
+            &[],
+            &[paused_resolved_magnet()],
+            &[metadata_gid.clone()],
+            &meta,
+        );
+        assert_eq!(tasks.len(), 1, "only the resolved download is shown");
+        assert_eq!(tasks[0].gid, "dl1");
+        assert_eq!(tasks[0].awaiting_confirmation, Some(true));
+
+        let pending = magnet_meta(Some(CONFIRM_PENDING), None);
+        assert!(blocks_unpause(Some(&pending), &paused_resolved_magnet()));
+        // While metadata is still being fetched the task may be paused/resumed freely.
+        let fetching =
+            json!({ "gid": "m1", "status": "paused", "totalLength": "0", "files": [], "uris": [] });
+        assert!(!blocks_unpause(Some(&pending), &fetching));
+        let confirmed = magnet_meta(Some(CONFIRM_CONFIRMED), Some("m0"));
+        assert!(!blocks_unpause(Some(&confirmed), &paused_resolved_magnet()));
+        assert!(!blocks_unpause(None, &paused_resolved_magnet()));
     }
 
     #[test]

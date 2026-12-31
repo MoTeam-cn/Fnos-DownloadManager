@@ -52,12 +52,16 @@ export function taskPercent(task: Task): number {
   return Math.max(0, Math.min(100, (task.completedBytes / task.totalBytes) * 100));
 }
 
+export function isAwaitingConfirmation(task: Task): boolean {
+  return task.awaitingConfirmation === true;
+}
+
 export function canPauseTask(task: Task): boolean {
-  return task.status === 'active' || task.status === 'waiting';
+  return (task.status === 'active' || task.status === 'waiting') && !isAwaitingConfirmation(task);
 }
 
 export function canContinueTask(task: Task): boolean {
-  return task.status === 'paused';
+  return task.status === 'paused' && !isAwaitingConfirmation(task);
 }
 
 export function canRetryTask(task: Task): boolean {

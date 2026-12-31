@@ -51,6 +51,8 @@ export interface ModlApi {
   pauseTask(gid: string): Promise<void>;
   unpauseTask(gid: string): Promise<void>;
   retryTask(gid: string): Promise<void>;
+  /** 确认待确认磁链的文件选择（省略 fileIndexes = 全部文件）并开始下载。 */
+  confirmTask(gid: string, fileIndexes?: number[]): Promise<void>;
   removeTask(gid: string, deleteFiles: boolean): Promise<void>;
   bulk(action: BulkAction, gids: string[], deleteFiles?: boolean): Promise<BulkOutcome[]>;
   /** 订阅 SSE 语义的实时事件；返回取消订阅函数。 */

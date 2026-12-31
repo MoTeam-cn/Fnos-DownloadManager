@@ -1,6 +1,7 @@
 //! Task REST API: snapshot, detail, add URI/torrent, pause/unpause/retry, remove/bulk,
 //! pause-all/unpause-all. All writes validate directories against fnOS authorized roots.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use axum::extract::{Multipart, Path, Query, State};
@@ -86,6 +87,18 @@ pub struct BulkInput {
     pub gids: Vec<String>,
     #[serde(default, rename = "deleteFiles", alias = "delete_files")]
     pub delete_files: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ConfirmInput {
+    /// aria2 1-based file indexes to download; omitted/`null` means all files.
+    #[serde(
+        default,
+        rename = "fileIndexes",
+        alias = "file_indexes",
+        alias = "files"
+    )]
+    pub file_indexes: Option<Vec<i64>>,
 }
 
 fn ensure_engine(state: &AppState) -> Result<(), AppError> {
@@ -265,6 +278,13 @@ async fn unpause_one(state: &AppState, gid: &str) -> Result<(), AppError> {
     if status != "paused" {
         return Err(state_conflict("只有已暂停的任务可以继续下载。"));
     }
+    let meta = tasks::load_one_task_meta(&state.db, gid).await;
+    if tasks::blocks_unpause(meta.as_ref(), &raw) {
+        return Err(AppError::conflict(
+            "confirmation_required",
+            "磁链文件尚待确认，请先选择要下载的文件并确认。",
+        ));
+    }
     state
         .engine
         .call("aria2.unpause", vec![json!(gid)])
@@ -309,6 +329,19 @@ async fn retry_one(state: &AppState, gid: &str) -> Result<Option<String>, AppErr
         .and_then(|value| value.as_object().cloned())
         .unwrap_or_default();
     options.insert("dir".to_string(), Value::String(paths::display_path(&dir)));
+    let confirm_state = meta.as_ref().and_then(|meta| meta.confirm_state.clone());
+    match confirm_state.as_deref() {
+        Some(tasks::CONFIRM_PENDING) => {
+            // Metadata itself failed; retry keeps waiting for the file confirmation.
+            options.insert("pause-metadata".to_string(), Value::String("true".into()));
+        }
+        Some(tasks::CONFIRM_CONFIRMED) => {
+            // Already confirmed: retry must not ask again. Drop pause-metadata so aria2
+            // follows metadata straight into content download, keeping the saved select-file.
+            options.remove("pause-metadata");
+        }
+        _ => {}
+    }
     let options_json = serde_json::to_string(&Value::Object(options.clone())).ok();
     let added = state
         .engine
@@ -327,12 +360,14 @@ async fn retry_one(state: &AppState, gid: &str) -> Result<Option<String>, AppErr
         .as_ref()
         .and_then(|meta| meta.source.clone())
         .or_else(|| tasks::source_kind_for_uri(&uris[0]).map(str::to_string));
-    tasks::record_task_meta(
+    tasks::record_task_meta_full(
         &state.db,
         &new_gid,
         state.clock.now_unix(),
         source.as_deref(),
         options_json.as_deref(),
+        confirm_state.as_deref(),
+        None,
     )
     .await;
     // Best-effort cleanup of the old error result; never undo the successful re-add.
@@ -344,6 +379,124 @@ async fn retry_one(state: &AppState, gid: &str) -> Result<Option<String>, AppErr
         tasks::remove_task_meta(&state.db, gid).await;
     }
     Ok(Some(new_gid))
+}
+
+/// Confirm the resolved file list of a pending magnet and let aria2 start the download.
+///
+/// `fileIndexes` are aria2 1-based file indexes; omitted means all files. A subset is
+/// applied with `aria2.changeOption({"select-file": "1,3"})` before unpausing. The choice
+/// is persisted on task_meta so a retry of an already-confirmed download reuses it.
+async fn confirm_one(
+    state: &AppState,
+    gid: &str,
+    input: &ConfirmInput,
+) -> Result<(Vec<i64>, Option<Task>), AppError> {
+    ensure_engine(state)?;
+    let Some(meta) = tasks::load_one_task_meta(&state.db, gid).await else {
+        return Err(AppError::conflict(
+            "task_not_awaiting_confirmation",
+            "该任务不需要确认文件（可能已确认或不是磁链任务）。",
+        ));
+    };
+    if meta.confirm_state.as_deref() != Some(tasks::CONFIRM_PENDING) {
+        return Err(AppError::conflict(
+            "task_not_awaiting_confirmation",
+            "该任务不需要确认文件（可能已经确认过）。",
+        ));
+    }
+    let raw = tell_status_raw(state, gid).await?;
+    if !tasks::awaiting_confirmation(Some(&meta), &raw) {
+        return Err(AppError::conflict(
+            "task_not_awaiting_confirmation",
+            "磁链元数据尚未解析完成，请稍后再确认文件。",
+        ));
+    }
+    let status = raw.get("status").and_then(Value::as_str).unwrap_or("");
+    if !matches!(status, "paused" | "waiting") {
+        return Err(state_conflict("任务当前状态不允许确认文件，请刷新后重试。"));
+    }
+    let file_entries = raw
+        .get("files")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let available: Vec<i64> = file_entries
+        .iter()
+        .enumerate()
+        .map(|(position, file)| {
+            tasks::parse_opt_i64(file.get("index")).unwrap_or(position as i64 + 1)
+        })
+        .collect();
+    if available.is_empty() {
+        return Err(state_conflict("磁链元数据尚未就绪，暂时无法确认文件。"));
+    }
+    let selected: Vec<i64> = match &input.file_indexes {
+        None => available.clone(),
+        Some(list) => {
+            if list.is_empty() {
+                return Err(AppError::unprocessable(
+                    "validation_error",
+                    "请求校验失败",
+                    vec![("fileIndexes", "至少选择一个要下载的文件。".to_string())],
+                ));
+            }
+            let wanted: HashSet<i64> = list.iter().copied().collect();
+            if wanted.iter().any(|index| !available.contains(index)) {
+                return Err(AppError::unprocessable(
+                    "validation_error",
+                    "请求校验失败",
+                    vec![(
+                        "fileIndexes",
+                        "所选文件不存在，请刷新任务后重试。".to_string(),
+                    )],
+                ));
+            }
+            available
+                .iter()
+                .copied()
+                .filter(|index| wanted.contains(index))
+                .collect()
+        }
+    };
+    let select_file = selected
+        .iter()
+        .map(i64::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut change = Map::new();
+    change.insert(
+        "select-file".to_string(),
+        Value::String(select_file.clone()),
+    );
+    state
+        .engine
+        .call(
+            "aria2.changeOption",
+            vec![json!(gid), Value::Object(change)],
+        )
+        .await
+        .map_err(control_error)?;
+    if status == "paused" {
+        state
+            .engine
+            .call("aria2.unpause", vec![json!(gid)])
+            .await
+            .map_err(control_error)?;
+    }
+    let mut options: Map<String, Value> = meta
+        .options_json
+        .as_deref()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    options.insert("select-file".to_string(), Value::String(select_file));
+    options.remove("pause-metadata");
+    if let Ok(options_json) = serde_json::to_string(&Value::Object(options)) {
+        tasks::update_task_options(&state.db, gid, &options_json).await;
+    }
+    tasks::update_confirm_state(&state.db, gid, Some(tasks::CONFIRM_CONFIRMED)).await;
+    let task = tasks::fetch_task(state, gid).await.ok();
+    Ok((selected, task))
 }
 
 /// Validate all task files and resolve the real paths to delete BEFORE touching anything.
@@ -564,7 +717,6 @@ pub async fn add_uri(
     ensure_engine(&state)?;
     let dir = resolve_request_dir(&state, input.dir.as_deref(), true).await?;
     options.insert("dir".to_string(), Value::String(paths::display_path(&dir)));
-    let options_json = serde_json::to_string(&Value::Object(options.clone())).ok();
     let now = state.clock.now_unix();
     let mut outcomes: Vec<AddUriOutcome> = Vec::with_capacity(input.urls.len());
     for raw_input in &input.urls {
@@ -582,11 +734,21 @@ pub async fn add_uri(
             });
             continue;
         };
+        // Magnet: aria2 resolves metadata first and then pauses the generated content
+        // download (`pause-metadata`). It stays paused until the user confirms the file list.
+        let mut item_options = options.clone();
+        let confirm_state = if source == "magnet" {
+            item_options.insert("pause-metadata".to_string(), Value::String("true".into()));
+            Some(tasks::CONFIRM_PENDING)
+        } else {
+            None
+        };
+        let item_options_json = serde_json::to_string(&Value::Object(item_options.clone())).ok();
         match state
             .engine
             .call(
                 "aria2.addUri",
-                vec![json!([trimmed]), Value::Object(options.clone())],
+                vec![json!([trimmed]), Value::Object(item_options)],
             )
             .await
         {
@@ -608,12 +770,14 @@ pub async fn add_uri(
                     });
                     continue;
                 };
-                tasks::record_task_meta(
+                tasks::record_task_meta_full(
                     &state.db,
                     &gid,
                     now,
                     Some(source),
-                    options_json.as_deref(),
+                    item_options_json.as_deref(),
+                    confirm_state,
+                    None,
                 )
                 .await;
                 let task = tasks::fetch_task(&state, &gid).await.ok();
@@ -854,6 +1018,25 @@ pub async fn retry_task(
     Ok(Json(json!({ "ok": true, "gid": new_gid })))
 }
 
+/// POST /api/tasks/:gid/confirm {fileIndexes?} -> {ok, gid, selectedFiles, task?}
+/// Starts a magnet download that was held after metadata resolution. Idempotence is not
+/// assumed: confirming an already-confirmed task returns 409 task_not_awaiting_confirmation.
+pub async fn confirm_task(
+    State(state): State<AppState>,
+    Path(gid): Path<String>,
+    ApiJson(input): ApiJson<ConfirmInput>,
+) -> Result<Json<Value>, AppError> {
+    let (selected, task) = confirm_one(&state, &gid, &input).await?;
+    state.hub.notify();
+    let mut body = json!({ "ok": true, "gid": gid, "selectedFiles": selected });
+    if let Some(task) = task {
+        if let Ok(value) = serde_json::to_value(task) {
+            body["task"] = value;
+        }
+    }
+    Ok(Json(body))
+}
+
 /// DELETE /api/tasks/:gid?deleteFiles=false
 pub async fn delete_task(
     State(state): State<AppState>,
@@ -935,11 +1118,34 @@ pub async fn pause_all(State(state): State<AppState>) -> Result<Json<Value>, App
 /// POST /api/tasks/unpause-all
 pub async fn unpause_all(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
     ensure_engine(&state)?;
-    state
+    // aria2.unpauseAll would also start magnets that are still waiting for the user to
+    // confirm their files, so resume them one by one and skip pending confirmations.
+    let waiting = state
         .engine
-        .call("aria2.unpauseAll", vec![])
+        .call("aria2.tellWaiting", vec![json!(0), json!(1000)])
         .await
-        .map_err(tasks::engine_error_to_app)?;
+        .map_err(control_error)?;
+    let meta = tasks::load_task_meta(&state.db).await;
+    let mut resumed = 0u32;
+    let mut skipped = 0u32;
+    for raw in waiting.as_array().map(Vec::as_slice).unwrap_or(&[]) {
+        if raw.get("status").and_then(Value::as_str) != Some("paused") {
+            continue;
+        }
+        let Some(gid) = raw.get("gid").and_then(Value::as_str) else {
+            continue;
+        };
+        if tasks::blocks_unpause(meta.get(gid), raw) {
+            skipped += 1;
+            continue;
+        }
+        match state.engine.call("aria2.unpause", vec![json!(gid)]).await {
+            Ok(_) => resumed += 1,
+            Err(error) => tracing::warn!(%error, %gid, "unpause-all skipped a task"),
+        }
+    }
     state.hub.notify();
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(
+        json!({ "ok": true, "resumed": resumed, "skipped": skipped }),
+    ))
 }

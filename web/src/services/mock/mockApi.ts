@@ -175,7 +175,7 @@ function magnetFiles(dir: string, name: string, total: number): TaskFile[] {
   for (let i = 0; i < count; i += 1) {
     const fileName = count === 1 ? name : `${stem}.part${String(i + 1).padStart(2, '0')}${ext}`;
     const length = Math.floor(total / count);
-    files.push({ index: i, path: `${dir}/${fileName}`, name: fileName, length, completedLength: 0 });
+    files.push({ index: i + 1, path: `${dir}/${fileName}`, name: fileName, length, completedLength: 0, selected: true });
   }
   return files;
 }
@@ -312,9 +312,13 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
           t.files = magnetFiles(t.dir, name, total);
           t.metaPending = false;
           delete t.metaReadyAt;
-          t.connections = 6;
-          t.downloadSpeed = initialSpeed(t);
-          t.etaSeconds = Math.max(1, Math.round(total / t.downloadSpeed));
+          // 磁链解析完成：先暂停并等待用户确认文件（对应 aria2 pause-metadata）。
+          t.awaitingConfirmation = true;
+          t.status = 'paused';
+          t.connections = 0;
+          t.downloadSpeed = 0;
+          t.etaSeconds = null;
+          t.queuePosition = null;
         }
         continue;
       }
@@ -331,7 +335,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
         t.etaSeconds = 0;
         t.connections = 0;
         t.queuePosition = null;
-        for (const f of t.files) f.completedLength = f.length;
+        for (const f of t.files) if (f.selected !== false) f.completedLength = f.length;
       } else {
         t.etaSeconds = t.downloadSpeed > 0 ? Math.max(1, Math.ceil((t.totalBytes - t.completedBytes) / t.downloadSpeed)) : null;
       }
@@ -658,6 +662,38 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
     async pauseTask(gid: string): Promise<void> { await sleep(160); applySingle('pause', gid); },
     async unpauseTask(gid: string): Promise<void> { await sleep(160); applySingle('unpause', gid); },
     async retryTask(gid: string): Promise<void> { await sleep(180); applySingle('retry', gid); },
+    async confirmTask(gid: string, fileIndexes?: number[]): Promise<void> {
+      await sleep(260);
+      withDelta(() => {
+        const task = findTask(gid);
+        if (!task) throw new ApiError(404, 'task_not_found', '任务不存在或已被移除。');
+        if (!task.awaitingConfirmation) throw new ApiError(409, 'task_not_awaiting_confirmation', '该任务不需要确认文件（可能已经确认过）。');
+        const available = task.files.map((f) => f.index);
+        if (!available.length) throw new ApiError(409, 'task_state_conflict', '磁链元数据尚未解析完成，请稍后再确认文件。');
+        let selected = available;
+        if (fileIndexes !== undefined) {
+          if (!fileIndexes.length) {
+            throw new ApiError(422, 'validation_error', '请求校验失败', { fileIndexes: '至少选择一个要下载的文件。' });
+          }
+          const wanted = new Set(fileIndexes);
+          if ([...wanted].some((index) => !available.includes(index))) {
+            throw new ApiError(422, 'validation_error', '请求校验失败', { fileIndexes: '所选文件不存在，请刷新任务后重试。' });
+          }
+          selected = available.filter((index) => wanted.has(index));
+        }
+        const chosen = new Set(selected);
+        for (const f of task.files) f.selected = chosen.has(f.index);
+        task.awaitingConfirmation = false;
+        task.totalBytes = task.files.filter((f) => chosen.has(f.index)).reduce((sum, f) => sum + f.length, 0);
+        task.completedBytes = 0;
+        task.status = 'active';
+        task.connections = 6;
+        task.downloadSpeed = initialSpeed(task);
+        task.etaSeconds = task.totalBytes > 0 ? Math.max(1, Math.round(task.totalBytes / task.downloadSpeed)) : null;
+        task.queuePosition = null;
+        reconcileQueue();
+      });
+    },
     async removeTask(gid: string, deleteFiles: boolean): Promise<void> {
       await sleep(240);
       applySingle(deleteFiles ? 'delete' : 'remove', gid);
@@ -944,6 +980,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
       return { gid, ok: false, message: '任务已结束，无法暂停' };
     }
     if (action === 'unpause') {
+      if (task.awaitingConfirmation) return { gid, ok: false, message: '磁链文件尚待确认，请先选择要下载的文件并确认。' };
       if (task.status === 'paused') {
         task.status = 'waiting'; task.queuePosition = nextQueuePosition();
         return { gid, ok: true, message: '已继续' };

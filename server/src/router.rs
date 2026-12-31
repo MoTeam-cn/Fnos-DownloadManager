@@ -67,6 +67,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/tasks/{gid}/pause", post(tasks::pause_task))
         .route("/api/tasks/{gid}/unpause", post(tasks::unpause_task))
         .route("/api/tasks/{gid}/retry", post(tasks::retry_task))
+        .route("/api/tasks/{gid}/confirm", post(tasks::confirm_task))
         .route(
             "/api/tokens",
             get(tokens::list_tokens).post(tokens::create_token),

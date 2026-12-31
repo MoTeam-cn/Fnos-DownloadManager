@@ -56,6 +56,8 @@ export const useUiStore = defineStore('ui', {
     sidebarCollapsed: readPref<boolean>('modl.sidebarCollapsed', false),
     mobileNavOpen: false,
     newTaskOpen: false,
+    /** 打开中的磁链文件确认对话框：待确认任务的 GID。 */
+    magnetConfirmGid: null as string | null,
     deleteRequest: null as DeleteRequest | null,
     batchResult: null as BatchResult | null,
     toast: null as Toast | null,
@@ -70,6 +72,8 @@ export const useUiStore = defineStore('ui', {
     setMobileNav(open: boolean): void { this.mobileNavOpen = open; },
     openNewTask(): void { this.newTaskOpen = true; },
     closeNewTask(): void { this.newTaskOpen = false; },
+    openMagnetConfirm(gid: string): void { this.magnetConfirmGid = gid; },
+    closeMagnetConfirm(): void { this.magnetConfirmGid = null; },
     askDelete(mode: DeleteMode, gids: string[], origin: DeleteRequest['origin'] = 'row'): void {
       this.deleteRequest = { id: ++deleteSeq, mode, gids: [...gids], origin };
     },
@@ -97,7 +101,7 @@ export const useUiStore = defineStore('ui', {
     setDemoScenario(s: DemoScenario): void { this.demoScenario = s; },
     setDrawerPushed(v: boolean): void { this.drawerPushed = v; },
     resetTransient(): void {
-      this.newTaskOpen = false; this.deleteRequest = null; this.batchResult = null; this.mobileNavOpen = false; this.drawerPushed = false;
+      this.newTaskOpen = false; this.magnetConfirmGid = null; this.deleteRequest = null; this.batchResult = null; this.mobileNavOpen = false; this.drawerPushed = false;
       this.searchFocusTick = 0;
     },
   },

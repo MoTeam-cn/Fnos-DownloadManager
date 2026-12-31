@@ -26,6 +26,11 @@ export function useTaskActions() {
     void router.push({ path: route.path, query: { ...route.query, task: task.gid } });
   }
 
+  /** 打开磁链文件确认对话框（列表行与详情抽屉共用）。 */
+  function openMagnetConfirm(task: Task): void {
+    ui.openMagnetConfirm(task.gid);
+  }
+
   async function togglePause(task: Task): Promise<void> {
     try {
       await tasks.pauseOrResume(task);
@@ -178,7 +183,8 @@ export function useTaskActions() {
   }
 
   async function resumeAll(): Promise<void> {
-    const gids = tasks.tasks.filter((t) => t.status === 'paused').map((t) => t.gid);
+    // 待确认的磁链任务虽然状态是 paused，但必须由用户确认文件后才能开始。
+    const gids = tasks.tasks.filter((t) => t.status === 'paused' && !t.awaitingConfirmation).map((t) => t.gid);
     if (!gids.length) { ui.pushToast('没有已暂停的任务', { tone: 'default' }); return; }
     await executeBulk('unpause', gids, '全部继续');
   }
@@ -242,9 +248,12 @@ export function useTaskActions() {
   }
 
   /** 新建任务全部成功后：关闭对话框、切到下载视图并滚动 / 高亮新任务。 */
-  async function notifyTasksAdded(gids: string[]): Promise<void> {
+  async function notifyTasksAdded(gids: string[], opts: { magnetPending?: boolean } = {}): Promise<void> {
     ui.closeNewTask();
-    ui.pushToast(`已添加 ${gids.length} 个任务`, { tone: 'success' });
+    ui.pushToast(
+      opts.magnetPending ? `已添加 ${gids.length} 个任务，磁链解析完成后请选择文件并确认` : `已添加 ${gids.length} 个任务`,
+      { tone: 'success', duration: opts.magnetPending ? 5200 : 3600 },
+    );
     if (route.name !== 'downloads') await router.push({ name: 'downloads' });
     else if (route.query.filter || route.query.q || route.query.task) await router.replace({ name: 'downloads' });
     await nextTick();
@@ -255,7 +264,7 @@ export function useTaskActions() {
   }
 
   return {
-    openTask, togglePause, retry, copySource, copyPath, copyGid, askDelete,
+    openTask, openMagnetConfirm, togglePause, retry, copySource, copyPath, copyGid, askDelete,
     openTaskFile, openTaskFileManager, showTaskFileDetails,
     bulkPause, bulkResume, bulkRetry, bulkRequestDelete, executeBulk, executeDelete,
     pauseAll, resumeAll, retryAll, requestClearCompleted, notifyTasksAdded,
@@ -263,4 +272,3 @@ export function useTaskActions() {
 }
 
 export type { BulkAction };
-

@@ -186,7 +186,9 @@ CREATE TABLE task_meta (
     gid TEXT PRIMARY KEY,
     added_at TEXT NOT NULL,
     source TEXT,
-    options_json TEXT
+    options_json TEXT,
+    confirm_state TEXT,
+    metadata_gid TEXT
 );
 CREATE TABLE _sqlx_migrations (
     version BIGINT PRIMARY KEY,

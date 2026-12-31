@@ -294,6 +294,11 @@ export function createHttpApi(): ModlApi {
     async retryTask(gid: string): Promise<void> {
       await raw<{ ok: boolean }>('POST', `/api/tasks/${encodeURIComponent(gid)}/retry`, { body: {} });
     },
+    async confirmTask(gid: string, fileIndexes?: number[]): Promise<void> {
+      await raw<{ ok: boolean }>('POST', `/api/tasks/${encodeURIComponent(gid)}/confirm`, {
+        body: fileIndexes === undefined ? {} : { fileIndexes },
+      });
+    },
     async removeTask(gid: string, deleteFiles: boolean): Promise<void> {
       await raw<{ ok: boolean }>('DELETE', `/api/tasks/${encodeURIComponent(gid)}`, { query: { deleteFiles } });
     },

@@ -2,6 +2,7 @@
 //! It enforces the internal `rpc-secret` on every call (proving the gateway injects its own
 //! secret), keeps a tiny task list, and records every call for assertions.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
@@ -16,6 +17,8 @@ pub struct FakeState {
     pub tasks: Vec<Value>,
     pub next_gid: u64,
     pub global: Map<String, Value>,
+    /// Effective per-download options (addUri/addTorrent + changeOption overrides).
+    pub options: HashMap<String, Map<String, Value>>,
     /// (method, params excluding the internal token) for every authenticated call.
     pub calls: Vec<(String, Vec<Value>)>,
 }
@@ -78,6 +81,7 @@ impl FakeAria2 {
             tasks: Vec::new(),
             next_gid: 0,
             global,
+            options: HashMap::new(),
             calls: Vec::new(),
         }));
         let router = Router::new()
@@ -160,6 +164,67 @@ impl FakeAria2 {
     pub fn task_count(&self) -> usize {
         self.with_state(|state| state.tasks.len())
     }
+
+    /// Simulate aria2 finishing a magnet's metadata download: the metadata GID becomes
+    /// `complete` with `followedBy`, and a content download GID with the resolved file list
+    /// is created. With `pause-metadata=true` the new download is `paused`; otherwise it
+    /// starts `active` immediately (matching aria2's documented behaviour).
+    pub fn resolve_magnet(&self, gid: &str) -> String {
+        self.with_state(|state| {
+            let index = state
+                .tasks
+                .iter()
+                .position(|task| task["gid"] == gid)
+                .unwrap_or_else(|| panic!("no magnet task {gid}"));
+            let dir = state.tasks[index]["dir"].as_str().unwrap_or("").to_string();
+            let options = state.options.get(gid).cloned().unwrap_or_default();
+            let paused = options.get("pause-metadata").and_then(Value::as_str) == Some("true");
+            let new_gid = state.alloc_gid();
+            let files = [("e01.mkv", "100"), ("e02.mkv", "200"), ("e03.mkv", "300")]
+                .iter()
+                .enumerate()
+                .map(|(i, (name, length))| {
+                    json!({
+                        "index": (i + 1).to_string(),
+                        "path": format!("{dir}/Resolved.Show.S01/{name}"),
+                        "length": length,
+                        "completedLength": "0",
+                        "selected": "true"
+                    })
+                })
+                .collect::<Vec<_>>();
+            state.tasks[index]["status"] = json!("complete");
+            state.tasks[index]["followedBy"] = json!([new_gid]);
+            state.tasks[index]["downloadSpeed"] = json!("0");
+            state.tasks.push(json!({
+                "gid": new_gid,
+                "status": if paused { "paused" } else { "active" },
+                "totalLength": "600",
+                "completedLength": "0",
+                "downloadSpeed": "0",
+                "uploadSpeed": "0",
+                "connections": "0",
+                "dir": dir,
+                "files": files,
+                "bittorrent": { "info": { "name": "Resolved.Show.S01" } },
+                "uris": [],
+                "errorCode": "0",
+                "errorMessage": ""
+            }));
+            state.options.insert(new_gid.clone(), options);
+            new_gid
+        })
+    }
+
+    pub fn effective_option(&self, gid: &str, key: &str) -> Option<Value> {
+        self.with_state(|state| {
+            state
+                .options
+                .get(gid)
+                .and_then(|options| options.get(key))
+                .cloned()
+        })
+    }
 }
 
 fn error_response(id: Value, code: i64, message: String) -> serde_json::Value {
@@ -222,6 +287,29 @@ async fn fake_handler(State(state): State<Arc<Mutex<FakeState>>>, body: Bytes) -
         "aria2.changeOption" => {
             let gid = rest.first().and_then(Value::as_str).unwrap_or("");
             if state.tasks.iter().any(|task| task["gid"] == gid) {
+                if let Some(Value::Object(options)) = rest.get(1) {
+                    state
+                        .options
+                        .entry(gid.to_string())
+                        .or_default()
+                        .extend(options.clone());
+                    if let Some(select) = options.get("select-file").and_then(Value::as_str) {
+                        let selected: Vec<&str> = select.split(',').map(str::trim).collect();
+                        if let Some(task) = state.tasks.iter_mut().find(|task| task["gid"] == gid) {
+                            if let Some(files) = task.get_mut("files").and_then(Value::as_array_mut)
+                            {
+                                for file in files {
+                                    let index = file["index"].as_str().unwrap_or("");
+                                    file["selected"] = json!(if selected.contains(&index) {
+                                        "true"
+                                    } else {
+                                        "false"
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
                 Ok(json!("OK"))
             } else {
                 Err((1, format!("GID#{gid} is not found")))
@@ -300,6 +388,7 @@ async fn fake_handler(State(state): State<Arc<Mutex<FakeState>>>, body: Bytes) -
                 .to_string();
             let gid = state.alloc_gid();
             let magnet = url.starts_with("magnet:");
+            state.options.insert(gid.clone(), options.clone());
             let task = if magnet {
                 json!({
                     "gid": gid,
@@ -351,6 +440,7 @@ async fn fake_handler(State(state): State<Arc<Mutex<FakeState>>>, body: Bytes) -
                 .to_string();
             let gid = state.alloc_gid();
             let path = format!("{}/torrent-task.bin", dir.trim_end_matches(['/', '\\']));
+            state.options.insert(gid.clone(), options);
             state.tasks.push(json!({
                 "gid": gid,
                 "status": "active",

@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import {
   mdiAlertCircleOutline, mdiAlertOutline, mdiCheckCircleOutline, mdiChevronRight, mdiClose, mdiContentCopy, mdiDeleteOutline,
-  mdiFileDocumentOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiInformationOutline,
+  mdiFileCheckOutline, mdiFileDocumentOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiInformationOutline,
   mdiLinkVariant, mdiLoading, mdiPause, mdiPlay, mdiRefresh, mdiRestart, mdiTrashCanOutline,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
@@ -32,14 +32,23 @@ const panelRef = ref<HTMLElement | null>(null);
 const bodyRef = ref<HTMLElement | null>(null);
 const closeBtnRef = ref<HTMLButtonElement | null>(null);
 
-const gid = computed(() => (typeof route.query.task === 'string' && route.query.task ? route.query.task : null));
-const open = computed(() => gid.value !== null);
-const task = computed(() => (gid.value ? tasks.getTask(gid.value) : undefined));
+const routeGid = computed(() => (typeof route.query.task === 'string' && route.query.task ? route.query.task : null));
+const open = computed(() => routeGid.value !== null);
+const task = computed(() => {
+  const id = routeGid.value;
+  if (!id) return undefined;
+  // A magnet opened while its metadata was still fetching keeps the old metadata GID in the
+  // URL; resolve it to the followed download (the real task) via metadataGid.
+  return tasks.getTask(id) ?? tasks.tasks.find((t) => t.metadataGid === id);
+});
+/** Actual task GID (the followed download) — not a stale metadata GID in the URL. */
+const gid = computed(() => task.value?.gid ?? routeGid.value);
 const loading = computed(() => open.value && !task.value && (tasks.status === 'loading' || tasks.status === 'idle'));
 const failedLoad = computed(() => open.value && !task.value && tasks.status === 'error');
 
 const name = computed(() => (task.value ? taskDisplayName(task.value) : ''));
 const isMeta = computed(() => !!task.value && task.value.metaPending === true && task.value.status === 'active');
+const isConfirm = computed(() => !!task.value && task.value.awaitingConfirmation === true);
 const percent = computed(() => {
   const t = task.value;
   if (!t) return 0;
@@ -100,6 +109,7 @@ const statusInfo = computed<{ label: string; tone: string }>(() => {
   const t = task.value;
   if (!t) return { label: '', tone: 'muted' };
   if (isMeta.value) return { label: '获取元数据中', tone: 'active' };
+  if (isConfirm.value) return { label: '待确认文件', tone: 'confirm' };
   switch (t.status) {
     case 'active': return { label: '下载中', tone: 'active' };
     case 'waiting': return { label: '等待中', tone: 'waiting' };
@@ -112,17 +122,25 @@ const statusInfo = computed<{ label: string; tone: string }>(() => {
 });
 
 const canToggle = computed(() => {
+  if (isConfirm.value) return false;
   const s = task.value?.status;
   return s === 'active' || s === 'waiting' || s === 'paused';
 });
 const toggleLabel = computed(() => (task.value?.status === 'paused' ? '继续' : '暂停'));
 
-const showProgress = computed(() => !!task.value && !isMeta.value && (task.value.status === 'active' || task.value.status === 'paused' || task.value.status === 'complete'));
+const showProgress = computed(() => !!task.value && !isMeta.value && !isConfirm.value && (task.value.status === 'active' || task.value.status === 'paused' || task.value.status === 'complete'));
 
 const heroStats = computed<{ label: string; value: string }[]>(() => {
   const t = task.value;
   if (!t) return [];
   if (isMeta.value) return [];
+  if (isConfirm.value) {
+    return [
+      { label: '文件数', value: `${t.filesCount} 个` },
+      { label: '总大小', value: formatBytes(t.totalBytes) },
+      { label: '来源类型', value: kindLabel(t.kind) },
+    ];
+  }
   if (t.status === 'active') {
     return [
       { label: '下载速度', value: formatSpeed(t.downloadSpeed) },
@@ -169,8 +187,11 @@ const savePath = computed(() => {
 });
 const uris = computed(() => (task.value?.uris ?? []).filter((u) => !!u));
 const files = computed(() => task.value?.files ?? []);
-const removeLabel = computed(() => (task.value?.status === 'complete' ? '移除记录' : '移除任务'));
-const removeHint = computed(() => (task.value?.status === 'complete' ? '清除列表中的记录，保留已下载的文件' : '停止任务并从列表移除，保留已下载的文件'));
+const removeLabel = computed(() => (isConfirm.value ? '取消并移除任务' : task.value?.status === 'complete' ? '移除记录' : '移除任务'));
+const removeHint = computed(() => {
+  if (isConfirm.value) return '不开始下载，并把这个待确认的磁链任务从列表移除';
+  return task.value?.status === 'complete' ? '清除列表中的记录，保留已下载的文件' : '停止任务并从列表移除，保留已下载的文件';
+});
 
 function filePercent(file: { length: number; completedLength: number }): number {
   if (!file.length) return 0;
@@ -185,6 +206,19 @@ async function copyValue(text: string | undefined, okMessage: string): Promise<v
 
 // 记录关闭后应把焦点还给哪一行
 let returnFocusGid: string | null = null;
+
+// A magnet opened during metadata fetch used to show its metadata GID. Once resolved, the
+// snapshot swaps to the followed download; rewrite the URL so refresh/close keep working.
+watch(
+  () => task.value?.gid,
+  (realGid) => {
+    if (realGid && routeGid.value && realGid !== routeGid.value) {
+      returnFocusGid = realGid;
+      void router.replace({ path: route.path, query: { ...route.query, task: realGid } });
+    }
+  },
+  { immediate: true },
+);
 
 function closeDrawer(): void {
   if (!open.value) return;
@@ -338,6 +372,19 @@ void categoryForTask;
             <section v-else-if="isMeta" class="hero hero-meta" aria-label="正在获取元数据">
               <div class="meta-line"><AppIcon :path="mdiLoading" :size="20" class="icon-spin" /> <span>正在获取元数据…</span></div>
               <p class="hero-note">磁力链接需要先从 DHT / Tracker 取回种子元数据，之后才会显示真实文件名、大小与进度。</p>
+            </section>
+
+            <section v-else-if="isConfirm" class="hero hero-confirm" aria-label="等待确认文件">
+              <div class="meta-line"><AppIcon :path="mdiFileCheckOutline" :size="20" /> <span>文件列表已就绪，确认后开始下载</span></div>
+              <p class="hero-note">磁链元数据已解析完成，共 {{ task.filesCount }} 个文件、{{ formatBytes(task.totalBytes) }}。请选择要下载的文件；<strong>确认前不会下载任何内容</strong>。</p>
+              <div class="confirm-actions">
+                <button type="button" class="btn btn--primary sheet-primary" :disabled="blocked || pending" @click="actions.openMagnetConfirm(task)">
+                  <AppIcon :path="mdiFileCheckOutline" :size="16" /> 选择文件并确认
+                </button>
+                <button type="button" class="btn" :disabled="blocked || pending" @click="actions.askDelete('remove', [task.gid], 'drawer')">
+                  取消并移除
+                </button>
+              </div>
             </section>
 
             <section v-else-if="task.status === 'waiting'" class="hero" aria-label="排队信息">
@@ -513,7 +560,7 @@ void categoryForTask;
             <section v-if="files.length" class="sheet-section" aria-labelledby="sheet-files-title">
               <h3 id="sheet-files-title" class="section-title">文件 <span class="section-count">{{ files.length }}</span></h3>
               <div class="files-list">
-                <div v-for="file in files" :key="file.index" class="file-row" :title="file.path">
+                <div v-for="file in files" :key="file.index" class="file-row" :class="{ 'is-skipped': file.selected === false }" :title="file.path">
                   <AppIcon :path="iconForCategory(fileCategory(file.name))" :size="16" class="file-row-icon" />
                   <span class="file-row-name">{{ file.name }}</span>
                   <AppIcon
@@ -521,7 +568,8 @@ void categoryForTask;
                     :size="13" class="file-row-state" :class="fileExistsInContext(file) ? 'is-ok' : 'is-missing'"
                     :title="fileExistsInContext(file) ? '文件存在' : '文件不存在'"
                   />
-                  <span v-if="filePercent(file) < 100" class="file-row-pct">{{ filePercent(file) }}%</span>
+                  <span v-if="file.selected === false" class="file-row-skip">未选择</span>
+                  <span v-else-if="filePercent(file) < 100" class="file-row-pct">{{ filePercent(file) }}%</span>
                   <span class="file-row-size">{{ formatBytes(file.length) }}</span>
                 </div>
               </div>
@@ -576,6 +624,7 @@ void categoryForTask;
 .status-badge.tone-complete { color: var(--success-text); background: var(--success-bg); border-color: var(--success-border); }
 .status-badge.tone-error { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
 .status-badge.tone-muted { color: var(--text-3); background: var(--surface-subtle); border-color: var(--border); }
+.status-badge.tone-confirm { color: var(--warn-text); background: var(--warn-bg); border-color: var(--warn-border); }
 .sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 20px calc(24px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
 .sheet-title-block { margin-bottom: 16px; }
 .sheet-title-row { display: flex; align-items: flex-start; gap: 11px; }
@@ -609,6 +658,11 @@ void categoryForTask;
 .hero-meta { border: 1px dashed var(--border-strong); border-radius: 8px; padding: 12px; }
 .meta-line { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 550; color: var(--text-1); }
 .meta-line .app-icon { color: var(--primary); }
+.hero-confirm { border: 1px dashed var(--primary-border); background: var(--primary-tint); border-radius: 8px; padding: 12px; }
+.hero-confirm strong { font-weight: 600; color: var(--text-1); }
+.confirm-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 11px; }
+.confirm-actions .btn { height: 34px; }
+.confirm-actions .btn:not(.btn--primary) { background: var(--surface); }
 .hero-stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-subtle); padding: 10px 0; margin-bottom: 14px; }
 .hstat { display: flex; flex-direction: column; gap: 3px; padding: 0 12px; min-width: 0; border-right: 1px solid var(--border-subtle); }
 .hstat:last-child { border-right: 0; }
@@ -661,6 +715,8 @@ void categoryForTask;
 .file-row-state { flex: none; color: var(--text-3); }
 .file-row-state.is-ok { color: var(--success); }
 .file-row-state.is-missing { color: var(--danger); }
+.file-row-skip { flex: none; font-size: 10.5px; line-height: 17px; padding: 0 6px; border-radius: 99px; color: var(--warn-text); background: var(--warn-bg); border: 1px solid var(--warn-border); }
+.file-row.is-skipped .file-row-name, .file-row.is-skipped .file-row-icon { opacity: 0.55; }
 .sheet-danger { margin-bottom: 4px; }
 .danger-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; padding: 8px 9px; margin: 0 -9px; border: 0; background: transparent; border-radius: 6px; color: var(--text-1); cursor: pointer; font-family: inherit; }
 .danger-row:hover { background: var(--hover); }

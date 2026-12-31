@@ -112,6 +112,11 @@ pub struct TaskMeta {
     pub added_at: String,
     pub source: Option<String>,
     pub options_json: Option<String>,
+    /// Magnet confirmation state: `pending` (metadata fetching or files awaiting user
+    /// confirmation), `confirmed` (user confirmed), `metadata` (hidden metadata-only GID).
+    pub confirm_state: Option<String>,
+    /// For the resolved download GID: the original magnet metadata GID it replaced.
+    pub metadata_gid: Option<String>,
 }
 
 /// All models in dependency order: referenced tables come before referencing ones.

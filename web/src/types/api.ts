@@ -12,6 +12,8 @@ export interface TaskFile {
   name: string;
   length: number;
   completedLength: number;
+  /** aria2 select-file 状态：false 表示不下载该文件。 */
+  selected?: boolean;
 }
 
 export interface Task {
@@ -36,6 +38,10 @@ export interface Task {
   uris: string[];
   /** 磁力链接：元数据尚未取回（不显示假进度）。 */
   metaPending?: boolean;
+  /** 磁链元数据已解析，等待用户确认文件后才开始下载。 */
+  awaitingConfirmation?: boolean;
+  /** 由磁链元数据任务解析而来：原始元数据 GID（旧详情链接可据此找到本任务）。 */
+  metadataGid?: string;
   /** 仅 mock 使用：预计取回元数据的时间（毫秒时间戳）。 */
   metaReadyAt?: number;
 }

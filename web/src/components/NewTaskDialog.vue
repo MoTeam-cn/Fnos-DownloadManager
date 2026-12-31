@@ -88,6 +88,7 @@ const existingUris = computed(() => {
 const duplicateCount = computed(() => validLines.value.filter((l) => existingUris.value.has(l)).length);
 const pendingCount = computed(() => validLines.value.length + torrents.value.length);
 const hasEntries = computed(() => lines.value.length > 0 || torrents.value.length > 0);
+const hasMagnetInput = computed(() => validLines.value.some((line) => /^magnet:/i.test(line)));
 const hasPartialFailures = computed(() => lastResults.value.some((r) => !r.ok));
 
 const dirsAvailable = computed(() => settings.authorizedDirs.length > 0);
@@ -387,7 +388,8 @@ async function submit(): Promise<void> {
       // 全部成功：关闭对话框 + toast + 切到下载并滚动到新任务
       submitLock = false;
       submitting.value = false;
-      await actions.notifyTasksAdded(addedGids);
+      const magnetPending = checks.some((c) => !c.error && /^magnet:/i.test(c.text));
+      await actions.notifyTasksAdded(addedGids, { magnetPending });
       return;
     }
     if (failures === 0 && added === 0) {
@@ -450,6 +452,10 @@ void truncateMiddle;
             <span v-if="duplicateHint" class="input-warn"><AppIcon :path="mdiAlertOutline" :size="14" /> {{ duplicateHint }}</span>
             <span v-if="invalidLines.length" class="input-warn"><AppIcon :path="mdiAlertOutline" :size="14" /> {{ invalidLines.length }} 行格式无法识别，提交后会单独说明</span>
           </div>
+          <p v-if="hasMagnetInput" class="magnet-hint">
+            <AppIcon :path="mdiAlertOutline" :size="14" />
+            <span>磁链会先获取元数据；解析完成后需在任务列表中确认要下载的文件，确认前不会开始下载内容。</span>
+          </p>
         </div>
 
         <!-- .torrent 拖放 -->
@@ -620,6 +626,8 @@ void truncateMiddle;
 .add-count.is-zero { color: var(--text-3); }
 .add-count.is-zero b { color: var(--text-2); }
 .input-warn { display: inline-flex; align-items: center; gap: 3px; color: var(--warn-text); font-size: 11.5px; }
+.magnet-hint { display: flex; align-items: flex-start; gap: 5px; margin: 7px 0 0; padding: 6px 8px; border: 1px solid var(--warn-border); background: var(--warn-bg); color: var(--warn-text); border-radius: 6px; font-size: 11.5px; line-height: 1.5; }
+.magnet-hint .app-icon { flex: none; margin-top: 1px; }
 .torrent-drop { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 8px 12px; border: 1px dashed var(--border-strong); border-radius: 6px; background: var(--surface-subtle); color: var(--text-2); font-size: 12.5px; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; text-align: center; }
 .torrent-drop:hover { border-color: var(--primary); background: var(--primary-tint); }
 .torrent-drop:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }

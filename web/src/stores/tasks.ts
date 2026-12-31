@@ -135,6 +135,12 @@ export const useTasksStore = defineStore('tasks', {
           if (previous && previous.status !== 'complete' && incoming.status === 'complete') {
             ui.pushToast(`下载完成：${taskDisplayName(incoming)}`, { tone: 'success', duration: 4200 });
           }
+          // 磁链元数据刚解析完成：提示用户确认文件，否则任务会一直停在待确认。
+          if (incoming.awaitingConfirmation === true && previous?.awaitingConfirmation !== true) {
+            ui.pushToast(`磁链元数据已解析：${taskDisplayName(incoming)}，请选择文件并确认`, {
+              tone: 'default', duration: 6500, actionLabel: '选择文件', action: () => ui.openMagnetConfirm(incoming.gid),
+            });
+          }
           if (i != null) {
             this.tasks[i] = incoming;
           } else {
@@ -394,6 +400,16 @@ export const useTasksStore = defineStore('tasks', {
         if (getApi().kind === 'http') await this.refresh();
       } finally {
         delete this.pendingGids[task.gid];
+      }
+    },
+    /** 确认待确认磁链的文件选择（省略 fileIndexes = 全部文件）并开始下载。 */
+    async confirmMagnet(gid: string, fileIndexes?: number[]): Promise<void> {
+      this.pendingGids[gid] = true;
+      try {
+        await getApi().confirmTask(gid, fileIndexes);
+        if (getApi().kind === 'http') await this.refresh();
+      } finally {
+        delete this.pendingGids[gid];
       }
     },
     async runBulk(action: 'pause' | 'unpause' | 'retry', gids: string[]): Promise<BulkOutcome[]> {

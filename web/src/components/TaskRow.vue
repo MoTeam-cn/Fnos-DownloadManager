@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { VList, VListItem, VMenu, VTooltip, VDivider } from 'vuetify/components';
 import {
   mdiAlertCircleOutline, mdiAlertOutline, mdiCheck, mdiCheckCircleOutline, mdiClockOutline, mdiContentCopy, mdiDeleteOutline, mdiDotsVertical,
-  mdiEyeOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiHelpCircleOutline, mdiLinkVariant, mdiLoading, mdiPause, mdiPlay, mdiRestart, mdiTrashCanOutline,
+  mdiEyeOutline, mdiFileCheckOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiHelpCircleOutline, mdiLinkVariant, mdiLoading, mdiPause, mdiPlay, mdiRestart, mdiTrashCanOutline,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
 import { useTasksStore } from '@/stores/tasks';
@@ -34,12 +34,14 @@ const icon = computed(() => iconForTask(props.task));
 const pending = computed(() => tasks.pendingGids[props.task.gid] === true);
 const blocked = computed(() => !tasks.canMutate);
 const isMeta = computed(() => props.task.metaPending === true && props.task.status === 'active');
+const isConfirm = computed(() => props.task.awaitingConfirmation === true);
 const percent = computed(() => {
   if (props.task.status === 'complete') return 100;
   return Math.min(99, Math.floor(percentOf(props.task.completedBytes, props.task.totalBytes)));
 });
-const statusInfo = computed<{ label: string; tone: 'active' | 'waiting' | 'paused' | 'complete' | 'error' | 'removing' | 'meta' }>(() => {
+const statusInfo = computed<{ label: string; tone: 'active' | 'waiting' | 'paused' | 'complete' | 'error' | 'removing' | 'meta' | 'confirm' }>(() => {
   if (isMeta.value) return { label: '获取元数据', tone: 'meta' };
+  if (isConfirm.value) return { label: '待确认', tone: 'confirm' };
   switch (props.task.status) {
     case 'active': return { label: '下载中', tone: 'active' };
     case 'waiting': return { label: '等待中', tone: 'waiting' };
@@ -63,6 +65,9 @@ const timeValue = computed(() => (props.view === 'completed' ? props.task.comple
 const timeText = computed(() => formatSmartDateTime(timeValue.value ?? null));
 const timeTitle = computed(() => (props.view === 'completed' ? '完成时间：' : '添加时间：') + (timeValue.value ?? '—'));
 const sublineText = computed(() => {
+  if (isConfirm.value) {
+    return '已解析 ' + props.task.filesCount + ' 个文件 · 共 ' + formatBytes(props.task.totalBytes) + ' · 确认后开始下载';
+  }
   const dir = props.task.dir?.trim();
   if (props.task.status === 'waiting' && props.task.queuePosition != null) {
     return '排队第 ' + props.task.queuePosition + ' 位' + (dir ? ' · ' + dir : '');
@@ -72,7 +77,7 @@ const sublineText = computed(() => {
 const errorText = computed(() => describeTaskError(props.task));
 const speedText = computed(() => (props.task.status === 'active' && !isMeta.value ? formatSpeed(props.task.downloadSpeed) : ''));
 const completedLabel = computed(() => formatSmartDateTime(props.task.completedAt));
-const canToggle = computed(() => props.view === 'downloads' && (props.task.status === 'active' || props.task.status === 'waiting' || props.task.status === 'paused'));
+const canToggle = computed(() => props.view === 'downloads' && !isConfirm.value && (props.task.status === 'active' || props.task.status === 'waiting' || props.task.status === 'paused'));
 const pauseLabel = computed(() => (props.task.status === 'paused' ? '继续' : '暂停'));
 
 // 已完成任务：本地文件存在性（按需加载，不轮询）。
@@ -108,13 +113,16 @@ const fileManagerItem = computed<MenuItem>(() => {
   return { key: 'open-file-manager', label: '在文件管理器中打开', icon: mdiFolderOpenOutline };
 });
 
-type MenuKey = 'details' | 'open-file-manager' | 'toggle' | 'retry' | 'copy-source' | 'copy-path' | 'remove' | 'delete' | 'divider';
+type MenuKey = 'details' | 'open-file-manager' | 'confirm' | 'toggle' | 'retry' | 'copy-source' | 'copy-path' | 'remove' | 'delete' | 'divider';
 interface MenuItem { key: MenuKey; label?: string; icon?: string; danger?: boolean; disabled?: boolean; hint?: string; }
 
 const menuItems = computed<MenuItem[]>(() => {
   const t = props.task;
   const items: MenuItem[] = [{ key: 'details', label: '查看详情', icon: mdiEyeOutline }];
   if (t.status === 'complete') items.push(fileManagerItem.value);
+  if (isConfirm.value) {
+    items.push({ key: 'confirm', label: '选择文件并开始下载', icon: mdiFileCheckOutline, disabled: blocked.value || pending.value });
+  }
   if (props.view === 'downloads' && canToggle.value) {
     items.push({ key: 'toggle', label: pauseLabel.value, icon: t.status === 'paused' ? mdiPlay : mdiPause, disabled: blocked.value || pending.value });
   }
@@ -152,7 +160,8 @@ function onRowKeydown(event: KeyboardEvent): void {
   } else if (event.key === ' ' || event.code === 'Space') {
     event.preventDefault();
     if (blocked.value || pending.value) return;
-    if (props.task.status === 'error') void actions.retry(props.task);
+    if (isConfirm.value) actions.openMagnetConfirm(props.task);
+    else if (props.task.status === 'error') void actions.retry(props.task);
     else if (canToggle.value) void actions.togglePause(props.task);
   } else if (event.key === 'Delete') {
     event.preventDefault();
@@ -171,6 +180,7 @@ function onMenuClick(key: MenuKey): void {
   switch (key) {
     case 'details': emit('open', t); break;
     case 'open-file-manager': void actions.openTaskFileManager(t); break;
+    case 'confirm': actions.openMagnetConfirm(t); break;
     case 'toggle': void actions.togglePause(t); break;
     case 'retry': void actions.retry(t); break;
     case 'copy-source': void actions.copySource(t); break;
@@ -197,7 +207,7 @@ void mdiContentCopy;
 
 <template>
   <div
-    class="task-row" :class="{ 'is-selected': selected, 'is-highlight': highlighted, 'is-menu-open': menuOpen, 'is-error': task.status === 'error' }"
+    class="task-row" :class="{ 'is-selected': selected, 'is-highlight': highlighted, 'is-menu-open': menuOpen, 'is-error': task.status === 'error', 'is-confirm': isConfirm }"
     :data-task-gid="task.gid" tabindex="0" @click="onRowClick" @keydown="onRowKeydown" @focusin="onFocusIn"
   >
     <div class="cell cell-check task-col-check" @click.stop>
@@ -236,6 +246,9 @@ void mdiContentCopy;
             <span class="file-state-text">{{ fileState.label }}</span>
           </span>
           <span class="sub-text" :title="sublineText">{{ sublineText }}</span>
+          <button v-if="isConfirm" type="button" class="inline-confirm" :disabled="blocked || pending" @click.stop="actions.openMagnetConfirm(task)">
+            选择文件
+          </button>
         </div>
       </div>
     </div>
@@ -265,6 +278,13 @@ void mdiContentCopy;
     <div class="cell cell-time task-col-time" :title="timeTitle">{{ timeText }}</div>
 
     <div class="cell cell-actions task-col-actions" @click.stop>
+      <button
+        v-if="isConfirm" type="button" class="icon-btn row-act row-confirm" :aria-label="'选择文件并确认：' + name"
+        :title="blocked ? '下载引擎暂不可用，无法操作' : '选择文件并确认'" :disabled="blocked || pending"
+        @click="actions.openMagnetConfirm(task)"
+      >
+        <AppIcon :path="pending ? mdiLoading : mdiFileCheckOutline" :size="17" :class="{ 'icon-spin': pending }" />
+      </button>
       <button
         v-if="canToggle" type="button" class="icon-btn row-act row-pause"
         :aria-label="pauseLabel + ' ' + name" :title="blocked ? '下载引擎暂不可用，无法操作' : pauseLabel"
@@ -370,6 +390,14 @@ void mdiContentCopy;
 .inline-retry:hover { border-color: var(--danger); }
 .inline-retry:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .inline-retry:disabled { opacity: 0.55; cursor: default; }
+.inline-confirm {
+  flex: none; display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px;
+  border: 1px solid var(--primary-border); border-radius: 4px; background: var(--primary-tint); color: var(--primary-strong);
+  font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit; white-space: nowrap;
+}
+.inline-confirm:hover:not(:disabled) { border-color: var(--primary); }
+.inline-confirm:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.inline-confirm:disabled { opacity: 0.55; cursor: default; }
 
 .cell-size { font-size: 12px; font-weight: 500; color: var(--text-2); }
 .cell-speed { font-size: 12px; font-weight: 560; color: var(--text-2); }
@@ -381,7 +409,7 @@ void mdiContentCopy;
 .progress-fill { height: 100%; border-radius: 99px; background: var(--primary); transition: width 900ms linear; }
 .progress.tone-complete .progress-fill { background: var(--success); }
 .progress.tone-error .progress-fill { background: var(--danger); }
-.progress.tone-waiting .progress-fill, .progress.tone-paused .progress-fill, .progress.tone-removing .progress-fill, .progress.tone-meta .progress-fill { background: var(--progress-muted); }
+.progress.tone-waiting .progress-fill, .progress.tone-paused .progress-fill, .progress.tone-removing .progress-fill, .progress.tone-meta .progress-fill, .progress.tone-confirm .progress-fill { background: var(--progress-muted); }
 .pct { flex: none; width: 34px; text-align: right; font-size: 11.5px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 .cell-status { display: flex; align-items: center; }
@@ -397,12 +425,16 @@ void mdiContentCopy;
 .status-pill.tone-waiting { color: var(--warn-text); background: var(--warn-bg); border-color: var(--warn-border); }
 .status-pill.tone-paused { color: var(--text-2); background: var(--surface-subtle); border-color: var(--border); }
 .status-pill.tone-removing { color: var(--text-3); background: var(--surface-subtle); border-color: var(--border); }
+.status-pill.tone-confirm { color: var(--warn-text); background: var(--warn-bg); border-color: var(--warn-border); }
 
 .cell-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0; opacity: 0; visibility: hidden; transition: opacity 120ms ease, visibility 120ms ease; }
 .task-row:hover .cell-actions, .task-row:focus-within .cell-actions, .task-row.is-menu-open .cell-actions, .task-row.is-selected .cell-actions { opacity: 1; visibility: visible; }
 .row-act { width: 30px; height: 30px; color: var(--text-2); border-radius: 5px; }
 .row-act:hover { background: var(--hover-strong); color: var(--text-1); }
 .row-act:disabled { opacity: 0.4; cursor: default; }
+.task-row.is-confirm .cell-actions { opacity: 1; visibility: visible; }
+.row-confirm { color: var(--primary-strong); }
+.row-confirm:hover:not(:disabled) { background: var(--primary-tint); color: var(--primary-strong); }
 
 @media (hover: none), (pointer: coarse) {
   .cell-actions { opacity: 1; visibility: visible; }
@@ -414,6 +446,7 @@ void mdiContentCopy;
   .name-sub:not(.is-error) { display: none; }
   .name-sub.is-error { height: 18px; }
   .inline-retry { height: 20px; padding: 0 5px; }
+  .inline-confirm { display: none; }
   .cell-progress { gap: 5px; }
   .pct { width: 28px; font-size: 11px; }
   .status-pill { padding: 0 5px; gap: 3px; font-size: 10.5px; }

@@ -10,6 +10,7 @@ import TaskDrawer from '@/components/TaskDrawer.vue';
 import NewTaskDialog from '@/components/NewTaskDialog.vue';
 import DeleteTaskDialog from '@/components/DeleteTaskDialog.vue';
 import DiagnosticsDialog from '@/components/DiagnosticsDialog.vue';
+import MagnetConfirmDialog from '@/components/MagnetConfirmDialog.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useTasksStore } from '@/stores/tasks';
 import { useSettingsStore } from '@/stores/settings';
@@ -165,6 +166,7 @@ onBeforeUnmount(() => {
       <NewTaskDialog v-if="auth.isAuthed" />
       <DeleteTaskDialog v-if="auth.isAuthed" />
       <DiagnosticsDialog v-if="auth.isAuthed" v-model="diagnosticsOpen" />
+      <MagnetConfirmDialog v-if="auth.isAuthed" />
     </template>
   </div>
 </template>
