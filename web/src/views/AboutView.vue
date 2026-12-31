@@ -248,7 +248,7 @@ onMounted(() => {
       <!-- 品牌 / 版本 -->
       <section class="hero-card panel">
         <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="40" height="40"><rect width="32" height="32" rx="8" fill="currentColor" /><path d="M16 7v12m0 0 4.6-4.6M16 19l-4.6-4.6M8.5 24.5h15" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <img src="/favicon.svg" width="40" height="40" alt="" />
         </div>
         <div class="hero-main">
           <div class="hero-title-row"><h2 class="hero-name">MoDL</h2><span class="hero-version">v{{ version }}</span><span class="hero-tag">原型</span></div>

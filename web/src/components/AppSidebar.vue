@@ -61,7 +61,7 @@ function onLogout(): void {
     <div class="brand-row">
       <RouterLink to="/downloads" class="brand" aria-label="MoDL 首页" @click="emit('navigate')">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="26" height="26"><rect width="32" height="32" rx="7" fill="currentColor" /><path d="M16 7v12m0 0 4.6-4.6M16 19l-4.6-4.6M8.5 24.5h15" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <img src="/favicon.svg" width="26" height="26" alt="" />
         </span>
         <span class="brand-text">MoDL</span>
       </RouterLink>

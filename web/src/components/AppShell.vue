@@ -118,10 +118,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onGlobalKeydown); 
             <AppIcon :path="mdiMenu" :size="22" />
           </button>
           <RouterLink to="/downloads" class="mobile-brand-mark" aria-label="MoDL 首页" @click="ui.setMobileNav(false)">
-            <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true">
-              <rect width="32" height="32" rx="7" fill="currentColor" />
-              <path d="M16 7v12m0 0 4.6-4.6M16 19l-4.6-4.6M8.5 24.5h15" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
+            <img src="/favicon.svg" width="24" height="24" alt="" />
           </RouterLink>
           <span class="mobile-page-title">{{ route.meta.title ?? 'MoDL' }}</span>
           <span class="mobile-bar-spacer" />

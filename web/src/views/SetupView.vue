@@ -67,7 +67,7 @@ onMounted(() => { void pwRef.value?.focus(); });
     <div class="auth-card">
       <div class="auth-brand">
         <span class="auth-logo" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="30" height="30"><rect width="32" height="32" rx="7" fill="currentColor" /><path d="M16 7v12m0 0 4.6-4.6M16 19l-4.6-4.6M8.5 24.5h15" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          <img src="/favicon.svg" width="30" height="30" alt="" />
         </span>
         <span class="auth-brand-name">MoDL</span>
         <span class="auth-brand-sub">fnOS 下载器 · 首次安装</span>
