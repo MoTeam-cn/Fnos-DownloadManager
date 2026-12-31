@@ -169,7 +169,7 @@ function onLogout(): void {
 .dot-danger .engine-dot { background: var(--danger); }
 .dot-idle .engine-dot { background: var(--text-3); }
 .engine-speed { font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.is-collapsed { padding-left: 8px; padding-right: 8px; }
+.is-collapsed { width: var(--sidebar-collapsed-w); padding-left: 8px; padding-right: 8px; }
 .is-collapsed .brand-row { justify-content: center; flex-direction: column; height: auto; padding: 12px 0 8px; gap: 6px; }
 .is-collapsed .brand-text, .is-collapsed .nav-text, .is-collapsed .nav-count, .is-collapsed .nav-label { display: none; }
 .is-collapsed .nav-item { justify-content: center; padding: 0; height: 40px; }
