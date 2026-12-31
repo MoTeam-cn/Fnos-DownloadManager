@@ -58,7 +58,8 @@
   --row-h: 54px;
   --task-head-h: 36px;
   /* 任务表：表头 / TaskRow / 骨架共用同一列网格；断点隐藏规则见文件末尾（表头与行必须同步）。 */
-  --task-cols: 32px minmax(120px, 1fr) 74px 108px 96px 88px 74px 62px 100px 64px;
+  --task-cols: 32px minmax(120px, 1fr) 68px 96px 88px 80px 72px 56px 96px 60px;
+  --task-gap: 8px;
   --task-pad: 0 8px 0 4px;
 }
 
@@ -123,20 +124,19 @@
 @media (max-width: 1200px) {
   :root {
     --sidebar-w: 212px;
-    --task-cols: 32px minmax(120px, 1fr) 74px 108px 96px 88px 74px 62px 64px;
+    --task-cols: 32px minmax(120px, 1fr) 68px 96px 88px 80px 72px 56px 60px;
   }
   .task-col-time { display: none !important; }
 }
 @media (max-width: 1100px) {
-  :root { --task-cols: 32px minmax(120px, 1fr) 74px 108px 96px 88px 74px 64px; }
+  :root { --task-cols: 32px minmax(120px, 1fr) 68px 96px 88px 80px 72px 60px; }
   .task-col-conn { display: none !important; }
 }
 @media (max-width: 860px) {
-  :root { --task-cols: 32px minmax(120px, 1fr) 104px 92px 80px 64px; }
+  :root { --task-cols: 32px minmax(88px, 1fr) 96px 88px 80px 60px; }
   .task-col-size, .task-col-eta { display: none !important; }
 }
 @media (max-width: 640px) {
-  :root { --task-cols: 30px minmax(0, 1fr) 84px 76px 44px; --task-pad: 0 6px 0 2px; }
+  :root { --task-cols: 30px minmax(0, 1fr) 88px 88px 56px; --task-pad: 0 6px 0 2px; }
   .task-col-speed { display: none !important; }
 }
-

@@ -527,7 +527,7 @@ void taskDisplayName;
 </template>
 
 <style scoped lang="scss">
-.page--tasks { padding: 22px 28px 16px; overflow: hidden; }
+.page--tasks { width: 100%; max-width: 1200px; margin: 0 auto; padding: 22px 28px 16px; overflow: hidden; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; flex: none; }
 .head-left { min-width: 0; }
 .title-row { display: flex; align-items: center; gap: 9px; min-height: 28px; }
@@ -575,7 +575,7 @@ void taskDisplayName;
 .dirs-guide-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: none; }
 .list-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; box-shadow: var(--panel-shadow); }
 .list-head {
-  flex: none; display: grid; grid-template-columns: var(--task-cols); align-items: center; column-gap: 2px;
+  flex: none; display: grid; grid-template-columns: var(--task-cols); align-items: center; column-gap: var(--task-gap, 8px);
   height: var(--task-head-h, 36px); padding: var(--task-pad); background: var(--surface-subtle);
   border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--text-3); letter-spacing: 0.02em;
 }
@@ -603,7 +603,7 @@ void taskDisplayName;
 .state-panel p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--text-3); max-width: 420px; }
 .empty-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
 .skeleton-list { padding: 0; }
-.skeleton-row { display: grid; grid-template-columns: var(--task-cols); align-items: center; column-gap: 2px; height: var(--row-h); padding: var(--task-pad); border-bottom: 1px solid var(--border-subtle); }
+.skeleton-row { display: grid; grid-template-columns: var(--task-cols); align-items: center; column-gap: var(--task-gap, 8px); height: var(--row-h); padding: var(--task-pad); border-bottom: 1px solid var(--border-subtle); }
 .sk { display: inline-block; background: var(--skeleton); border-radius: 4px; animation: sk-pulse 1.5s ease-in-out infinite; }
 .sk-check { width: 15px; height: 15px; border-radius: 4px; justify-self: center; margin-left: 0; }
 .sk-name-cell { display: flex; align-items: center; gap: 8px; min-width: 0; height: 100%; }
