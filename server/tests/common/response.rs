@@ -70,8 +70,7 @@ impl TestResponse {
             "error envelope missing: {}",
             self.text
         );
-        if self.envelope.is_some() {
-            let envelope = self.envelope.as_ref().unwrap();
+        if let Some(envelope) = self.envelope.as_ref() {
             assert_eq!(envelope["errno"], expected_status.as_u16());
             assert_eq!(envelope["msg"], self.error_message());
             assert!(
