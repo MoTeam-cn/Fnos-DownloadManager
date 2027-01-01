@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { VList, VListItem, VMenu, VVirtualScroll } from 'vuetify/components';
 import {
   mdiAlertCircleOutline, mdiAlertOutline, mdiArrowDown, mdiArrowUp, mdiCheckCircleOutline, mdiChevronDown, mdiClose,
-  mdiDeleteOutline, mdiDotsVertical, mdiFolderPlusOutline, mdiLoading, mdiMagnify, mdiPause, mdiPlay, mdiPlus, mdiRefresh, mdiRestart, mdiSort,
+  mdiDatabaseSearchOutline, mdiDeleteOutline, mdiDotsVertical, mdiFolderPlusOutline, mdiLoading, mdiMagnify, mdiPause, mdiPlay, mdiPlus, mdiRefresh, mdiRestart, mdiSort,
   mdiTrashCanOutline, mdiTrayArrowDown,
 } from '@mdi/js';
 import AppIcon from '@/components/AppIcon.vue';
@@ -15,6 +15,7 @@ import TaskMobileList from '@/components/TaskMobileList.vue';
 import BulkBar from '@/components/BulkBar.vue';
 import ResultBanner from '@/components/ResultBanner.vue';
 import UnfinishedExportDialog from '@/components/UnfinishedExportDialog.vue';
+import TaskMetaRecheckDialog from '@/components/TaskMetaRecheckDialog.vue';
 import { useTasksStore } from '@/stores/tasks';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
@@ -39,6 +40,7 @@ const actions = useTaskActions();
 const isMobile = useMobileLayout();
 const listPanelRef = ref<HTMLElement | null>(null);
 const showUnfinishedExport = ref(false);
+const showMetaRecheck = ref(false);
 
 const view = computed<TaskView>(() => (route.meta.view as TaskView | undefined) ?? 'downloads');
 const virtualRef = ref<InstanceType<typeof VVirtualScroll> | null>(null);
@@ -417,6 +419,14 @@ void taskDisplayName;
         </VMenu>
         <button
           v-if="view === 'failed'" type="button" class="btn btn--ghost btn--sm sort-btn unfinished-export-btn"
+          data-testid="open-meta-recheck"
+          :title="$t('按任务创建时间复查数据库中的任务记录，找出磁盘上已缺失的文件并导出找回清单')"
+          :aria-label="$t('复查任务记录')" @click="showMetaRecheck = true"
+        >
+          <AppIcon :path="mdiDatabaseSearchOutline" :size="16" /> {{ $t('复查任务记录') }}
+        </button>
+        <button
+          v-if="view === 'failed'" type="button" class="btn btn--ghost btn--sm sort-btn unfinished-export-btn"
           data-testid="open-unfinished-export"
           :title="$t('一键复制失败任务的全部文件清单，到 PikPakWeb 点「从剪贴板粘贴并查找」即可重新获取下载链接')"
           :aria-label="$t('导出失败文件')" @click="exportFailedFiles"
@@ -558,6 +568,7 @@ void taskDisplayName;
     </section>
 
     <UnfinishedExportDialog :show="showUnfinishedExport" @update:show="showUnfinishedExport = $event" />
+    <TaskMetaRecheckDialog :show="showMetaRecheck" @update:show="showMetaRecheck = $event" />
   </div>
 </template>
 

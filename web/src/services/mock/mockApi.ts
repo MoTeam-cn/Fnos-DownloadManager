@@ -6,7 +6,8 @@ import type {
   BulkOutcome, ClearDiagnosticsLogsResult, DebugLogEntry, DebugLogLevel, DebugLogStats, DemoScenario,
   DiagnosticsBundleDownload, DiagnosticsInfo, DiagnosticsLogsPayload, EngineInfo, HubEvent, MockDevTools, RpcScope,
   SetupStatus, SettingsPayload, Snapshot, SystemInfo, Task, TaskFile, TaskFileContext, TaskFileContextFile,
-  TaskFileContextReason, TaskFileContextStatus, TokenCreateInput, TokenSecretResult, TokensPayload,
+  TaskFileContextReason, TaskFileContextStatus, TaskMetaRecheckMissingEntry, TaskMetaRecheckResult, TokenCreateInput,
+  TokenSecretResult, TokensPayload,
 } from '@/types/api';
 import {
   AUTHORIZED_DIRS, DEFAULT_SETTINGS, MOCK_DB_VERSION, createSeedActivity, createSeedTasks, createSeedTokens, makeGid,
@@ -454,7 +455,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
     async getSystem(): Promise<SystemInfo> {
       await sleep(90);
       return {
-        version: '0.8.1',
+        version: '0.8.2',
         build: { sha: '9a3f1c2', date: '2026-12-30', profile: 'prototype', target: 'web-mock' },
         engine: clone(engine),
         started_at: startedAt,
@@ -585,6 +586,46 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
       return {
         gid, status, reason: null, taskStatus: task.status, dir: task.dir, dirExists: true, files,
         existingFiles, missingFiles, openFilePath, fileManagerPath, detailPaths, checkedAt,
+      };
+    },
+
+    async recheckTaskMeta(input: { from?: string; to?: string }): Promise<TaskMetaRecheckResult> {
+      await sleep(120);
+      const fromMs = input.from ? Date.parse(input.from) : NaN;
+      const toMs = input.to ? Date.parse(input.to) : NaN;
+      const inRange = (iso: string | null): boolean => {
+        if (!Number.isFinite(fromMs) && !Number.isFinite(toMs)) return true;
+        const ts = iso ? Date.parse(iso) : NaN;
+        if (!Number.isFinite(ts)) return false;
+        if (Number.isFinite(fromMs) && ts < fromMs) return false;
+        if (Number.isFinite(toMs) && ts > toMs) return false;
+        return true;
+      };
+      const records = db.tasks.filter((task) => inRange(task.addedAt));
+      const missingEntries: TaskMetaRecheckMissingEntry[] = [];
+      let present = 0;
+      let unchecked = 0;
+      const reasons = new Map<string, number>();
+      const bump = (code: string): void => { unchecked += 1; reasons.set(code, (reasons.get(code) ?? 0) + 1); };
+      for (const task of records) {
+        if (!task.dir) { bump('no_dir'); continue; }
+        if (!task.name) { bump('no_filename'); continue; }
+        // 原型演示：失败任务视为文件已不在磁盘；真实实现由后端读取文件系统。
+        if (task.status !== 'error') { present += 1; continue; }
+        const path = `${task.dir.replace(/[\\/]+$/, '')}/${task.name}`;
+        missingEntries.push({ gid: task.gid, addedAt: task.addedAt ?? '', source: task.kind, dir: task.dir, name: task.name, path });
+      }
+      missingEntries.sort((a, b) => a.addedAt.localeCompare(b.addedAt) || a.gid.localeCompare(b.gid));
+      return {
+        checkedAt: new Date().toISOString(),
+        from: input.from ?? null,
+        to: input.to ?? null,
+        total: records.length,
+        present,
+        missing: missingEntries.length,
+        unchecked,
+        missingEntries,
+        uncheckedReasons: [...reasons.entries()].map(([code, count]) => ({ code, count })).sort((a, b) => b.count - a.count || a.code.localeCompare(b.code)),
       };
     },
 

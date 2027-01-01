@@ -47,6 +47,38 @@ pub async fn load_task_meta(db: &SqlitePool) -> HashMap<String, TaskMeta> {
     }
 }
 
+/// All `task_meta` rows ordered by creation time (oldest first). DB errors are surfaced so
+/// callers such as the disk recheck can report them instead of silently returning empty data.
+pub async fn list_task_meta(db: &SqlitePool) -> Result<Vec<TaskMeta>, sqlx::Error> {
+    type Row = (
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT gid, added_at, source, options_json, confirm_state, metadata_gid FROM task_meta \
+         ORDER BY added_at ASC, gid ASC",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(gid, added_at, source, options_json, confirm_state, metadata_gid)| TaskMeta {
+                gid,
+                added_at,
+                source,
+                options_json,
+                confirm_state,
+                metadata_gid,
+            },
+        )
+        .collect())
+}
+
 pub async fn load_one_task_meta(db: &SqlitePool, gid: &str) -> Option<TaskMeta> {
     type Row = (
         String,

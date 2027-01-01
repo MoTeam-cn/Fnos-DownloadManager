@@ -16,8 +16,8 @@ pub use collection::{build_tasks, stats};
 pub use errors::engine_error_to_app;
 pub use magnet::reconcile_pending_magnets;
 pub use meta::{
-    load_one_task_meta, load_task_meta, record_task_meta, record_task_meta_full, remove_task_meta,
-    update_confirm_state, update_task_options,
+    list_task_meta, load_one_task_meta, load_task_meta, record_task_meta, record_task_meta_full,
+    remove_task_meta, update_confirm_state, update_task_options,
 };
 pub use model::{
     ApiErrorBody, OutcomeError, Snapshot, Task, TaskFile, TaskMeta, TaskStats, CONFIRM_CONFIRMED,

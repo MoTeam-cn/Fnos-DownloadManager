@@ -6,7 +6,7 @@ import type {
   AdminInfo, AddTaskOptions, AddTorrentOutcome, AddUriOutcome, ApiToken, AppSettings, AuthTokens, BulkAction,
   BulkOutcome, ClearDiagnosticsLogsResult, DebugLogLevel, DiagnosticsBundleDownload, DiagnosticsInfo,
   DiagnosticsLogsPayload, EngineInfo, HubEvent, RpcScope, SetupStatus, SettingsPayload, Snapshot, SystemInfo, Task,
-  TaskFileContext, TokenCreateInput, TokenSecretResult, TokensPayload,
+  TaskFileContext, TaskMetaRecheckResult, TokenCreateInput, TokenSecretResult, TokensPayload,
 } from '@/types/api';
 
 /**
@@ -318,6 +318,9 @@ export function createHttpApi(): ModlApi {
     },
     async getTaskFileContext(gid: string): Promise<TaskFileContext> {
       return raw<TaskFileContext>('GET', `/api/tasks/${encodeURIComponent(gid)}/file-context`);
+    },
+    async recheckTaskMeta(input: { from?: string; to?: string }): Promise<TaskMetaRecheckResult> {
+      return raw<TaskMetaRecheckResult>('GET', '/api/task-meta/recheck', { query: { from: input.from, to: input.to } });
     },
     async addUris(input: { urls: string[]; dir?: string; options?: AddTaskOptions }): Promise<AddUriOutcome[]> {
       const data = await raw<AddUriOutcome[] | { results: AddUriOutcome[] }>('POST', '/api/tasks/uri', {

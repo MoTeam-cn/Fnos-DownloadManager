@@ -86,6 +86,34 @@ export interface TaskFileContext {
   checkedAt: string;
 }
 
+export interface TaskMetaRecheckMissingEntry {
+  gid: string;
+  addedAt: string;
+  source: string | null;
+  dir: string;
+  name: string;
+  path: string;
+}
+
+export interface TaskMetaRecheckUncheckedReason {
+  /** no_dir / no_filename / awaiting_confirmation / no_authorized_dir / dir_not_authorized / path_unsafe / dir_unavailable / check_failed */
+  code: string;
+  count: number;
+}
+
+/** GET /api/task-meta/recheck：按任务创建时间复查 task_meta 记录的文件是否仍在磁盘上。 */
+export interface TaskMetaRecheckResult {
+  checkedAt: string;
+  from: string | null;
+  to: string | null;
+  total: number;
+  present: number;
+  missing: number;
+  unchecked: number;
+  missingEntries: TaskMetaRecheckMissingEntry[];
+  uncheckedReasons: TaskMetaRecheckUncheckedReason[];
+}
+
 export interface TaskStats {
   active: number;
   waiting: number;

@@ -26,6 +26,7 @@ pub mod router;
 pub mod schema;
 pub mod settings;
 pub mod state;
+pub mod task_meta_recheck;
 pub mod tasks;
 pub mod tokens;
 
