@@ -268,3 +268,62 @@ fn symlinked_targets_are_unchecked_not_missing() {
     assert_eq!(result.unchecked_reasons[0].code, PATH_UNSAFE);
     assert_eq!(result.unchecked_reasons[0].count, 2);
 }
+
+#[test]
+fn ltx_suffix_noise_maps_to_stripped_disk_names() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = root_of(&tmp);
+    let sub = root.join("sub");
+    std::fs::write(sub.join("plain.mp4"), b"plain").unwrap();
+    std::fs::write(sub.join("stripped.mp4"), b"stripped").unwrap();
+    let sub_text = paths::display_path(&sub);
+    let records = vec![
+        record(
+            "exact",
+            "2026-12-30T16:30:48Z",
+            &sub_text,
+            "plain.mp4",
+            None,
+        ),
+        record(
+            "ltx-space",
+            "2026-12-30T16:31:00Z",
+            &sub_text,
+            "stripped.mp4 LTX",
+            None,
+        ),
+        record(
+            "ltx-dot",
+            "2026-12-30T16:32:00Z",
+            &sub_text,
+            "stripped.mp4.ltx",
+            None,
+        ),
+        record(
+            "ltx-repeated",
+            "2026-12-30T16:33:00Z",
+            &sub_text,
+            "stripped.mp4_LTX ltx",
+            None,
+        ),
+        record(
+            "ltx-missing",
+            "2026-12-30T16:34:00Z",
+            &sub_text,
+            "gone.mp4 LTX",
+            None,
+        ),
+    ];
+    let result = run_recheck(&records, std::slice::from_ref(&root), None, None, "t");
+    assert_eq!(result.total, 5);
+    assert_eq!(result.present, 4);
+    assert_eq!(result.missing, 1);
+    assert_eq!(result.unchecked, 0);
+    assert_eq!(result.missing_entries.len(), 1);
+    assert_eq!(result.missing_entries[0].gid, "ltx-missing");
+    assert_eq!(result.missing_entries[0].name, "gone.mp4 LTX");
+    assert_eq!(
+        result.missing_entries[0].path,
+        paths::display_path(&sub.join("gone.mp4 LTX"))
+    );
+}

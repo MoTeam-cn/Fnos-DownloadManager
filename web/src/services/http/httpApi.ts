@@ -5,8 +5,8 @@ import { signedRequestHeaders } from './signing';
 import type {
   AdminInfo, AddTaskOptions, AddTorrentOutcome, AddUriOutcome, ApiToken, AppSettings, AuthTokens, BulkAction,
   BulkOutcome, ClearDiagnosticsLogsResult, DebugLogLevel, DiagnosticsBundleDownload, DiagnosticsInfo,
-  DiagnosticsLogsPayload, EngineInfo, HubEvent, RpcScope, SetupStatus, SettingsPayload, Snapshot, SystemInfo, Task,
-  TaskFileContext, TaskMetaRecheckResult, TokenCreateInput, TokenSecretResult, TokensPayload,
+  DiagnosticsLogsPayload, EngineInfo, HubEvent, LocalFilesResult, RpcScope, SetupStatus, SettingsPayload, Snapshot, SystemInfo,
+  Task, TaskFileContext, TaskMetaRecheckResult, TokenCreateInput, TokenSecretResult, TokensPayload,
 } from '@/types/api';
 
 /**
@@ -321,6 +321,9 @@ export function createHttpApi(): ModlApi {
     },
     async recheckTaskMeta(input: { from?: string; to?: string }): Promise<TaskMetaRecheckResult> {
       return raw<TaskMetaRecheckResult>('GET', '/api/task-meta/recheck', { query: { from: input.from, to: input.to } });
+    },
+    async scanLocalFiles(dir: string): Promise<LocalFilesResult> {
+      return raw<LocalFilesResult>('GET', '/api/local-files', { query: { dir } });
     },
     async addUris(input: { urls: string[]; dir?: string; options?: AddTaskOptions }): Promise<AddUriOutcome[]> {
       const data = await raw<AddUriOutcome[] | { results: AddUriOutcome[] }>('POST', '/api/tasks/uri', {

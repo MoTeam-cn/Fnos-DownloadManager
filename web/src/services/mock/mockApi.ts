@@ -6,8 +6,8 @@ import type {
   BulkOutcome, ClearDiagnosticsLogsResult, DebugLogEntry, DebugLogLevel, DebugLogStats, DemoScenario,
   DiagnosticsBundleDownload, DiagnosticsInfo, DiagnosticsLogsPayload, EngineInfo, HubEvent, MockDevTools, RpcScope,
   SetupStatus, SettingsPayload, Snapshot, SystemInfo, Task, TaskFile, TaskFileContext, TaskFileContextFile,
-  TaskFileContextReason, TaskFileContextStatus, TaskMetaRecheckMissingEntry, TaskMetaRecheckResult, TokenCreateInput,
-  TokenSecretResult, TokensPayload,
+  LocalFilesResult, TaskFileContextReason, TaskFileContextStatus, TaskMetaRecheckMissingEntry, TaskMetaRecheckResult,
+  TokenCreateInput, TokenSecretResult, TokensPayload,
 } from '@/types/api';
 import {
   AUTHORIZED_DIRS, DEFAULT_SETTINGS, MOCK_DB_VERSION, createSeedActivity, createSeedTasks, createSeedTokens, makeGid,
@@ -455,7 +455,7 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
     async getSystem(): Promise<SystemInfo> {
       await sleep(90);
       return {
-        version: '0.8.2',
+        version: '0.8.3',
         build: { sha: '9a3f1c2', date: '2026-12-30', profile: 'prototype', target: 'web-mock' },
         engine: clone(engine),
         started_at: startedAt,
@@ -589,6 +589,25 @@ export function createMockApi(): ModlApi & { dev: MockDevTools } {
       };
     },
 
+    async scanLocalFiles(dir: string): Promise<LocalFilesResult> {
+      await sleep(100);
+      const root = dir.replace(/\/+$/, '') || '/';
+      const prefix = root === '/' ? '/' : root + '/';
+      const files = db.tasks
+        .filter((task) => task.status === 'complete' && task.dir && (task.dir === root || task.dir.startsWith(prefix)))
+        .map((task) => {
+          const name = task.name || ('task-' + task.gid + '.mp4');
+          return { name, path: task.dir.replace(/\/+$/, '') + '/' + name, size: task.totalBytes || 0 };
+        });
+      return {
+        checkedAt: new Date().toISOString(),
+        root,
+        files,
+        total: files.length,
+        truncated: false,
+        skipped: { hidden: 0, system: 0, symlink: 0, unreadable: 0, depth: 0 },
+      };
+    },
     async recheckTaskMeta(input: { from?: string; to?: string }): Promise<TaskMetaRecheckResult> {
       await sleep(120);
       const fromMs = input.from ? Date.parse(input.from) : NaN;

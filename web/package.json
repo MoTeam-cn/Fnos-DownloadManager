@@ -1,7 +1,7 @@
 {
   "name": "modl-web",
   "private": true,
-  "version": "0.8.2",
+  "version": "0.8.3",
   "license": "GPL-2.0-only",
   "description": "MoDL — fnOS 下载管理器前端原型",
   "type": "module",
@@ -11,6 +11,7 @@
     "typecheck": "vue-tsc --noEmit",
     "test:unfinished": "node scripts/test-unfinished.mjs",
     "test:recheck": "node scripts/test-recheck.mjs",
+    "test:localfiles": "node scripts/test-local-files.mjs",
     "build:check": "npm run typecheck && npm run build"
   },
   "dependencies": {

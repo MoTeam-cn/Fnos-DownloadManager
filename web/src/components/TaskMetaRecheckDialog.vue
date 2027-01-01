@@ -217,7 +217,7 @@ function downloadTxt(): void {
             <AppIcon :path="mdiDatabaseSearchOutline" :size="16" />
             {{ checking ? $t('正在复查…') : $t('开始复查') }}
           </button>
-          <span class="recheck-run-hint">{{ $t('只读检查 task_meta 记录对应的文件是否存在；未授权或无法判断的记录不会计为缺失。') }}</span>
+          <span class="recheck-run-hint">{{ $t('只读检查 task_meta 记录对应的文件是否存在；文件名尾部带 LTX 时也会匹配去掉 LTX 的同名文件；未授权或无法判断的记录不会计为缺失。') }}</span>
         </div>
 
         <div v-if="error" class="recheck-error" role="alert" data-testid="meta-recheck-error">{{ error }}</div>

@@ -58,6 +58,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/snapshot", get(tasks::get_snapshot))
         .route("/api/task-meta/recheck", get(tasks::recheck_meta))
+        .route("/api/local-files", get(tasks::list_local_files))
         .route("/api/events", get(events::events))
         .route("/api/tasks/uri", post(tasks::add_uri))
         .route("/api/tasks/torrent", post(tasks::add_torrent))

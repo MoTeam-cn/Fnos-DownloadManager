@@ -15,6 +15,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::clock::{format_rfc3339, parse_rfc3339};
+use crate::ltx_suffix::strip_ltx_suffix;
 use crate::paths;
 use crate::tasks::{TaskMeta, CONFIRM_METADATA, CONFIRM_PENDING};
 
@@ -252,6 +253,16 @@ pub fn run_recheck(
             name: name.to_string(),
             path: paths::display_path(&clean_path),
         };
+        // A task named with trailing LTX noise may have been saved under the cleaned video name
+        // (PikPakWeb strips it before sending, and recovered files land without LTX).
+        let alt_path = strip_ltx_suffix(out).and_then(|alt| {
+            if !safe_out_name(&alt) {
+                return None;
+            }
+            let joined = clean_dir.join(&alt);
+            let path = paths::clean_absolute(&joined.to_string_lossy())?;
+            (path != clean_dir && path.starts_with(&clean_dir)).then_some(path)
+        });
         match real_dir(&clean_dir, &real_roots) {
             Ok(None) => {
                 missing += 1;
@@ -265,8 +276,17 @@ pub fn run_recheck(
             Ok(Some(real_dir)) => match entry_exists(&clean_path, &real_dir, &real_roots) {
                 Ok(true) => present += 1,
                 Ok(false) => {
-                    missing += 1;
-                    missing_entries.push(entry(out));
+                    let alt = alt_path
+                        .as_deref()
+                        .map(|path| entry_exists(path, &real_dir, &real_roots));
+                    match alt {
+                        Some(Ok(true)) => present += 1,
+                        Some(Err(code)) => skip(code),
+                        _ => {
+                            missing += 1;
+                            missing_entries.push(entry(out));
+                        }
+                    }
                 }
                 Err(code) => skip(code),
             },

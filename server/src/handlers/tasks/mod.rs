@@ -11,6 +11,7 @@ mod common;
 mod confirm;
 mod control;
 mod files;
+mod local_files;
 mod meta_recheck;
 mod read;
 mod types;
@@ -21,6 +22,7 @@ pub use bulk::bulk_tasks;
 pub use confirm::confirm_task;
 pub use control::{pause_all, pause_task, retry_task, unpause_all, unpause_task};
 pub use files::delete_task;
+pub use local_files::list_local_files;
 pub use meta_recheck::recheck_meta;
 pub use read::{get_snapshot, get_task, get_task_file_context};
 pub use types::{

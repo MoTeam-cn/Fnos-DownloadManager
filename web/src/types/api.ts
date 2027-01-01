@@ -114,6 +114,32 @@ export interface TaskMetaRecheckResult {
   uncheckedReasons: TaskMetaRecheckUncheckedReason[];
 }
 
+/** 本机文件扫描结果里的单个文件。 */
+export interface LocalFileEntry {
+  name: string;
+  path: string;
+  size: number;
+}
+
+/** 扫描时被跳过的条目计数（隐藏文件、系统文件、符号链接等）。 */
+export interface LocalFilesSkipped {
+  hidden: number;
+  system: number;
+  symlink: number;
+  unreadable: number;
+  depth: number;
+}
+
+/** GET /api/local-files?dir=：只读扫描授权目录，得到磁盘上实际存在的文件清单。 */
+export interface LocalFilesResult {
+  checkedAt: string;
+  root: string;
+  files: LocalFileEntry[];
+  total: number;
+  truncated: boolean;
+  skipped: LocalFilesSkipped;
+}
+
 export interface TaskStats {
   active: number;
   waiting: number;
