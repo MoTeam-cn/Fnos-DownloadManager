@@ -25,7 +25,7 @@ fn metadata_gid_is_hidden_and_unpause_is_blocked_until_confirmed() {
     let tasks = build_tasks(
         &[],
         &[paused_resolved_magnet()],
-        &[metadata_gid.clone()],
+        std::slice::from_ref(&metadata_gid),
         &meta,
     );
     assert_eq!(tasks.len(), 1, "only the resolved download is shown");

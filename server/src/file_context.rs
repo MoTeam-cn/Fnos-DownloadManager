@@ -5,7 +5,7 @@
 //! symlinked target, a path with `..`, or a path outside the task dir / authorized roots
 //! makes the whole context `unavailable` so no unsafe target is ever handed to the host.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 

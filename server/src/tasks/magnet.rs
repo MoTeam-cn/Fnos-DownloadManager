@@ -97,11 +97,8 @@ pub async fn reconcile_pending_magnets(
                     .bind(mgid)
                     .execute(&state.db)
                     .await;
-                    match inserted {
-                        Ok(_) => changed = true,
-                        Err(error) => {
-                            tracing::warn!(%error, %dgid, "failed to attach pending magnet state")
-                        }
+                    if let Err(error) = inserted {
+                        tracing::warn!(%error, %dgid, "failed to attach pending magnet state");
                     }
                 }
                 // A pre-existing row without a confirmation state (e.g. from an older
@@ -115,11 +112,8 @@ pub async fn reconcile_pending_magnets(
                     .bind(dgid)
                     .execute(&state.db)
                     .await;
-                    match updated {
-                        Ok(_) => changed = true,
-                        Err(error) => {
-                            tracing::warn!(%error, %dgid, "failed to mark magnet pending")
-                        }
+                    if let Err(error) = updated {
+                        tracing::warn!(%error, %dgid, "failed to mark magnet pending");
                     }
                 }
                 Some(_) => {}
@@ -131,13 +125,12 @@ pub async fn reconcile_pending_magnets(
             if let Some(draw) = followed_raw {
                 let status = draw.get("status").and_then(Value::as_str).unwrap_or("");
                 if matches!(status, "active" | "waiting") {
-                    match state.engine.call("aria2.pause", vec![json!(dgid)]).await {
-                        Ok(_) => changed = true,
-                        Err(error) => tracing::warn!(
+                    if let Err(error) = state.engine.call("aria2.pause", vec![json!(dgid)]).await {
+                        tracing::warn!(
                             %error,
                             %dgid,
                             "failed to hold magnet download for confirmation"
-                        ),
+                        );
                     }
                 }
             }
