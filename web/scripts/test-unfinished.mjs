@@ -1,6 +1,7 @@
 // Run with: node scripts/test-unfinished.mjs (from web/). Uses Node 24 native TypeScript stripping.
 import assert from 'node:assert/strict';
 import {
+  collectFailedFiles,
   collectUnfinished,
   formatUnfinishedExport,
   unfinishedExportName,
@@ -280,6 +281,75 @@ test('unfinishedExportName uses local time in modl-unfinished-YYYYMMDD-HHMMSS.tx
   assert.equal(unfinishedExportName(new Date(2027, 8, 9, 8, 7, 6)), 'modl-unfinished-20270909-080706.txt');
   assert.equal(unfinishedExportName(new Date(2026, 11, 31, 23, 59, 59)), 'modl-unfinished-20261231-235959.txt');
   assert.match(unfinishedExportName(), /^modl-unfinished-\d{8}-\d{6}\.txt$/);
+});
+
+test('collectFailedFiles includes all files of failed tasks (completed and unselected too), ignores other statuses', () => {
+  const failed = makeTask({
+    status: 'error',
+    name: 'fail-task',
+    dir: '/dl/fail',
+    files: [
+      makeFile({ name: 'done.mp4', path: '/dl/fail/done.mp4', length: 100, completedLength: 100 }),
+      makeFile({ name: 'partial.mp4', path: '/dl/fail/partial.mp4', length: 200, completedLength: 20 }),
+      makeFile({ name: 'skipped.mp4', path: '/dl/fail/skipped.mp4', length: 50, completedLength: 0, selected: false }),
+      makeFile({ name: 'unknown.bin', path: '/dl/fail/unknown.bin', length: 0, completedLength: 0 }),
+    ],
+  });
+  const active = makeTask({
+    status: 'active',
+    name: 'live-task',
+    files: [makeFile({ name: 'live.mp4', path: '/dl/live.mp4', length: 10, completedLength: 0 })],
+  });
+  const complete = makeTask({
+    status: 'complete',
+    name: 'done-task',
+    files: [makeFile({ name: 'ok.mp4', path: '/dl/ok.mp4', length: 10, completedLength: 10 })],
+  });
+  const collection = collectFailedFiles([failed, active, complete]);
+  assert.equal(collection.taskCount, 1);
+  assert.equal(collection.skippedTasks, 0);
+  assert.deepEqual(collection.statusCounts, { active: 0, waiting: 0, paused: 0, error: 1 });
+  assert.deepEqual(collection.entries.map((entry) => entry.name), ['done.mp4', 'partial.mp4', 'skipped.mp4', 'unknown.bin']);
+  assert.deepEqual(collection.entries.map((entry) => entry.size), [100, 200, 50, 0]);
+  assert.ok(collection.entries.every((entry) => entry.gid === failed.gid));
+});
+
+test('collectFailedFiles falls back to the task name, skips nameless empty tasks, and dedups entries', () => {
+  const noFiles = makeTask({ status: 'error', name: 'Magnet Fail', dir: '/dl/mag', files: [] });
+  const nameless = makeTask({ status: 'error', name: '', dir: '/dl/empty', files: [] });
+  const dup = makeTask({
+    status: 'error',
+    name: 'dup-task',
+    dir: '/dl/dup',
+    files: [
+      makeFile({ name: 'same.bin', path: '/dl/dup/same.bin', length: 5, completedLength: 0 }),
+      makeFile({ name: 'same.bin', path: '/dl/dup/same.bin', length: 5, completedLength: 5 }),
+    ],
+  });
+  const collection = collectFailedFiles([noFiles, nameless, dup]);
+  assert.equal(collection.taskCount, 3);
+  assert.equal(collection.skippedTasks, 1);
+  assert.deepEqual(
+    collection.entries.map((entry) => ({ name: entry.name, path: entry.path, size: entry.size })),
+    [
+      { name: 'Magnet Fail', path: '/dl/mag/Magnet Fail', size: 0 },
+      { name: 'same.bin', path: '/dl/dup/same.bin', size: 5 },
+    ],
+  );
+});
+
+test('collectFailedFiles output can be formatted for PikPakWeb with failed counts in the header', () => {
+  const failed = makeTask({
+    status: 'error',
+    name: 'task',
+    files: [makeFile({ name: 'a.mp4 ltx', path: '/dl/a.mp4 ltx', length: 9, completedLength: 9 })],
+  });
+  const text = formatUnfinishedExport(collectFailedFiles([failed]), new Date('2026-01-01T00:00:00.000Z'));
+  assert.equal(
+    text,
+    '# MODL-UNFINISHED-V1\n# exportedAt: 2026-01-01T00:00:00.000Z\n# tasks: 1\n# files: 1\n' +
+      '{"name":"a.mp4 ltx","path":"/dl/a.mp4 ltx","size":9}\n',
+  );
 });
 
 console.log(`\n${passed} tests passed`);

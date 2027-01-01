@@ -25,6 +25,8 @@ import {
   FILTER_LABELS, SORT_KEYS, TASK_FILTERS, sortLabelFor, taskDisplayName, totalSize as calcTotalSize,
 } from '@/utils/task';
 import { formatBytes, formatClock, formatSmartDateTime, formatSpeed } from '@/utils/format';
+import { copyText } from '@/utils/clipboard';
+import { collectFailedFiles, formatUnfinishedExport } from '@/utils/unfinished';
 import type { SortKey, Task, TaskFilter, TaskView } from '@/types/api';
 
 const route = useRoute();
@@ -248,6 +250,27 @@ async function manualRefresh(): Promise<void> {
   else ui.pushToast(tasks.loadError ?? tr('刷新失败，请稍后重试。'), { tone: 'error' });
 }
 
+/** 失败页「一键导出」：直接把所有失败任务的全部文件复制成清单，剪贴板不可用时退回弹窗。 */
+async function exportFailedFiles(): Promise<void> {
+  const collection = collectFailedFiles(tasks.tasks);
+  if (!collection.entries.length) {
+    ui.pushToast(tr('当前没有失败任务或可导出的文件'));
+    return;
+  }
+  const ok = await copyText(formatUnfinishedExport(collection, new Date()));
+  if (ok) {
+    ui.pushToast(
+      tr('已复制 {files} 个失败文件（{tasks} 个任务），到 PikPakWeb 点「从剪贴板粘贴并查找」', {
+        files: collection.entries.length,
+        tasks: collection.taskCount,
+      }),
+      { tone: 'success', duration: 4000 },
+    );
+    return;
+  }
+  showUnfinishedExport.value = true;
+}
+
 async function refreshDirs(): Promise<void> {
   await settings.load(true);
   if (settings.hasDirs) ui.pushToast(tr('授权目录已刷新'), { tone: 'success' });
@@ -393,12 +416,12 @@ void taskDisplayName;
           </VList>
         </VMenu>
         <button
-          v-if="view !== 'completed'" type="button" class="btn btn--ghost btn--sm sort-btn unfinished-export-btn"
+          v-if="view === 'failed'" type="button" class="btn btn--ghost btn--sm sort-btn unfinished-export-btn"
           data-testid="open-unfinished-export"
-          :title="$t('导出未完成任务中尚未下载完的文件，供粘贴到 PikPakWeb 找回下载链接')"
-          :aria-label="$t('导出未完成')" @click="showUnfinishedExport = true"
+          :title="$t('一键复制失败任务的全部文件清单，到 PikPakWeb 点「从剪贴板粘贴并查找」即可重新获取下载链接')"
+          :aria-label="$t('导出失败文件')" @click="exportFailedFiles"
         >
-          <AppIcon :path="mdiTrayArrowDown" :size="16" /> {{ $t('导出未完成') }}
+          <AppIcon :path="mdiTrayArrowDown" :size="16" /> {{ $t('导出失败文件') }}
         </button>
         <VMenu content-class="app-menu" location="bottom end" :offset="[0, 4]">
           <template #activator="{ props: menuProps }">

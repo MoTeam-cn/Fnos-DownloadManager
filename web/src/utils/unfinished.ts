@@ -18,6 +18,7 @@ export interface UnfinishedCollection {
 export const UNFINISHED_EXPORT_MAGIC = '# MODL-UNFINISHED-V1';
 
 const CONSIDERED_STATUSES: ReadonlySet<Task['status']> = new Set<Task['status']>(['active', 'waiting', 'paused', 'error']);
+const FAILED_STATUSES: ReadonlySet<Task['status']> = new Set<Task['status']>(['error']);
 
 function basename(path: string): string {
   const trimmed = path.replace(/[\\/]+$/, '');
@@ -31,14 +32,13 @@ function joinDir(dir: string, name: string): string {
   return base + '/' + name;
 }
 
-/**
- * 从任务列表收集未完成文件：
- * - 仅考虑 active / waiting / paused / error 任务（排除 complete / removing）；
- * - 每个任务只取 selected !== false 且尚未下载完的文件（length 为 0 视为未知大小，仍包含）；
- * - 任务没有任何可导出文件时，若任务名非空则回退为一条任务级条目，否则计入 skippedTasks；
- * - 按 name + NUL + path 去重，保留首次出现的条目与原始任务顺序。
- */
-export function collectUnfinished(tasks: Task[]): UnfinishedCollection {
+interface CollectOptions {
+  statuses: ReadonlySet<Task['status']>;
+  /** true 时取任务的全部文件（失败任务找回用）；false 时只取尚未下载完且未取消勾选的文件 */
+  allFiles: boolean;
+}
+
+function collect(tasks: Task[], options: CollectOptions): UnfinishedCollection {
   const entries: UnfinishedEntry[] = [];
   const seen = new Set<string>();
   const statusCounts = { active: 0, waiting: 0, paused: 0, error: 0 };
@@ -46,14 +46,16 @@ export function collectUnfinished(tasks: Task[]): UnfinishedCollection {
   let skippedTasks = 0;
 
   for (const task of tasks) {
-    if (!CONSIDERED_STATUSES.has(task.status)) continue;
+    if (!options.statuses.has(task.status)) continue;
     taskCount += 1;
     statusCounts[task.status as keyof typeof statusCounts] += 1;
 
     const fileEntries: UnfinishedEntry[] = [];
     for (const file of task.files ?? []) {
-      if (file.selected === false) continue;
-      if (file.length > 0 && file.completedLength >= file.length) continue;
+      if (!options.allFiles) {
+        if (file.selected === false) continue;
+        if (file.length > 0 && file.completedLength >= file.length) continue;
+      }
       const name = file.name || basename(file.path);
       const path = file.path || joinDir(task.dir, name);
       fileEntries.push({ gid: task.gid, name, path, size: file.length || 0 });
@@ -78,6 +80,26 @@ export function collectUnfinished(tasks: Task[]): UnfinishedCollection {
   }
 
   return { entries, taskCount, skippedTasks, statusCounts };
+}
+
+/**
+ * 从任务列表收集未完成文件：
+ * - 仅考虑 active / waiting / paused / error 任务（排除 complete / removing）；
+ * - 每个任务只取 selected !== false 且尚未下载完的文件（length 为 0 视为未知大小，仍包含）；
+ * - 任务没有任何可导出文件时，若任务名非空则回退为一条任务级条目，否则计入 skippedTasks；
+ * - 按 name + NUL + path 去重，保留首次出现的条目与原始任务顺序。
+ */
+export function collectUnfinished(tasks: Task[]): UnfinishedCollection {
+  return collect(tasks, { statuses: CONSIDERED_STATUSES, allFiles: false });
+}
+
+/**
+ * 失败页「一键导出」：收集所有失败任务（status === 'error'）中的全部文件。
+ * 与 collectUnfinished 不同，不过滤已完成文件或未勾选文件：失败任务里的每个文件都要重新找回。
+ * 无文件列表的任务仍以任务名回退一条，否则计入 skippedTasks。
+ */
+export function collectFailedFiles(tasks: Task[]): UnfinishedCollection {
+  return collect(tasks, { statuses: FAILED_STATUSES, allFiles: true });
 }
 
 /**

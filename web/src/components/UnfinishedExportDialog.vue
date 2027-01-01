@@ -7,7 +7,7 @@ import AppIcon from '@/components/AppIcon.vue';
 import { useTasksStore } from '@/stores/tasks';
 import { useUiStore } from '@/stores/ui';
 import { copyText } from '@/utils/clipboard';
-import { collectUnfinished, formatUnfinishedExport, unfinishedExportName } from '@/utils/unfinished';
+import { collectFailedFiles, formatUnfinishedExport, unfinishedExportName } from '@/utils/unfinished';
 import type { UnfinishedCollection } from '@/utils/unfinished';
 
 const props = defineProps<{ show: boolean }>();
@@ -31,7 +31,7 @@ watch(() => props.show, (shown) => {
   if (shown) exportedAt.value = new Date();
 });
 
-const collection = computed<UnfinishedCollection>(() => (props.show ? collectUnfinished(tasks.tasks) : EMPTY_COLLECTION));
+const collection = computed<UnfinishedCollection>(() => (props.show ? collectFailedFiles(tasks.tasks) : EMPTY_COLLECTION));
 const exportText = computed(() => formatUnfinishedExport(collection.value, exportedAt.value));
 const hasEntries = computed(() => collection.value.entries.length > 0);
 
@@ -55,7 +55,7 @@ function selectAll(): void {
 async function copyList(): Promise<void> {
   if (!hasEntries.value) return;
   const ok = await copyText(exportText.value);
-  if (ok) ui.pushToast(tr('已复制未完成清单，可粘贴到 PikPakWeb'), { tone: 'success' });
+  if (ok) ui.pushToast(tr('已复制失败文件清单，可粘贴到 PikPakWeb 点「从剪贴板粘贴并查找」'), { tone: 'success' });
   else ui.pushToast(tr('复制失败，请手动选择文本复制。'), { tone: 'error' });
 }
 
@@ -70,7 +70,7 @@ function downloadTxt(): void {
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-  ui.pushToast(tr('未完成清单已导出为 .txt 文件'), { tone: 'success' });
+  ui.pushToast(tr('失败文件清单已导出为 .txt 文件'), { tone: 'success' });
 }
 </script>
 
@@ -82,8 +82,8 @@ function downloadTxt(): void {
           <AppIcon :path="mdiTrayArrowDown" :size="21" />
         </span>
         <div class="dialog-head-text">
-          <h2 class="dialog-title">{{ $t('导出未完成清单') }}</h2>
-          <p class="dialog-sub">{{ $t('未完成任务 {tasks} 个 · 未完成文件 {files} 个', { tasks: collection.taskCount, files: collection.entries.length }) }}</p>
+          <h2 class="dialog-title">{{ $t('导出失败文件清单') }}</h2>
+          <p class="dialog-sub">{{ $t('失败任务 {tasks} 个 · 文件 {files} 个', { tasks: collection.taskCount, files: collection.entries.length }) }}</p>
         </div>
         <button type="button" class="icon-btn dialog-close" :aria-label="$t('关闭')" @click="close">
           <AppIcon :path="mdiClose" :size="20" />
@@ -91,17 +91,7 @@ function downloadTxt(): void {
       </header>
 
       <div class="dialog-body">
-        <p class="unfinished-lead">{{ $t('把未完成任务中尚未下载完的文件导出成清单，整段粘贴到 PikPakWeb 的「按清单找回」，即可自动匹配文件并重新获取下载链接，再发送回 NAS。') }}</p>
-
-        <div class="unfinished-status" aria-live="off">
-          <span class="status-item">{{ $t('下载中') }} <b>{{ collection.statusCounts.active }}</b></span>
-          <span class="status-sep" aria-hidden="true">·</span>
-          <span class="status-item">{{ $t('等待中') }} <b>{{ collection.statusCounts.waiting }}</b></span>
-          <span class="status-sep" aria-hidden="true">·</span>
-          <span class="status-item">{{ $t('已暂停') }} <b>{{ collection.statusCounts.paused }}</b></span>
-          <span class="status-sep" aria-hidden="true">·</span>
-          <span class="status-item">{{ $t('失败') }} <b>{{ collection.statusCounts.error }}</b></span>
-        </div>
+        <p class="unfinished-lead">{{ $t('把失败任务中的全部文件导出成清单，整段粘贴到 PikPakWeb 的「按清单找回」，即可自动匹配文件并重新获取下载链接，再发送回 NAS。') }}</p>
 
         <div v-if="collection.skippedTasks > 0" class="unfinished-skip" role="note">
           <AppIcon :path="mdiTrayArrowDown" :size="15" />
@@ -110,12 +100,12 @@ function downloadTxt(): void {
 
         <div v-if="!hasEntries" class="unfinished-empty" role="status">
           <AppIcon :path="mdiTrayArrowDown" :size="22" />
-          <span>{{ $t('当前没有未完成的任务。') }}</span>
+          <span>{{ $t('当前没有失败任务。') }}</span>
         </div>
 
         <textarea
           ref="textareaRef" class="unfinished-text" data-testid="unfinished-export-text"
-          :value="exportText" :aria-label="$t('未完成清单文本（只读）')" :aria-readonly="true"
+          :value="exportText" :aria-label="$t('失败文件清单文本（只读）')" :aria-readonly="true"
           readonly spellcheck="false" autocomplete="off"
           @focus="selectAll" @click="selectAll"
         />
