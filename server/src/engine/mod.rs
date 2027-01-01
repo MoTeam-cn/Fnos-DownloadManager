@@ -630,6 +630,10 @@ fn build_conf(
         format!("rpc-secret={secret}"),
         "continue=true".to_string(),
         "save-session-interval=30".to_string(),
+        // aria2's save-session writes only unfinished tasks by default. force-save also
+        // keeps completed results in the session so tellStopped can return them after
+        // the app/engine restarts (the design promises stopped tasks stay visible).
+        "force-save=true".to_string(),
         format!("save-session={session}"),
         format!("input-file={session}"),
         format!("state-dir={state}"),
@@ -721,6 +725,7 @@ mod tests {
             "continue=true",
             "state-dir=/data/aria2-state",
             "save-session-interval=30",
+            "force-save=true",
             "save-session=/data/aria2.session",
             "input-file=/data/aria2.session",
             "max-concurrent-downloads=5",
