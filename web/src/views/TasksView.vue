@@ -14,6 +14,7 @@ import TaskRow from '@/components/TaskRow.vue';
 import TaskMobileList from '@/components/TaskMobileList.vue';
 import BulkBar from '@/components/BulkBar.vue';
 import ResultBanner from '@/components/ResultBanner.vue';
+import UnfinishedExportDialog from '@/components/UnfinishedExportDialog.vue';
 import { useTasksStore } from '@/stores/tasks';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
@@ -35,6 +36,7 @@ const ui = useUiStore();
 const actions = useTaskActions();
 const isMobile = useMobileLayout();
 const listPanelRef = ref<HTMLElement | null>(null);
+const showUnfinishedExport = ref(false);
 
 const view = computed<TaskView>(() => (route.meta.view as TaskView | undefined) ?? 'downloads');
 const virtualRef = ref<InstanceType<typeof VVirtualScroll> | null>(null);
@@ -390,6 +392,14 @@ void taskDisplayName;
             />
           </VList>
         </VMenu>
+        <button
+          v-if="view !== 'completed'" type="button" class="btn btn--ghost btn--sm sort-btn unfinished-export-btn"
+          data-testid="open-unfinished-export"
+          :title="$t('导出未完成任务中尚未下载完的文件，供粘贴到 PikPakWeb 找回下载链接')"
+          :aria-label="$t('导出未完成')" @click="showUnfinishedExport = true"
+        >
+          <AppIcon :path="mdiTrayArrowDown" :size="16" /> {{ $t('导出未完成') }}
+        </button>
         <VMenu content-class="app-menu" location="bottom end" :offset="[0, 4]">
           <template #activator="{ props: menuProps }">
             <button type="button" class="icon-btn toolbar-icon" v-bind="menuProps" :aria-label="$t('更多列表操作')" :title="$t('更多操作')">
@@ -523,6 +533,8 @@ void taskDisplayName;
         />
       </template>
     </section>
+
+    <UnfinishedExportDialog :show="showUnfinishedExport" @update:show="showUnfinishedExport = $event" />
   </div>
 </template>
 
@@ -567,6 +579,7 @@ void taskDisplayName;
 .toolbar-icon { width: 30px; height: 30px; color: var(--text-2); }
 .toolbar-icon:hover:not(:disabled) { background: var(--hover); color: var(--text-1); }
 .sort-btn { height: 30px; padding: 0 6px 0 8px; font-size: 12.5px; }
+.unfinished-export-btn { height: 30px; padding: 0 6px 0 8px; font-size: 12.5px; flex: none; white-space: nowrap; }
 .dirs-guide { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--warn-border); background: var(--warn-bg); color: var(--warn-text); border-radius: 8px; font-size: 12.5px; }
 .dirs-guide-text { min-width: 0; }
 .dirs-guide strong { font-weight: 600; }
@@ -651,7 +664,9 @@ void taskDisplayName;
   .toolbar > .chips { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
   .toolbar > .chips::-webkit-scrollbar { display: none; }
   .chip { flex: none; height: 34px; }
+  .toolbar-right { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
   .sort-btn { height: 34px; }
+  .unfinished-export-btn { height: 34px; }
   .toolbar-icon { width: 36px; height: 36px; }
   .dirs-guide { margin-bottom: 4px; }
   .bulkbar { margin-bottom: 6px; }
