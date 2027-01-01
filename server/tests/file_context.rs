@@ -134,7 +134,7 @@ async fn file_context_reports_available_partial_and_missing() {
     let single_gid = add_uri_task(&h, &root, "https://example.com/single.mkv").await;
     h.fake.set_status(&single_gid, "complete");
     h.fake
-        .set_task_files(&single_gid, &root, &[single_text.clone()]);
+        .set_task_files(&single_gid, &root, std::slice::from_ref(&single_text));
     let one = h
         .get(&format!("/api/tasks/{single_gid}/file-context"))
         .send()
@@ -171,7 +171,8 @@ async fn file_context_rejects_traversal_outside_roots_and_revoked_dirs() {
     h.fake.set_status(&gid, "complete");
 
     // A file outside the authorized root is never checked or echoed.
-    h.fake.set_task_files(&gid, &root, &[secret_text.clone()]);
+    h.fake
+        .set_task_files(&gid, &root, std::slice::from_ref(&secret_text));
     let outside = h
         .get(&format!("/api/tasks/{gid}/file-context"))
         .send()
@@ -193,7 +194,8 @@ async fn file_context_rejects_traversal_outside_roots_and_revoked_dirs() {
 
     // `..` is rejected even when it would resolve inside the root.
     let traversal = format!("{root}/../outside/secret.bin");
-    h.fake.set_task_files(&gid, &root, &[traversal.clone()]);
+    h.fake
+        .set_task_files(&gid, &root, std::slice::from_ref(&traversal));
     let escaped = h
         .get(&format!("/api/tasks/{gid}/file-context"))
         .send()
@@ -227,7 +229,8 @@ async fn file_context_rejects_traversal_outside_roots_and_revoked_dirs() {
     let good = h.root.join("good.bin");
     std::fs::write(&good, b"ok").unwrap();
     let good_text = good.to_string_lossy().into_owned();
-    h.fake.set_task_files(&gid, &root, &[good_text.clone()]);
+    h.fake
+        .set_task_files(&gid, &root, std::slice::from_ref(&good_text));
     let before = h
         .get(&format!("/api/tasks/{gid}/file-context"))
         .send()
