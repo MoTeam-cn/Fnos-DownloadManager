@@ -30,7 +30,7 @@
 ```text
 packaging/fnos-arm/
 ├── manifest                  # 应用元数据（service_port=16800，arm）
-├── ICON.PNG / ICON_256.PNG   # 64x64 / 256x256 包图标（MoDL 下载箭头，teal 圆角）
+├── ICON.PNG / ICON_256.PNG   # 64x64 / 256x256 包图标（MoDL M 形标，深色圆角底 + teal 字形）
 ├── app/
 │   ├── aria2/aria2-next      # Aria2 Next v3.1.5 官方 linux-aarch64 二进制（sha256 726910b2…）
 │   ├── aria2/README.md       # 版本 / 来源 / sha256 / 许可证说明
@@ -62,7 +62,7 @@ packaging/fnos-arm/
 - `config/privilege`：仅 `{"defaults":{"run-as":"package"}}`，不加 root、不加 `join-groups`。
 - `config/resource`：`{}`。v1 不声明 `data-share`，不声明 `api-scope`；下载目录只认 fnOS 授权目录（`TRIM_DATA_ACCESSIBLE_PATHS`），由 `disable_authorization_path=false` 在应用设置里显示授权目录入口。
 - `wizard/install`：三个 `type: tips` 的提示（去应用设置添加授权目录；默认 16800 / 首次设置管理员密码，可在登录后「设置 → 网络」改端口并重启；改端口后桌面图标/端口检查仍指向 16800，需直接 URL 访问）。不含任何字段，不产生向导变量。
-- 图标：自绘 MoDL 下载箭头（teal 圆角方块 + 白色箭头/托盘），sRGB ICC，超采样后缩小；根目录与 `app/ui/images/` 两套一致；全部小于 1024 KB。
+- 图标：自绘 MoDL M 形标志（深色圆角底 + teal 字形，与页面 BrandLogo 同源）；根目录 `ICON.PNG`/`ICON_256.PNG` 与 `app/ui/images/icon_64.png`/`icon_256.png` 两套逐字节一致（后者是 `ui/config` 中 `icon: images/icon_{0}.png` 真正加载的图标）；全部小于 1024 KB。
 
 ## 生命周期（`cmd/main`）
 
@@ -115,7 +115,7 @@ packaging/fnos-arm/
 5. **`server/modl-server`**：8,639,912 字节，SHA-256 `48b8a164d994f3ac24cb90779b7122cd942e81d942432206703c1d3274f69c04`；ELF64 little-endian aarch64（e_machine=183，`7f 45 4c 46 02 01 01 03 … b7 00`）；外层 `app.tgz` 内 `server/modl-server` 的 size/sha 与源二进制及任务给定值一致。构建：cargo-zigbuild 0.25.1 + Zig 0.15.2，rustc 1.94.1，`aarch64-unknown-linux-gnu`（glibc 2.30 目标 `.2.30`），内嵌 `build.sha=d24b524` / `date=2026-12-31T01:33:15+08:00`，含静态 SPA/CSP；完整 server 文档见 `app/server/README.md`（与仓库 `server/README.md` 同步）。
 6. **`aria2-next`**：官方 v3.1.5 `aria2-next-3.1.5-linux-aarch64`，18,295,512 字节，SHA-256 `726910b2a0d40579e47bbdfb3223d29d2d64c15c0f41fa6cd1eca28eaa779416`；与官方 `aria2-next-3.1.5-checksums.sha256` 对应行及 GitHub release asset digest 一致；ELF aarch64。
 7. **刷新后的前端（最终 web/dist）**：`app/web/` 21 文件、954,206 字节；`js/app.3b4b7dc0.js` 125,412 字节，SHA-256 `62b6963a6c56b351c2bd826aa4dac77497d6601dbb94fd2aa23e2e09235b2bd1`；`web/index.html` 870 字节，SHA-256 `9b197350e54a8af8e0c02ad84e90b7a91aca6782ddeeadbf1d5a2ea58967dd24`；本轮变更的 hash 文件为 `js/app.3b4b7dc0.js`、`js/runtime.903789e1.js`、`js/540.102ab9c6.chunk.js`、`js/759.73bddbd5.chunk.js`、`css/app.47bbeac6.css`、`css/540.17bba9c4.css`、`css/759.1f09e3d9.css`、`index.html`；旧 hash 已清除。生产 bundle 默认走 http API。
-8. 图标：`ICON.PNG`/`icon_64.png` = 3756 字节，SHA-256 `c02ca3c59d81d9ec07d0e593801e2ffbb0df024d4d311c9598425b83c5ab9565`；`ICON_256.PNG`/`icon_256.png` = 11822 字节，SHA-256 `6c6a2b3bab112cc50c1fa0b34511e423936d4ac720ff09b7c712b809f165a9b7`。
+8. 图标：`ICON.PNG`/`icon_64.png` = 3335 字节，SHA-256 `222b16e22a606c022252942d0e68d1b531b7d104f41c6aaed973703f12381cb6`；`ICON_256.PNG`/`icon_256.png` = 14913 字节，SHA-256 `38dbdee8bdbbae632efe1c6f72abc7bb301f673b23ff6ffa5fc25754c84a4cdc`。
 9. `python packaging/tools/verify_fpk.py packaging/fnos-arm/modl.fpk --build-sha d24b524` → 输出 `OK packaging/fnos-arm/modl.fpk: platform=arm members=19/40 fpk_sha256=e32f634ba344323ee2f826a4600bfd36840bbe600b45cd6e64a229d68110db5d`。
 
 ## 许可

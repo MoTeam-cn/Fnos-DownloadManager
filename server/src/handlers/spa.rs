@@ -9,21 +9,13 @@ use std::path::{Path, PathBuf};
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::header::{self, HeaderValue};
-use axum::http::uri::Authority;
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 
 use crate::error::AppError;
 use crate::state::AppState;
-
-/// CSP for static responses. frame-ancestors is appended per request (fnOS iframe support).
-const CSP_PREFIX: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ";
-/// index.html (and any HTML) must never be cached.
-const CACHE_INDEX: &str = "no-cache, no-store, must-revalidate";
-/// Content-hashed JS/CSS/font assets are immutable for a year.
-const CACHE_IMMUTABLE: &str = "public, max-age=31536000, immutable";
-/// Other static files revalidate each time.
-const CACHE_REVALIDATE: &str = "no-cache";
+mod csp;
+use csp::*;
 
 /// True for API-space paths that the SPA fallback must never answer.
 /// /api, /api/..., /jsonrpc, /jsonrpc/...; /apiary or /jsonrpcx are normal SPA paths.
@@ -265,59 +257,6 @@ fn decode_path(raw: &str) -> Option<String> {
     None
 }
 
-/// CSP frame-ancestors: 'self' plus the request Host on any port, for both http and https.
-/// (fnOS embeds the app in an iframe on the same host, usually a different port.)
-fn frame_ancestors_for_host(host: Option<&str>) -> String {
-    let Some(raw) = host.map(str::trim).filter(|value| !value.is_empty()) else {
-        return "'self'".to_string();
-    };
-    let Ok(authority) = raw.parse::<Authority>() else {
-        return "'self'".to_string();
-    };
-    let hostname = authority
-        .host()
-        .trim_start_matches('[')
-        .trim_end_matches(']');
-    if hostname.is_empty()
-        || hostname.len() > 255
-        || !hostname
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | ':' | '%'))
-    {
-        return "'self'".to_string();
-    }
-    let authority = if hostname.contains(':') {
-        format!("[{hostname}]")
-    } else {
-        hostname.to_string()
-    };
-    format!("'self' http://{authority}:* https://{authority}:*")
-}
-
-/// Full CSP value for static responses; MODL_FRAME_ANCESTORS overrides only frame-ancestors.
-pub fn csp_for(state: &AppState, host: Option<&str>) -> String {
-    let frame_ancestors = match state.config.frame_ancestors.as_deref().map(str::trim) {
-        Some(custom)
-            if !custom.is_empty()
-                && HeaderValue::from_str(custom).is_ok()
-                && !custom.contains(['\r', '\n']) =>
-        {
-            custom.to_string()
-        }
-        _ => frame_ancestors_for_host(host),
-    };
-    format!("{CSP_PREFIX}{frame_ancestors}")
-}
-
-fn attach_csp(response: &mut Response, state: &AppState, host: Option<&str>) {
-    if let Ok(value) = HeaderValue::from_str(&csp_for(state, host)) {
-        response.headers_mut().insert(
-            header::HeaderName::from_static("content-security-policy"),
-            value,
-        );
-    }
-}
-
 fn file_response(
     state: &AppState,
     host: Option<&str>,
@@ -355,115 +294,4 @@ fn static_error(state: &AppState, host: Option<&str>, error: AppError) -> Respon
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn api_space_detection() {
-        for path in [
-            "/api",
-            "/api/",
-            "/api/nope",
-            "/api/tasks/x",
-            "/jsonrpc",
-            "/jsonrpc/",
-            "/jsonrpc/x",
-        ] {
-            assert!(is_api_path(path), "{path} should be API space");
-        }
-        for path in ["/", "/downloads", "/apiary", "/jsonrpcx", "/js/app.js"] {
-            assert!(!is_api_path(path), "{path} should be SPA space");
-        }
-    }
-
-    #[test]
-    fn path_decoding_is_repeated_and_rejects_traversal() {
-        assert_eq!(decode_path("/js/app.js").as_deref(), Some("/js/app.js"));
-        assert_eq!(decode_path("/js/a%20b.js").as_deref(), Some("/js/a b.js"));
-        assert_eq!(
-            decode_path("/%2e%2e/secret.txt").as_deref(),
-            Some("/../secret.txt")
-        );
-        assert_eq!(
-            decode_path("/%252e%252e%252fsecret.txt").as_deref(),
-            Some("/../secret.txt")
-        );
-        assert_eq!(decode_path("/%2525252e/x"), None);
-        assert!(sanitize_decoded("/").unwrap().is_empty());
-        assert_eq!(sanitize_decoded("/js/app.js").as_deref(), Some("js/app.js"));
-        assert_eq!(sanitize_decoded("/a//b.js").as_deref(), Some("a/b.js"));
-        // "/etc/passwd" is just a file named etc/passwd inside the web root; an encoded or doubled
-        // leading slash ("/%2fetc/passwd" -> "//etc/passwd") is absolute and rejected below.
-        assert_eq!(
-            sanitize_decoded("/etc/passwd").as_deref(),
-            Some("etc/passwd")
-        );
-        for bad in [
-            "/../secret.txt",
-            "/js/../secret.txt",
-            "/..",
-            "/%2e%2e/secret.txt",
-            "//etc/passwd",
-            "/C:/Windows/win.ini",
-            "/a\\b.txt",
-            "/index.html%00.txt",
-            "/js/../api/snapshot",
-        ] {
-            let decoded = decode_path(bad).unwrap_or_default();
-            assert!(
-                sanitize_decoded(&decoded).is_none(),
-                "{bad} should be rejected"
-            );
-        }
-    }
-
-    #[test]
-    fn hashed_asset_detection() {
-        assert!(hashed_name("js/app.5973b82f.js"));
-        assert!(hashed_name("js/runtime.65a1f8c8.js"));
-        assert!(hashed_name("css/188.c11b4205.css"));
-        assert!(hashed_name("assets/index-9f8e7d6c.js"));
-        assert!(!hashed_name("js/plain.js"));
-        assert!(!hashed_name("favicon.svg"));
-        assert!(!hashed_name("js/app.min.js"));
-    }
-
-    #[test]
-    fn mime_types() {
-        assert!(mime_for(Path::new("a.html")).starts_with("text/html"));
-        assert!(mime_for(Path::new("a.js")).contains("javascript"));
-        assert!(mime_for(Path::new("a.css")).starts_with("text/css"));
-        assert_eq!(mime_for(Path::new("a.svg")), "image/svg+xml");
-        assert_eq!(mime_for(Path::new("a.woff2")), "font/woff2");
-        assert_eq!(mime_for(Path::new("a.ico")), "image/x-icon");
-        assert_eq!(mime_for(Path::new("a.bin")), "application/octet-stream");
-    }
-
-    #[test]
-    fn frame_ancestors_from_host() {
-        assert_eq!(
-            frame_ancestors_for_host(Some("nas.local:16800")),
-            "'self' http://nas.local:* https://nas.local:*"
-        );
-        assert_eq!(
-            frame_ancestors_for_host(Some("127.0.0.1:16800")),
-            "'self' http://127.0.0.1:* https://127.0.0.1:*"
-        );
-        assert_eq!(
-            frame_ancestors_for_host(Some("[::1]:16800")),
-            "'self' http://[::1]:* https://[::1]:*"
-        );
-        assert_eq!(
-            frame_ancestors_for_host(Some("example.com")),
-            "'self' http://example.com:* https://example.com:*"
-        );
-        for bad in [
-            None,
-            Some(""),
-            Some("bad host:1"),
-            Some("nas.local:16800 evil"),
-        ] {
-            assert_eq!(frame_ancestors_for_host(bad), "'self'");
-        }
-    }
-}
+mod tests;
