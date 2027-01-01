@@ -10,12 +10,13 @@ use serde_json::Value;
 use tokio::process::{Child, Command};
 
 use super::config::{
-    aria2_state_dir, build_conf, ensure_session_file, ensure_state_dir, pick_free_loopback_port,
-    write_conf_file,
+    aria2_state_dir, backup_session_file, build_conf, ensure_session_file, ensure_state_dir,
+    pick_free_loopback_port, write_conf_file,
 };
 #[cfg(windows)]
 use super::constants::WINDOWS_CREATE_NO_WINDOW;
 use super::constants::{READY_TIMEOUT, RESTART_BASE_MS, RESTART_MAX_MS};
+use super::orphan::{arm_parent_death_signal, reap_orphan_aria2};
 use super::rpc::{self, Endpoint};
 use super::state::Aria2Manager;
 
@@ -71,6 +72,17 @@ impl Aria2Manager {
                 }
                 continue;
             }
+            match backup_session_file(&self.inner.session_path) {
+                Ok(Some(path)) => tracing::info!(
+                    backup = %path.display(),
+                    "backed up aria2 session before start"
+                ),
+                Ok(None) => {}
+                Err(error) => tracing::warn!(
+                    %error,
+                    "failed to back up aria2 session (continuing)"
+                ),
+            }
             let state_dir = aria2_state_dir(&self.inner.session_path);
             if let Err(error) = ensure_state_dir(&state_dir) {
                 self.mark_failure(format!("无法创建 aria2 状态目录：{error}"));
@@ -93,12 +105,16 @@ impl Aria2Manager {
                 }
                 continue;
             }
+            // Old versions could leave a PPID=1 aria2 behind after a SIGKILL; it would keep
+            // overwriting the shared session. Clear only such orphans before spawning.
+            reap_orphan_aria2(&self.inner.conf_path);
             let endpoint = Endpoint {
                 url: format!("http://127.0.0.1:{port}/jsonrpc"),
                 secret,
             };
 
             let mut command = Command::new(&bin);
+            arm_parent_death_signal(&mut command);
             command.arg("--conf-path").arg(&self.inner.conf_path);
             command
                 .stdin(Stdio::null())

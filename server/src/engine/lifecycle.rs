@@ -127,7 +127,7 @@ impl Aria2Manager {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take();
         if let Some(handle) = handle {
-            if tokio::time::timeout(Duration::from_secs(18), handle)
+            if tokio::time::timeout(Duration::from_secs(14), handle)
                 .await
                 .is_err()
             {

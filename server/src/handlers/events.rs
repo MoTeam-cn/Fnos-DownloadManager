@@ -18,6 +18,7 @@ use crate::tasks::{fetch_snapshot, Snapshot};
 
 pub async fn events(State(state): State<AppState>) -> impl IntoResponse {
     let (mut rx, guard) = state.hub.subscribe();
+    let mut shutdown = state.hub.shutdown_receiver();
     let snapshot = match fetch_snapshot(&state).await {
         Ok(snapshot) => snapshot,
         Err(error) => {
@@ -33,6 +34,9 @@ pub async fn events(State(state): State<AppState>) -> impl IntoResponse {
     tokio::spawn(async move {
         // The guard decrements the hub subscriber count when this task ends.
         let _guard = guard;
+        if *shutdown.borrow() {
+            return;
+        }
         let Ok(first) = Event::default().event("snapshot").json_data(&snapshot) else {
             return;
         };
@@ -59,6 +63,8 @@ pub async fn events(State(state): State<AppState>) -> impl IntoResponse {
                 // The client disconnected: drop the subscriber guard immediately instead of
                 // waiting for the next heartbeat send to fail.
                 _ = tx.closed() => break,
+                // Server shutdown: end the SSE response so axum can finish graceful shutdown.
+                _ = shutdown.changed() => break,
                 _ = heartbeat.tick() => {
                     if tx.send(Ok(Event::default().comment("heartbeat"))).await.is_err() {
                         break;

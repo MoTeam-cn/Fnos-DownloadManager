@@ -5,7 +5,8 @@ use std::path::Path;
 use crate::settings::AppSettings;
 
 use super::config::{
-    aria2_state_dir, build_conf, ensure_state_dir, pick_free_loopback_port, write_conf_file,
+    aria2_state_dir, backup_session_file, build_conf, ensure_state_dir, pick_free_loopback_port,
+    write_conf_file,
 };
 
 #[test]
@@ -74,6 +75,36 @@ fn conf_has_required_options_and_contains_no_argv_secret() {
         !none_conf.contains("file-allocation=falloc"),
         "none conf still contains falloc:\n{none_conf}"
     );
+}
+
+#[test]
+fn backup_session_keeps_last_non_empty_snapshot() {
+    let dir = std::env::temp_dir().join(format!("modl-session-bak-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let session = dir.join("aria2.session");
+
+    // Missing or empty session: nothing to back up, and no empty backup overwrites an old one.
+    assert!(backup_session_file(&session).unwrap().is_none());
+    std::fs::write(&session, "").unwrap();
+    assert!(backup_session_file(&session).unwrap().is_none());
+
+    std::fs::write(&session, "http://example/file.bin\n gid=abc\n").unwrap();
+    let backup = backup_session_file(&session).unwrap().unwrap();
+    assert_eq!(backup, dir.join("aria2.session.bak"));
+    assert_eq!(
+        std::fs::read_to_string(&backup).unwrap(),
+        "http://example/file.bin\n gid=abc\n"
+    );
+
+    // A later empty session leaves the previous backup intact.
+    std::fs::write(&session, "").unwrap();
+    assert!(backup_session_file(&session).unwrap().is_none());
+    assert_eq!(
+        std::fs::read_to_string(&backup).unwrap(),
+        "http://example/file.bin\n gid=abc\n"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

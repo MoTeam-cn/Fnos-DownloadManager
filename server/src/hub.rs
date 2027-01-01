@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::{broadcast, Notify};
+use tokio::sync::{broadcast, watch, Notify};
 
 use crate::engine::EngineInfo;
 use crate::state::AppState;
@@ -29,6 +29,7 @@ pub struct Hub {
     subscribers: AtomicUsize,
     wake: Notify,
     started: AtomicBool,
+    shutdown: watch::Sender<bool>,
 }
 
 /// Decrements the subscriber count when the SSE connection task ends.
@@ -45,12 +46,24 @@ impl Drop for HubGuard {
 impl Hub {
     pub fn new() -> Arc<Self> {
         let (tx, _) = broadcast::channel(64);
+        let (shutdown, _) = watch::channel(false);
         Arc::new(Self {
             tx,
             subscribers: AtomicUsize::new(0),
             wake: Notify::new(),
             started: AtomicBool::new(false),
+            shutdown,
         })
+    }
+
+    /// Tell every SSE stream to end so axum graceful shutdown can drain HTTP connections.
+    pub fn begin_shutdown(&self) {
+        let _ = self.shutdown.send(true);
+    }
+
+    /// Receives `true` once the server starts shutting down.
+    pub fn shutdown_receiver(&self) -> watch::Receiver<bool> {
+        self.shutdown.subscribe()
     }
 
     pub fn start(self: &Arc<Self>, state: AppState) {

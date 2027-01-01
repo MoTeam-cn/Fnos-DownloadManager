@@ -146,14 +146,41 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         "modl-server listening (no cookies; Bearer access JWT + rotating refresh token)"
     );
 
+    // On SIGTERM: close every SSE stream immediately (open SSE responses otherwise block
+    // axum graceful shutdown until fnOS SIGKILLs the server) and stop the aria2 sidecar in a
+    // separate task, so saveSession + shutdown still run even if HTTP draining is slow.
+    let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
+    let signal_tx = shutdown_tx.clone();
+    let signal_state = state.clone();
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        signal_state.hub.begin_shutdown();
+        let _ = signal_tx.send(true);
+    });
+    let engine_state = state.clone();
+    let mut engine_rx = shutdown_rx.clone();
+    let engine_shutdown = tokio::spawn(async move {
+        let _ = engine_rx.changed().await;
+        engine_state.engine.shutdown().await;
+        tracing::info!("engine shutdown complete");
+    });
     let serve_result = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown(async move {
+        let _ = shutdown_rx.changed().await;
+    })
     .await;
-    // Graceful sidecar shutdown: aria2.saveSession + aria2.shutdown, then wait for exit.
-    state.engine.shutdown().await;
+    // If the HTTP server ended without a signal (e.g. accept error), still stop the sidecar.
+    let _ = shutdown_tx.send(true);
+    state.hub.begin_shutdown();
+    if tokio::time::timeout(std::time::Duration::from_secs(16), engine_shutdown)
+        .await
+        .is_err()
+    {
+        tracing::warn!("engine shutdown did not finish within 16s; exiting");
+    }
     serve_result?;
     Ok(())
 }

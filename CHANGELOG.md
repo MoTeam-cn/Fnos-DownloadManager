@@ -1,5 +1,15 @@
 # MoDL 更新日志
 
+## v0.8.1 — 2027-01-01
+
+### 修复
+- 停服不再卡死：收到 SIGTERM 时立即结束所有 SSE 事件流，让 axum 优雅关闭可以完成；同时并行停止 aria2 引擎，确保 `aria2.saveSession` + `aria2.shutdown` 一定执行，不再因 20 秒超时被强杀。
+- 防止 aria2 孤儿进程：Linux 上为 aria2 子进程设置 `PR_SET_PDEATHSIG`，server 即使被强杀也会让 aria2 退出；启动时会清理仍在使用同一运行时配置、且 PPID=1 的旧版孤儿 aria2。
+- 会话备份：每次启动 aria2 前把非空的 `aria2.session` 备份为 `aria2.session.bak`；空 session 不会覆盖已有备份，避免失败/未完成任务清单再次被空文件顶掉。
+
+### 变更
+- 版本升至 `0.8.1`。
+
 ## v0.8.0 — 2027-01-01
 
 ### 新增

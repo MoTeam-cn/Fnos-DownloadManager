@@ -13,6 +13,7 @@ mod config;
 mod constants;
 mod info;
 mod lifecycle;
+mod orphan;
 mod state;
 mod supervisor;
 #[cfg(test)]

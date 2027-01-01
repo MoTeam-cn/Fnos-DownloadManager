@@ -50,6 +50,25 @@ pub(super) fn ensure_state_dir(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Copy a non-empty `aria2.session` next to itself before aria2 loads it. Empty or missing
+/// sessions never overwrite the backup, so the last known non-empty snapshot survives a
+/// restart that would otherwise begin from an empty session.
+pub(super) fn backup_session_file(session_path: &Path) -> std::io::Result<Option<PathBuf>> {
+    let metadata = match std::fs::metadata(session_path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if metadata.len() == 0 {
+        return Ok(None);
+    }
+    let mut backup = session_path.as_os_str().to_os_string();
+    backup.push(".bak");
+    let backup = PathBuf::from(backup);
+    std::fs::copy(session_path, &backup)?;
+    Ok(Some(backup))
+}
+
 /// Convert a path for use inside an aria2 conf value (forward slashes work on Windows too).
 fn aria2_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
